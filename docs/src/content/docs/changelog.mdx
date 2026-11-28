@@ -6,6 +6,10 @@ order: 5
 
 # Changelog
 
+## API contract 2.88.1 — comment counts in lists
+
+Gallery and promo items (`GET /api/gallery`, `GET /api/gallery/promo`) and items of `GET /api/publications` add the integer `comments`: comments on the publication, deleted ones excluded, 0 when none. 83 paths and 113 operations, unchanged.
+
 ## MCP 3.4.0 — choose who can comment
 
 `publication_settings` takes `comments` (`off`, `signed_in`, `everyone`; `null` reports the mode and the comment count) on pages, sites, files and JSON. Only account credentials change it (a connected account or an owner token held by the profile); a management link only reads it and the answer names the account page. `notifications` adds `comments_new` and the `comments` settings group. 13 tools, unchanged. `brewpage-data` 0.1.2 types the SDK's page sign-in members.

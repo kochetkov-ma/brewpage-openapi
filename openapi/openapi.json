@@ -845,6 +845,12 @@
             },
             "type": "array"
           },
+          "comments": {
+            "description": "Comments on the publication, deleted ones excluded; 0 when none",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
@@ -977,6 +983,12 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "comments": {
+            "description": "Comments on the publication, deleted ones excluded; 0 when none",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
           },
           "copies": {
             "description": "kind=template: pages published as copies of this template; absent for video",
@@ -3513,6 +3525,12 @@
             "description": "Added by management link",
             "type": "boolean"
           },
+          "comments": {
+            "description": "Comments on the publication, deleted ones excluded; 0 when none",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
@@ -3613,6 +3631,7 @@
         },
         "required": [
           "claimed",
+          "comments",
           "createdAt",
           "expiresAt",
           "id",
@@ -6252,7 +6271,7 @@
     },
     "termsOfService": "https://brewpage.app/terms",
     "title": "BrewPage API",
-    "version": "2.88.0"
+    "version": "2.88.1"
   },
   "openapi": "3.1.0",
   "paths": {

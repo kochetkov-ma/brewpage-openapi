@@ -1,5 +1,10 @@
 # Release Notes
 
+## API contract 2.88.1 — 2026-11-28
+
+- Synced from the integration-tested contract of brewpage-app release v2.88.1 (source `ec68b99ff97539ff6b0d6fb9fab141d27fd5adfa`, the tag), clean tree. 83 paths and 113 operations, unchanged.
+- Gallery items (`GET /api/gallery`), promo items (`GET /api/gallery/promo`) and your publication list (`GET /api/publications`) show `comments`: how many comments a publication has, deleted ones excluded, 0 when none.
+
 ## MCP 3.4.0 — Choose who can comment
 
 - Pages, sites, files and JSON can now get comments from people. `publication_settings` with `comments` chooses who may comment: `off`, `signed_in` (people signed in to BrewPage) or `everyone`; `comments: null` tells you the current choice and the comment count.
