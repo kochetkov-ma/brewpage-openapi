@@ -56,7 +56,7 @@ export const PAGE_DATA_MCP_GUIDE = [
 export const PAGE_DATA_PACKAGES_GUIDE = [
   "### Framework packages",
   "",
-  "`npm i brewpage-data@0.1.1`: wrappers over state.js, same calls and rules. Put the state.js tag in the app's",
+  "`npm i brewpage-data@0.1.2`: wrappers over state.js, same calls and rules. Put the state.js tag in the app's",
   "`index.html` before the bundle (the owner view needs it at load); `loadPageData()` adds it when missing.",
   "A dev server on `localhost` runs the local preview. Publish the build with `POST /api/sites` and `state`.",
   "`Stats` = `{count, scope, by}` (`by` only with `countBy`); hooks give null until ready.",
