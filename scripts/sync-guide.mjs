@@ -23,6 +23,8 @@ const MAX_ROW_CHARS = 200;
 const TEMPLATES_SECTION = '## Templates';
 const TEMPLATES_MCP = '### Copy a template with MCP';
 const TEMPLATES_FIND = 'GET https://brewpage.app/api/templates?q=';
+/** The one numbered REST step that POSTs the copy, whatever its number: the REST workflow starts there. */
+const REST_STEP = /\n\d+\. `POST` /g;
 const RECIPE_SECTIONS = [
   ['publishing.ts', 'PUBLISHING_GUIDE', '## Workflows', '### Publishing a page'],
   ['account.ts', 'ACCOUNT_GUIDE', '## Tooling', '### Connect a BrewPage account'],
@@ -155,12 +157,14 @@ const templatesMcp = recipe(templateLines, TEMPLATES_MCP, templatesWhere);
 const catalogueRows = templateLines.filter((line) => /^ {2}\S/.test(line)).length;
 const templates = templateLines.slice(0, templateLines.indexOf(TEMPLATES_MCP)).filter((line) => !/^ {2}\S/.test(line))
   .filter((line, i, all) => line !== '' || (i > 0 && all[i - 1] !== '')).join('\n').trim();
-const restStep = templates.indexOf('\n4. `POST`');
+const restSteps = [...templates.matchAll(REST_STEP)];
+const restStep = restSteps.length === 1 ? restSteps[0].index : -1;
 const compactTemplates = `${templates.slice(0, restStep)}\n\n${templatesMcp}`;
 const templatesChars = [...`${templates}\n`].length;
 if (!catalogueRows || restStep < 0 || !templates.includes(TEMPLATES_FIND) || !templates.includes('publishUrl') ||
   templatesChars > MAX_CHARS || [...compactTemplates].length >= MAX_CHARS) throw new Error(
-  `${templatesWhere}: expected the catalogue table, "${TEMPLATES_FIND}" and \`publishUrl\` within ${MAX_CHARS} chars (${templatesChars})`);
+  `${templatesWhere}: expected the catalogue table, "${TEMPLATES_FIND}", one numbered \`POST\` step (${restSteps.length}) ` +
+  `and \`publishUrl\` within ${MAX_CHARS} chars (${templatesChars})`);
 outputs.set('templates.ts', GENERATED +
   `const TEMPLATE_PREPARATION = ${textLiteral(templates.slice(0, restStep).split('\n'))};\n` +
   constant('TEMPLATES_GUIDE', 'Legacy template preparation and REST workflow.',
