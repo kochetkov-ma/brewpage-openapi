@@ -6,6 +6,10 @@ order: 5
 
 # Changelog
 
+## API contract 2.91.0 — promo chips and domain next steps
+
+`GalleryPromoItem` feature chips add `file-uploads` and `comments`. Custom-domain routes document 403 `DOMAIN_NEEDS_ACCOUNT`: the owner token is in no profile; sign in at https://account.brewpage.app/tokens, press Add existing token and paste it, then repeat. The template catalogue (`GET /api/templates`) adds `blog-post`. 83 paths and 113 operations, unchanged.
+
 ## API contract 2.88.1 — comment counts in lists
 
 Gallery and promo items (`GET /api/gallery`, `GET /api/gallery/promo`) and items of `GET /api/publications` add the integer `comments`: comments on the publication, deleted ones excluded, 0 when none. 83 paths and 113 operations, unchanged.

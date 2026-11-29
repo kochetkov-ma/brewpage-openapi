@@ -5,26 +5,25 @@ const TEMPLATE_PREPARATION = [
   "Fields: `slug`, `name`, `purpose`, `useWhen`, `data` (saved values and readers), `sourceUrl`, `demoUrl`,",
   "`pageUrl`, `publishUrl`, `state` and optional `customize`. The response includes a copy request in `publish`.",
   "",
-  "Every template has a live demo, \"For AI assistants\" and plain text at https://brewpage.app/templates/<slug>/source.",
+  "Each has a live demo and plain text at https://brewpage.app/templates/<slug>/source.",
   "To publish a copy:",
   "",
-  "1. Read the item's `sourceUrl`.",
-  "2. Change the source as the user asks. Keep the state.js script, the list names, the owner block and the",
-  "   line about saved data. Changed answer options (the poll's `choices`): change them in the `bp-template-state`",
-  "   block and in `state` too; values outside the declared list count as `other`.",
-  "3. `state` = the item's `state` (the source's `bp-template-state` block) with the changes of step 2; none in the",
+  "1. Read the item's `sourceUrl` and change it as the user asks. Keep the state.js script, the list names, the",
+  "   owner block and the line about saved data. Changed answer options (the poll's `choices`): change them in the",
+  "   `bp-template-state` block and in `state` too; values outside the declared list count as `other`.",
+  "2. `state` = the item's `state` (the source's `bp-template-state` block) with the changes of step 1; none in the",
   "   item: send no `state`. BrewPage reads only the `state` field.",
 ].join("\n") + "\n";
 /** Legacy template preparation and REST workflow. */
 export const TEMPLATES_GUIDE = TEMPLATE_PREPARATION + [
-  "4. `POST` the item's `publishUrl` with the JSON body `{\"content\": \"<the (changed) source>\", \"format\": \"html\", \"state\": {...}}`",
-  "   and no `ns`: the copy is the user's own private page on its own address. Send `X-Owner-Token` if you hold one.",
-  "5. Give the user `link` and `manageUrl` (private: anyone who has it can edit or delete the page; its Data tab",
+  "3. `POST` the item's `publishUrl` with the JSON body `{\"content\": \"<the (changed) source>\", \"format\": \"html\", \"state\": {...}}`",
+  "   and no `ns`: the copy is the user's own private page. Send `X-Owner-Token` if you hold one.",
+  "4. Give the user `link` and `manageUrl` (private: anyone who has it can edit or delete the page; its Data tab",
   "   shows what visitors entered). Keep `ownerToken` (see Owner Token).",
   "",
-  "Later edits (new cards, habits, tasks, films; the item's `customize` names the JSON block): update the same page",
-  "with `PUT /api/html/{ns}/{id}` and the owner token, keep each item id, new items get new ids; a new page starts",
-  "with no saved progress. Link page: connect the user's domain (see Custom Domains).",
+  "Later edits (`customize` names the JSON block): update the same page with `PUT /api/html/{ns}/{id}`",
+  "and the owner token, keep each item id, new items get new ids; a new page starts with no saved progress.",
+  "Link page: connect the user's domain (see Custom Domains).",
 ].join("\n") + "\n";
 /** Template preparation and the "### Copy a template with MCP" recipe. */
 export const TEMPLATES_MCP_GUIDE = TEMPLATE_PREPARATION + "\n" + [

@@ -978,7 +978,7 @@
       "GalleryPromoItem": {
         "properties": {
           "chips": {
-            "description": "Feature chips: 'page-data', 'custom-domain', 'api'; empty for video",
+            "description": "Feature chips: 'page-data', 'custom-domain', 'api', 'file-uploads', 'comments'; empty for video",
             "items": {
               "type": "string"
             },
@@ -6271,7 +6271,7 @@
     },
     "termsOfService": "https://brewpage.app/terms",
     "title": "BrewPage API",
-    "version": "2.88.1"
+    "version": "2.91.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -6306,7 +6306,7 @@
                 }
               }
             },
-            "description": "Missing token, or ADMIN_TOKEN_REQUIRED: not an admin token of a profile; OWNER_TOKEN_REVOKED or OWNER_TOKEN_EXPIRED"
+            "description": "Missing token, or ADMIN_TOKEN_REQUIRED: not an admin token of a profile; DOMAIN_NEEDS_ACCOUNT: the token is in no profile: sign in at https://account.brewpage.app/tokens, press Add existing token and paste it, then repeat; OWNER_TOKEN_REVOKED or OWNER_TOKEN_EXPIRED"
           },
           "404": {
             "content": {
@@ -6388,7 +6388,7 @@
                 }
               }
             },
-            "description": "Missing token, or ADMIN_TOKEN_REQUIRED: not an admin token of a profile; OWNER_TOKEN_REVOKED or OWNER_TOKEN_EXPIRED; ACCOUNT_RESTRICTED or ACCOUNT_BLOCKED: this profile cannot add domains now"
+            "description": "Missing token, or ADMIN_TOKEN_REQUIRED: not an admin token of a profile; DOMAIN_NEEDS_ACCOUNT: the token is in no profile: sign in at https://account.brewpage.app/tokens, press Add existing token and paste it, then repeat; OWNER_TOKEN_REVOKED or OWNER_TOKEN_EXPIRED; ACCOUNT_RESTRICTED or ACCOUNT_BLOCKED: this profile cannot add domains now"
           },
           "404": {
             "content": {
@@ -6475,7 +6475,7 @@
                 }
               }
             },
-            "description": "Missing token, or ADMIN_TOKEN_REQUIRED: not an admin token of a profile; OWNER_TOKEN_REVOKED or OWNER_TOKEN_EXPIRED; ACCOUNT_RESTRICTED or ACCOUNT_BLOCKED: this profile cannot add domains now"
+            "description": "Missing token, or ADMIN_TOKEN_REQUIRED: not an admin token of a profile; DOMAIN_NEEDS_ACCOUNT: the token is in no profile: sign in at https://account.brewpage.app/tokens, press Add existing token and paste it, then repeat; OWNER_TOKEN_REVOKED or OWNER_TOKEN_EXPIRED; ACCOUNT_RESTRICTED or ACCOUNT_BLOCKED: this profile cannot add domains now"
           },
           "404": {
             "content": {
@@ -6557,7 +6557,7 @@
                 }
               }
             },
-            "description": "Missing token, or ADMIN_TOKEN_REQUIRED: not an admin token of a profile; OWNER_TOKEN_REVOKED or OWNER_TOKEN_EXPIRED"
+            "description": "Missing token, or ADMIN_TOKEN_REQUIRED: not an admin token of a profile; DOMAIN_NEEDS_ACCOUNT: the token is in no profile: sign in at https://account.brewpage.app/tokens, press Add existing token and paste it, then repeat; OWNER_TOKEN_REVOKED or OWNER_TOKEN_EXPIRED"
           },
           "404": {
             "content": {
@@ -6614,7 +6614,7 @@
                 }
               }
             },
-            "description": "Missing token, or ADMIN_TOKEN_REQUIRED: not an admin token of a profile; OWNER_TOKEN_REVOKED or OWNER_TOKEN_EXPIRED"
+            "description": "Missing token, or ADMIN_TOKEN_REQUIRED: not an admin token of a profile; DOMAIN_NEEDS_ACCOUNT: the token is in no profile: sign in at https://account.brewpage.app/tokens, press Add existing token and paste it, then repeat; OWNER_TOKEN_REVOKED or OWNER_TOKEN_EXPIRED"
           },
           "404": {
             "content": {
@@ -6715,7 +6715,7 @@
                 }
               }
             },
-            "description": "Missing token, or ADMIN_TOKEN_REQUIRED: not an admin token of a profile; OWNER_TOKEN_REVOKED or OWNER_TOKEN_EXPIRED; OWNER_AUTHORIZATION_FAILED: wrong token; OWNER_TOKEN_REVOKED or OWNER_TOKEN_EXPIRED; ACCOUNT_RESTRICTED or ACCOUNT_BLOCKED: this profile cannot add domains now"
+            "description": "Missing token, or ADMIN_TOKEN_REQUIRED: not an admin token of a profile; DOMAIN_NEEDS_ACCOUNT: the token is in no profile: sign in at https://account.brewpage.app/tokens, press Add existing token and paste it, then repeat; OWNER_TOKEN_REVOKED or OWNER_TOKEN_EXPIRED; OWNER_AUTHORIZATION_FAILED: wrong token; OWNER_TOKEN_REVOKED or OWNER_TOKEN_EXPIRED; ACCOUNT_RESTRICTED or ACCOUNT_BLOCKED: this profile cannot add domains now"
           },
           "404": {
             "content": {
@@ -6809,7 +6809,7 @@
                 }
               }
             },
-            "description": "Missing token, or ADMIN_TOKEN_REQUIRED: not an admin token of a profile; OWNER_TOKEN_REVOKED or OWNER_TOKEN_EXPIRED; ACCOUNT_RESTRICTED or ACCOUNT_BLOCKED: this profile cannot add domains now"
+            "description": "Missing token, or ADMIN_TOKEN_REQUIRED: not an admin token of a profile; DOMAIN_NEEDS_ACCOUNT: the token is in no profile: sign in at https://account.brewpage.app/tokens, press Add existing token and paste it, then repeat; OWNER_TOKEN_REVOKED or OWNER_TOKEN_EXPIRED; ACCOUNT_RESTRICTED or ACCOUNT_BLOCKED: this profile cannot add domains now"
           },
           "404": {
             "content": {

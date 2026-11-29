@@ -1,5 +1,11 @@
 # Release Notes
 
+## API contract 2.91.0 — 2026-11-29
+
+- Synced from the integration-tested contract of brewpage-app release v2.91.0 (source `38f4ad92373dc873fac93b523063b7e057ff24eb`, the tag), clean tree. 83 paths and 113 operations, unchanged.
+- Gallery promo chips can name `file-uploads` and `comments`. Custom-domain routes say what to do when the token is in no profile: sign in, add the token, repeat.
+- The template catalogue (`GET /api/templates`) now offers a blog post template.
+
 ## API contract 2.88.1 — 2026-11-28
 
 - Synced from the integration-tested contract of brewpage-app release v2.88.1 (source `ec68b99ff97539ff6b0d6fb9fab141d27fd5adfa`, the tag), clean tree. 83 paths and 113 operations, unchanged.
