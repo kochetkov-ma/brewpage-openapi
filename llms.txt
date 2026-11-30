@@ -111,7 +111,7 @@ npx -y brewpage-mcp@3.4.0
 
 Always pin an exact version.
 
-Add `https://brewpage.app/mcp` in a Streamable HTTP client. Anonymous publishing works at once; sign-in is recommended (account pages on every device and in every signed-in client). Clients rarely prompt, so tell the user once how to start it: Claude Code `/mcp` -> brewpage -> Authenticate (or `claude mcp login brewpage`); Codex `codex mcp login brewpage`; Gemini CLI `/mcp auth brewpage`; other clients: Authenticate in their MCP server list, or publish with `requireAccount:true`. Review the consent in BrewPage and return to the same request. All clients: https://brewpage.app/integrations#mcp-sign-in. The npx pin above uses the compact tool catalog.
+Add `https://brewpage.app/mcp` in a Streamable HTTP client. Anonymous publishing works at once; sign-in is recommended (account pages on every device and in every signed-in client). Clients rarely prompt, so tell the user once how to start it: Claude Code `/mcp` -> brewpage -> Authenticate (or `claude mcp login brewpage`); Codex `codex mcp add brewpage --url https://brewpage.app/mcp`, then `codex mcp login brewpage`; Gemini CLI `gemini mcp add --transport http --scope user brewpage https://brewpage.app/mcp`, then `/mcp auth brewpage`; other clients: Authenticate in their MCP server list, or publish with `requireAccount:true`. Review the consent in BrewPage and return to the same request. All clients: https://brewpage.app/integrations#mcp-sign-in. The npx pin above uses the compact tool catalog.
 
 When discovery lists `publish`, use the compact catalog:
 

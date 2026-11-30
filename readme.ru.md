@@ -68,15 +68,15 @@ claude mcp add --transport http brewpage --scope user https://brewpage.app/mcp
 > **Удалённый MCP: рекомендуем войти.** BrewPage работает и без входа, поэтому большинство ИИ-клиентов не предлагают войти. Войдите в клиенте один раз, и всё, что вы там публикуете, попадёт в ваш аккаунт BrewPage: страницы можно открыть с любого устройства и во всех клиентах, где вы вошли. Без входа страницу хранит токен владельца, который есть только у этого клиента.
 >
 > - Claude Code: `/mcp` → **brewpage** → **Authenticate** или `claude mcp login brewpage` в терминале.
-> - Codex: `codex mcp login brewpage`.
+> - Codex: `codex mcp add brewpage --url https://brewpage.app/mcp`, затем `codex mcp login brewpage`.
 > - Приложения Claude: в Authentication выберите **Sign in when needed**, попросите «Опубликуй это в моём аккаунте BrewPage» и нажмите **Connect**.
 > - ChatGPT: для своего MCP-сервера выберите **OAuth or no authentication**, попросите «Опубликуй это в моём аккаунте BrewPage» и войдите, когда ChatGPT предложит.
 > - Cursor: попросите «Опубликуй это в моём аккаунте BrewPage» и войдите, когда Cursor откроет BrewPage.
-> - Gemini CLI: `/mcp auth brewpage`.
+> - Gemini CLI: `gemini mcp add --transport http --scope user brewpage https://brewpage.app/mcp`, затем `/mcp auth brewpage`.
 > - Агенты Notion (Custom Agents): добавьте BrewPage как свой MCP-сервер (**Custom MCP server**) и нажмите **Connect**; войдите, когда Notion откроет BrewPage.
 > - Другие клиенты: начните вход рядом с BrewPage в списке MCP-серверов (часто кнопка **Authenticate**).
 >
-> Страницы, опубликованные до входа, остаются как есть; добавить такую страницу в аккаунт можно по ссылке управления на https://account.brewpage.app/claim. Все инструкции: https://brewpage.app/integrations#mcp-sign-in
+> Страницы, опубликованные до входа, остаются как есть; чтобы добавить такую страницу в аккаунт, откройте https://account.brewpage.app/claim и вставьте её ссылку управления. Все инструкции: https://brewpage.app/integrations#mcp-sign-in
 
 Локально через stdio (нужен Node.js):
 

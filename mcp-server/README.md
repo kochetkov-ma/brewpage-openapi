@@ -8,7 +8,7 @@ MCP server for [BrewPage](https://brewpage.app) -- publish and manage HTML, KV, 
 
 ## What is BrewPage
 
-[BrewPage](https://brewpage.app) hosts HTML, Markdown, static sites, files, JSON and KV and returns a shareable HTTPS link. Publish anonymously, or use a connected account where your MCP client supports it. An HTML page or site can save visitor input through Page data. Owners read entries in the Data tab of the private management page or with `read_page_data` on the compact catalog.
+[BrewPage](https://brewpage.app) hosts HTML, Markdown, static sites, files, JSON and KV and returns a shareable HTTPS link. Publish immediately without signing in, or sign in (recommended) so publications land in your BrewPage account. An HTML page or site can save visitor input through Page data. Owners read entries in the Data tab of the private management page or with `read_page_data` on the compact catalog.
 
 Choosing a host? See how BrewPage compares with GitHub Pages, Netlify Drop, Tiiny Host and other tools: [brewpage.app/compare](https://brewpage.app/compare).
 
@@ -34,15 +34,15 @@ Claude Code: `claude mcp add --transport http brewpage --scope user https://brew
 > **Remote MCP: sign-in recommended.** BrewPage works without signing in, so most AI clients never ask you to. Start sign-in once in your client, and the pages you publish there land in your BrewPage account: open them on any device and from every signed-in client. Without sign-in, each page is kept by an owner token that only that client holds.
 >
 > - Claude Code: `/mcp` → **brewpage** → **Authenticate**, or `claude mcp login brewpage` in a terminal.
-> - Codex: `codex mcp login brewpage`.
+> - Codex: `codex mcp add brewpage --url https://brewpage.app/mcp`, then `codex mcp login brewpage`.
 > - Claude apps: under Authentication choose **Sign in when needed**, then ask "Publish this to my BrewPage account" and click **Connect**.
 > - ChatGPT: choose **OAuth or no authentication** for the custom MCP server, then ask "Publish this to my BrewPage account" and sign in when ChatGPT asks.
 > - Cursor: ask "Publish this to my BrewPage account" and sign in when Cursor opens BrewPage.
-> - Gemini CLI: `/mcp auth brewpage`.
+> - Gemini CLI: `gemini mcp add --transport http --scope user brewpage https://brewpage.app/mcp`, then `/mcp auth brewpage`.
 > - Notion Custom Agents: add BrewPage as a custom MCP server and click **Connect**; sign in when Notion opens BrewPage.
 > - Other clients: start sign-in next to BrewPage in the MCP server list (often **Authenticate**).
 >
-> Pages published before you sign in stay where they are; add one to your account with its management link at https://account.brewpage.app/claim. All steps: https://brewpage.app/integrations#mcp-sign-in
+> Pages published before you sign in stay where they are; to add one to your account, open https://account.brewpage.app/claim and paste its management link. All steps: https://brewpage.app/integrations#mcp-sign-in
 
 ### Local (npx)
 
@@ -199,7 +199,7 @@ When the owner asks to use their hostname, call `domains` with `action: "attach"
 
 ### Account access
 
-Anonymous publishing needs no account; signing in is recommended, so publications land in the user's BrewPage account on every device and in every signed-in client. Clients rarely prompt for sign-in, so `account` with `action: "status"` tells the assistant how to offer it. For a request that requires account ownership, send `requireAccount: true` with `publish`. For a connection request alone, use `account` with `action: "status"` and `requireAccount: true`. The first consent covers publishing, owned listings and account status; Page data, domain and account changes ask for their permission when first used. If access is declined or the required permission is absent, leave the requested account operation pending. Publications made before sign-in stay where they are; the owner adds one with its management link at https://account.brewpage.app/claim. [BrewPage client setup](https://brewpage.app/integrations#mcp-sign-in)
+Anonymous publishing needs no account; signing in is recommended, so publications land in the user's BrewPage account on every device and in every signed-in client. Clients rarely prompt for sign-in, so `account` with `action: "status"` tells the assistant how to offer it. For a request that requires account ownership, send `requireAccount: true` with `publish`. For a connection request alone, use `account` with `action: "status"` and `requireAccount: true`. The first consent covers publishing, owned listings and account status; Page data, domain and account changes ask for their permission when first used. If access is declined or the required permission is absent, leave the requested account operation pending. Publications made before sign-in stay where they are; to add one to the account, the owner opens https://account.brewpage.app/claim and pastes its management link. [BrewPage client setup](https://brewpage.app/integrations#mcp-sign-in)
 
 ## Pinned 2.1.2 tool reference
 

@@ -240,15 +240,15 @@ Claude Code: `claude mcp add --transport http brewpage --scope user https://brew
 > **Remote MCP: sign-in recommended.** BrewPage works without signing in, so most AI clients never ask you to. Start sign-in once in your client, and the pages you publish there land in your BrewPage account: open them on any device and from every signed-in client. Without sign-in, each page is kept by an owner token that only that client holds.
 >
 > - Claude Code: `/mcp` → **brewpage** → **Authenticate**, or `claude mcp login brewpage` in a terminal.
-> - Codex: `codex mcp login brewpage`.
+> - Codex: `codex mcp add brewpage --url https://brewpage.app/mcp`, then `codex mcp login brewpage`.
 > - Claude apps: under Authentication choose **Sign in when needed**, then ask "Publish this to my BrewPage account" and click **Connect**.
 > - ChatGPT: choose **OAuth or no authentication** for the custom MCP server, then ask "Publish this to my BrewPage account" and sign in when ChatGPT asks.
 > - Cursor: ask "Publish this to my BrewPage account" and sign in when Cursor opens BrewPage.
-> - Gemini CLI: `/mcp auth brewpage`.
+> - Gemini CLI: `gemini mcp add --transport http --scope user brewpage https://brewpage.app/mcp`, then `/mcp auth brewpage`.
 > - Notion Custom Agents: add BrewPage as a custom MCP server and click **Connect**; sign in when Notion opens BrewPage.
 > - Other clients: start sign-in next to BrewPage in the MCP server list (often **Authenticate**).
 >
-> Pages published before you sign in stay where they are; add one to your account with its management link at https://account.brewpage.app/claim. All steps: https://brewpage.app/integrations#mcp-sign-in
+> Pages published before you sign in stay where they are; to add one to your account, open https://account.brewpage.app/claim and paste its management link. All steps: https://brewpage.app/integrations#mcp-sign-in
 
 ### Claude.ai and Claude Desktop
 
