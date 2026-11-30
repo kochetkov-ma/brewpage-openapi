@@ -1,5 +1,13 @@
 # Release Notes
 
+## MCP 3.4.1 — Sign-in recommended, one consent
+
+- BrewPage still works without signing in. Signing in is now recommended, so the pages you publish land in your BrewPage account: open them on any device and in every signed-in client. Steps for each client: https://brewpage.app/integrations#mcp-sign-in
+- One consent covers publishing, your publication list and account status. Page data, domain and account changes still ask for their permission when first used, and that consent keeps the permissions you already gave.
+- On macOS, `npx -y brewpage-mcp@3.4.1 login` asks for that same set by default. `--scope` flags still replace it, so list every permission you want.
+- When you have not signed in, the account status answer says publishing works now, that signing in is recommended, and how to start it in your client.
+- Local installations can pin `brewpage-mcp@3.4.1`. The remote endpoint is `https://brewpage.app/mcp`. The 13 tool names are unchanged and existing calls keep their arguments.
+
 ## API contract 2.92.0 — 2026-11-30
 
 - Synced from the integration-tested contract of brewpage-app release v2.92.0 (source `c173a79d6b3a9086c43e86170396589475e4f726`, the tag), clean tree. 83 paths and 113 operations, unchanged.
