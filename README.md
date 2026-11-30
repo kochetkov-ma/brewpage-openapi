@@ -15,6 +15,7 @@
 </p>
 <p>
 <a href="https://glama.ai/mcp/servers/kochetkov-ma/brewpage-openapi"><img height="18" alt="kochetkov-ma/brewpage-openapi MCP server" src="https://glama.ai/mcp/servers/kochetkov-ma/brewpage-openapi/badges/score.svg"></a>
+<a href="https://glama.ai/mcp/connectors/io.github.kochetkov-ma/brewpage-mcp">Glama connector</a>
 <a href="https://mcprush.com/to/brewpage-mcp?ref=badge"><picture><source media="(prefers-color-scheme: light)" srcset="https://mcprush.com/badge/brewpage-mcp/score.svg?theme=light"><img height="18" alt="Brewpage MCP on mcprush" src="https://mcprush.com/badge/brewpage-mcp/score.svg"></picture></a>
 <a href="https://appside.build/mcp-servers/brewpage-openapi/"><img height="18" alt="Verified on Appside" src="https://appside.build/mcp-servers/brewpage-openapi/badge.svg"></a>
 <a href="https://allmcps.com/mcp/brewpage-mcp?verify=fb910344-5962-4f33-aa62-746cc84ce5ff"><img height="18" alt="AllMCPs Verified" src="https://allmcps.com/api/badge/brewpage-mcp"></a>
@@ -367,4 +368,8 @@ brewpage-openapi/
 ## License
 
 [Apache 2.0](LICENSE) covers this repository's contract/docs layer. The independently packaged [MCP server](mcp-server/LICENSE) uses MIT. The hosted backend, frontend and infrastructure remain proprietary. SDK/CLI module specifications are proposals; they do not establish released packages.
+
+---
+
+Also by the author: [Yasna](https://yasna.bot) — personal AI assistant for work and family: reminders, shopping, budget and plans in one chat on Telegram and MAX.
 
