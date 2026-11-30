@@ -145,6 +145,7 @@ export interface CompactContext {
   manageTarget(link: string): (Target & { key: string }) | { refusal: Refusal };
   fetchSource(url: string): Promise<Blob>;
   authority: "unsigned" | "account";
+  transport: "stdio" | "remote";
   bridge<Operation extends BridgeOperation>(operation: Operation, args: BridgeInputs[Operation],
     options?: BridgeOptions<Operation>): Promise<ApiAnswer>;
 }

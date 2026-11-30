@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { RETIRED_ARGUMENT, RETIRED_TOOLS, retiredNote } from "./compat.js";
-import { connectionRequired, toolAuthority, type Bridge } from "./compact/auth.js";
+import { connectionRequired, localSignIn, toolAuthority, type Bridge } from "./compact/auth.js";
 import { bridgeOutcomeUnknown, COMPACT_TOOL_NAMES, isClientAbort, isTimeout, type CompactContext, type CompactToolName, type Scope, type Target, type ToolAnswer, type ToolShape, type ToolSpec } from "./compact/context.js";
 import { registerAccountGuides } from "./compact/account-guides.js";
 import { ACCOUNT_LINK_NEEDS_ACCOUNT, DEFAULT_ACCOUNT_ORIGIN, fromAccountLink } from "./compact/account-url.js";
@@ -981,7 +981,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
     options.onFailure?.("api_auth");
     if (profile.transport === "stdio") {
       const flags = scopes.length === 1 && scopes[0] === "publications:write" ? "" : scopes.map((scope) => ` --scope ${scope}`).join("");
-      return textResult(`On macOS, run brewpage-mcp login${flags} and restart your MCP client. You can also connect BrewPage at https://brewpage.app/mcp and approve the required permissions.`, true);
+      return textResult(localSignIn(flags), true);
     }
     return textResult(connectionRequired(scopes).description, true);
   }
@@ -2339,6 +2339,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
       return file;
     },
     authority,
+    transport: profile.transport,
     async bridge(operation, args, bridgeOptions) {
       const signal = activeRequest();
       return options.bridge ? options.bridge(operation, args, bridgeOptions, signal) : {

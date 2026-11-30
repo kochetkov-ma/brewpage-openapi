@@ -9,6 +9,9 @@ const SCOPES: readonly Scope[] = [
   "domains:read", "domains:write", "account:read", "account:write",
 ];
 const KNOWN_SCOPES = new Set<string>(SCOPES);
+/** One consent covers publish, list and status; app `McpScope.DEFAULT_BUNDLE` pins the same values. */
+export const DEFAULT_SCOPE_BUNDLE: readonly Scope[] = ["publications:read", "publications:write", "account:read"];
+const scopeUnion = (...sets: ReadonlyArray<readonly Scope[]>): Scope[] => SCOPES.filter((scope) => sets.some((set) => set.includes(scope)));
 const OPERATIONS = new Set<string>([...COMPACT_TOOL_NAMES.filter((name) => name !== "get_guide"),
   "publish_file", "update_file", "merge_page_data", "search_gallery", "limits"]);
 
@@ -22,16 +25,23 @@ export interface AuthChallenge {
   scopes: readonly Scope[];
 }
 
-export const connectionRequired = (scopes: readonly Scope[]): AuthChallenge => ({
-  status: 401, error: "invalid_token", description: "Connect your BrewPage account in this client, then resume the request.", scopes,
+export const connectionRequired = (needed: readonly Scope[]): AuthChallenge => ({
+  status: 401, error: "invalid_token", description: "Connect your BrewPage account in this client, then resume the request.",
+  scopes: scopeUnion(DEFAULT_SCOPE_BUNDLE, needed),
 });
+
+/** How a stdio user connects; flags are extra `--scope` options of the login command. */
+export const localSignIn = (flags = ""): string =>
+  `On macOS, run brewpage-mcp login${flags} and restart your MCP client. You can also connect BrewPage at https://brewpage.app/mcp and approve the required permissions.`;
 
 export const invalidToken: AuthChallenge = {
   status: 401, error: "invalid_token", description: "The BrewPage connection is expired or invalid. Reconnect in this client.", scopes: [],
 };
 
-export const insufficientScope = (scopes: readonly Scope[]): AuthChallenge => ({
-  status: 403, error: "insufficient_scope", description: "The BrewPage connection lacks the required permissions.", scopes,
+/** Re-consent keeps what the grant already holds. */
+export const insufficientScope = (needed: readonly Scope[], granted: readonly Scope[] = []): AuthChallenge => ({
+  status: 403, error: "insufficient_scope", description: "The BrewPage connection lacks the required permissions.",
+  scopes: scopeUnion(DEFAULT_SCOPE_BUNDLE, granted, needed),
 });
 
 export function challengeHeader(challenge: AuthChallenge, origin: string): string {
@@ -47,10 +57,10 @@ export function knownScopes(value: unknown): Scope[] {
   return Array.isArray(value) ? value.filter((scope): scope is Scope => typeof scope === "string" && KNOWN_SCOPES.has(scope)) : [];
 }
 
-export function bridgeChallenge(answer: ApiAnswer): AuthChallenge | undefined {
+export function bridgeChallenge(answer: ApiAnswer, granted: readonly Scope[] = []): AuthChallenge | undefined {
   if (answer.status === 401) return invalidToken;
   const error = object(answer.data);
-  if (answer.status === 403 && error.code === "insufficient_scope") return insufficientScope(knownScopes(error.requiredScopes));
+  if (answer.status === 403 && error.code === "insufficient_scope") return insufficientScope(knownScopes(error.requiredScopes), granted);
 }
 
 export { bridgeOutcomeUnknown } from "./context.js";

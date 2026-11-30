@@ -5,8 +5,18 @@ import { PAGE_DATA_GUIDE, PAGE_DATA_MCP_GUIDE, PAGE_DATA_PACKAGES_GUIDE } from "
 import { PUBLISHING_GUIDE } from "../guides/publishing.js";
 import { withGuideReference } from "../guides/reference.js";
 import { TEMPLATES_MCP_GUIDE } from "../guides/templates.js";
+import { localSignIn } from "./auth.js";
 import { bridgeOutcomeUnknown, type ApiAnswer, type BridgeInputs, type CompactContext, type ToolAnswer } from "./context.js";
 
+const ANONYMOUS_STATUS = "Anonymous BrewPage context: publishing works now; each publication is kept by its ownerToken in this client only. " +
+  "Signing in is recommended when the user wants pages in their BrewPage account, visible on any device and in every signed-in client; anonymous publishing needs nothing.";
+const OWNER_TOKEN_STATUS = "An existing owner token is available for publication actions. Connect BrewPage in this client for account operations.";
+/** Remote clients rarely prompt for a server that works anonymously; stdio signs in through the local login command. */
+export const SIGN_IN_HOW: Record<CompactContext["transport"], string> = {
+  remote: "Clients rarely prompt for sign-in, so tell the user once how to start it: Claude Code /mcp -> brewpage -> Authenticate (or claude mcp login brewpage); " +
+    "Codex: codex mcp login brewpage; other clients: Authenticate in their MCP server list, or publish with requireAccount=true.",
+  stdio: localSignIn(),
+};
 const NOTIFICATIONS = "/api/profile/notifications";
 const ACCOUNT_ACTIONS = ["status", "tokens", "bind_token", "mint_token", "rename_token", "revoke_token", "revoke_others", "claim", "unclaim"] as const;
 const NOTIFICATION_ACTIONS = ["list", "unread_count", "mark_read", "get_settings", "set_settings", "get_page_switch", "set_page_switch"] as const;
@@ -94,10 +104,7 @@ function registerAccount(context: CompactContext): void {
       }));
     }
     const proof = context.ownerToken(ownerToken).token;
-    if (action === "status") {
-      return context.text(proof ? "An existing owner token is available for publication actions. Connect BrewPage in this client for account operations."
-        : "Anonymous BrewPage context. Publish immediately, or connect BrewPage in this client for account ownership.");
-    }
+    if (action === "status") return context.text(`${proof ? OWNER_TOKEN_STATUS : ANONYMOUS_STATUS} ${SIGN_IN_HOW[context.transport]}`);
     if (proof && action === "bind_token" && token) return context.legacy("bind_token", { token, ownerToken: proof });
     if (proof && action === "mint_token") return context.legacy("mint_token", { label, scope, expiresIn, ownerToken: proof });
     if (proof && (action === "revoke_token" || action === "revoke_others")) {

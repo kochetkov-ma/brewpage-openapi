@@ -4,7 +4,7 @@ import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { currentCall } from "../dist/compat.js";
 import type { BridgeOperation, ToolAnswer } from "../dist/compact/context.js";
-import { createServer, type ServerOptions } from "../dist/tools.js";
+import { createServer, LOCAL, REMOTE, type ServerOptions } from "../dist/tools.js";
 
 const target = { namespace: "public", id: "Fixture001" };
 const publication = { ...target, kind: "html", link: "https://fixture.example.invalid/", listed: true, access: "public",
@@ -183,6 +183,35 @@ test("signed mutating acknowledgements require action-specific effects", async (
   assert.deepEqual(await emptyRead.call("get_guide", { topic: "limits" }),
     { content: [{ type: "text", text: "BrewPage account limits (sizes in bytes, TTLs in days):\n\n{}" }] },
     "an empty successful read does not imply a lost mutation");
+});
+
+test("account status names both modes and how to start sign-in for each transport", async (t) => {
+  // GIVEN anonymous, owner-token and signed contexts on the hosted and the local transport.
+  const anonymous = "Anonymous BrewPage context: publishing works now; each publication is kept by its ownerToken in this client only. " +
+    "Signing in is recommended when the user wants pages in their BrewPage account, visible on any device and in every signed-in client; anonymous publishing needs nothing.";
+  const owner = "An existing owner token is available for publication actions. Connect BrewPage in this client for account operations.";
+  const remote = "Clients rarely prompt for sign-in, so tell the user once how to start it: Claude Code /mcp -> brewpage -> Authenticate (or claude mcp login brewpage); " +
+    "Codex: codex mcp login brewpage; other clients: Authenticate in their MCP server list, or publish with requireAccount=true.";
+  const local = "On macOS, run brewpage-mcp login and restart your MCP client. You can also connect BrewPage at https://brewpage.app/mcp and approve the required permissions.";
+  const signed = { status: "connected", connected: true, label: "Fixture account", scopes: ["publications:read", "publications:write", "account:read"] };
+  const rows: Array<{ label: string; options: ServerOptions; args: Record<string, unknown>; text: string }> = [
+    { label: "remote anonymous", options: { authority: "unsigned", profile: REMOTE }, args: {}, text: `${anonymous} ${remote}` },
+    { label: "remote owner token", options: { authority: "unsigned", profile: REMOTE }, args: { ownerToken: "fixture-owner" }, text: `${owner} ${remote}` },
+    { label: "local anonymous", options: { authority: "unsigned", profile: LOCAL }, args: {}, text: `${anonymous} ${local}` },
+    { label: "local env owner token", options: { authority: "unsigned", profile: LOCAL, ownerToken: "fixture-env-owner" }, args: {}, text: `${owner} ${local}` },
+    { label: "signed", options: { profile: REMOTE, bridge: async () => ({ ok: true, status: 200, headers: new Headers(), data: { ...signed, token: "must-stay-private" } }) },
+      args: {}, text: JSON.stringify(signed) },
+  ];
+  // WHEN each context asks for the account status.
+  const answers = [];
+  for (const { label, options, args } of rows) {
+    const f = await fixture(t, accountActionUrl, options);
+    const answer = await f.call("account", { action: "status", ...args });
+    answers.push({ label, error: answer.isError, content: answer.content, requests: f.requests });
+  }
+  // THEN unsigned answers offer sign-in in the transport's own words and the signed answer keeps its fields.
+  assert.deepEqual(answers, rows.map(({ label, text }) => ({ label, error: undefined, content: [{ type: "text", text }], requests: [] })),
+    "each context answers its exact status text without a fixture bridge call");
 });
 
 test("compact explicit owner mint keeps one-time handoff and reconciles uncertain responses", async (t) => {

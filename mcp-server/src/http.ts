@@ -12,7 +12,7 @@ import { currentCall, HTML_ONLY_FAILURE, permitsHtmlOnly, RETIRED_TOOLS, TOOL_SE
 import { pageDataCommitted } from "./compact/page-data.js";
 import { bridgeChallenge, canUseBearerWithoutExplicitProof, challengeHeader, connectionRequired, createBridge,
   insufficientScope, invalidToken, toolAuthority, type AuthChallenge, type Bridge } from "./compact/auth.js";
-import { COMPACT_TOOL_NAMES, LEGACY_TOOL_NAMES } from "./compact/context.js";
+import { COMPACT_TOOL_NAMES, LEGACY_TOOL_NAMES, type Scope } from "./compact/context.js";
 import { createServer, OWNER_TOKEN_ENV, REMOTE, USER_AGENT, userAgentFor, type FailureReason } from "./tools.js";
 import { classifyClient, UsageMetrics, type ClientClass } from "./metrics.js";
 
@@ -611,15 +611,17 @@ async function main(): Promise<void> {
       const challenge = (error: AuthChallenge) => refuseCall(error.status, error.description, error);
       if (authorization && !bearer) return challenge(invalidToken);
       let account = false;
+      let granted: readonly Scope[] = [];
       if (bearer) {
         const session = await bridge.session();
         if (!session.ok) {
           const denied = bridgeChallenge(session);
           return denied ? challenge(denied) : refuseCall(503, "BrewPage account verification is temporarily unavailable.");
         }
+        granted = session.scopes;
         const personalizedGuide = toolName === "get_guide" && toolArgs.topic === "limits";
         account = (!selected.explicitProof || toolName === "account") && (selected.scopes.length > 0 || personalizedGuide);
-        if (account && selected.scopes.some((scope) => !session.scopes.includes(scope))) return challenge(insufficientScope(selected.scopes));
+        if (account && selected.scopes.some((scope) => !granted.includes(scope))) return challenge(insufficientScope(selected.scopes, granted));
         if (!selected.explicitProof && !account && !canUseBearerWithoutExplicitProof(typeof toolName === "string" ? toolName : undefined, toolArgs)) {
           return refuseCall(200, "Use the compact BrewPage operation for this account action, or provide the existing owner proof.");
         }
@@ -657,7 +659,7 @@ async function main(): Promise<void> {
         const committed = (Array.isArray(progress) && progress.length > 0)
           || (operation === "write_page_data" && pageDataCommitted("saved", answer.data))
           || (operation === "delete_page_data" && pageDataCommitted("deleted", answer.data));
-        if (account && !committed) signedFailure ??= bridgeChallenge(answer);
+        if (account && !committed) signedFailure ??= bridgeChallenge(answer, granted);
         return answer;
       };
       const download = (url: string, signal?: AbortSignal) => shared || takeDownload(client)

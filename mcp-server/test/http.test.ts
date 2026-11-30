@@ -310,11 +310,44 @@ test("account challenges validate bearer and all requested scopes before any wri
   })));
   // THEN refused writes hit no execution path, and DNS check uses its read scope.
   assert.deepEqual({ metadata, upstream: f.requests.map(({ url }) => url).sort() }, {
-    metadata: [{ status: 401, scope: null, sameChallenge: true }, { status: 401, scope: "publications:write", sameChallenge: true },
-      { status: 403, scope: "publications:write page-data:write domains:write", sameChallenge: true },
-      { status: 403, scope: "publications:read", sameChallenge: true }, { status: 200, scope: null, sameChallenge: false }],
+    metadata: [{ status: 401, scope: null, sameChallenge: true }, { status: 401, scope: "publications:read publications:write account:read", sameChallenge: true },
+      { status: 403, scope: "publications:read publications:write page-data:write domains:write account:read", sameChallenge: true },
+      { status: 403, scope: "publications:read publications:write account:read", sameChallenge: true }, { status: 200, scope: null, sameChallenge: false }],
     upstream: ["/internal/mcp/v1/operations/domains", ...Array.from({ length: 4 }, () => "/internal/mcp/v1/session")],
   }, "private preflight enforces scope and forwards no denied operation");
+});
+
+test("challenges ask for the default bundle plus held and needed scopes", { timeout: 15_000 }, async (t) => {
+  // GIVEN grants that hold a scope outside the bundle or the whole bundle, and a bridge that refuses for a missing scope.
+  const grants: Record<string, string[]> = { held: ["domains:read"], bundle: ["publications:read", "publications:write", "account:read"] };
+  const f = await fixture(t, undefined, { catalog: "", bridgeSecret: "mock-internal-service",
+    respond: ({ url, headers }) => url === "/internal/mcp/v1/session"
+      ? { status: 200, body: { scopes: grants[String(headers.authorization).replace("Bearer ", "")] } }
+      : { status: 403, body: { code: "insufficient_scope", requiredScopes: ["page-data:write"] } } });
+  const target = { kind: "html", namespace: "public", id: "FixLink001" };
+  const metadata = '"https://brewpage.app/.well-known/oauth-protected-resource/mcp"';
+  const connect = (scope: string) => `Bearer resource_metadata=${metadata}, error="invalid_token", error_description="Connect your BrewPage account in this client, then resume the request.", scope="${scope}"`;
+  const lacks = (scope: string) => `Bearer resource_metadata=${metadata}, error="insufficient_scope", error_description="The BrewPage connection lacks the required permissions.", scope="${scope}"`;
+  const rows = [
+    { label: "connect for status", token: undefined, name: "account", args: { action: "status", requireAccount: true },
+      expected: { status: 401, header: connect("publications:read publications:write account:read") } },
+    { label: "connect for Page data", token: undefined, name: "publish", args: { content: "<p>poll</p>", state: {}, requireAccount: true },
+      expected: { status: 401, header: connect("publications:read publications:write page-data:write account:read") } },
+    { label: "preflight keeps a held scope", token: "held", name: "list_publications", args: {},
+      expected: { status: 403, header: lacks("publications:read publications:write domains:read account:read") } },
+    { label: "bridge refusal keeps the grant", token: "bundle", name: "update_publication", args: { ...target, content: "<p>new</p>" },
+      expected: { status: 403, header: lacks("publications:read publications:write page-data:write account:read") } },
+  ];
+  // WHEN each call reaches its challenge.
+  const actual = [];
+  for (const [index, { label, token, name, args }] of rows.entries()) {
+    const answer = await f.post({ "X-Forwarded-For": `198.51.100.${91 + index}`, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      "POST", toolCall(name, args));
+    await answer.body?.cancel();
+    actual.push({ label, expected: { status: answer.status, header: answer.headers.get("WWW-Authenticate") } });
+  }
+  // THEN one consent covers publish, list and status, and re-consent never drops a held scope.
+  assert.deepEqual(actual, rows.map(({ label, expected }) => ({ label, expected })), "each challenge names the bundle, held and needed scopes in catalog order");
 });
 
 test("account, notification and guide calls choose the configured authority and mask token metadata", { timeout: 15_000 }, async (t) => {
