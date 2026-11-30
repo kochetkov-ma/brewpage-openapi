@@ -47,7 +47,7 @@ test("macOS Keychain saves and removes only its synthetic fixture item", { skip:
 });
 
 for (const row of [
-  { requested: undefined, scope: "publications:write" },
+  { requested: undefined, scope: "publications:read publications:write account:read" },
   { requested: ["account:read", "page-data:write", "account:read"], scope: "account:read page-data:write" },
 ]) test(`explicit CLI OAuth binds loopback consent and grant to ${row.scope}`, async () => {
   // GIVEN a synthetic discovery, public-client exchange, forced refresh and revoke endpoint.

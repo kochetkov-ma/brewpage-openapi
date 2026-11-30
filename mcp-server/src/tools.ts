@@ -980,8 +980,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
   function missingAccount(scopes: readonly Scope[]): ToolAnswer {
     options.onFailure?.("api_auth");
     if (profile.transport === "stdio") {
-      const flags = scopes.length === 1 && scopes[0] === "publications:write" ? "" : scopes.map((scope) => ` --scope ${scope}`).join("");
-      return textResult(localSignIn(flags), true);
+      return textResult(localSignIn(scopes), true);
     }
     return textResult(connectionRequired(scopes).description, true);
   }

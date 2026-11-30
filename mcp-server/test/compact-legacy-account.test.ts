@@ -214,6 +214,27 @@ test("account status names both modes and how to start sign-in for each transpor
     "each context answers its exact status text without a fixture bridge call");
 });
 
+test("local account-required calls name the default login unless they need more than the bundle", async (t) => {
+  // GIVEN an anonymous stdio server whose default login grants the hosted first-consent bundle.
+  const hint = (flags: string) => `On macOS, run brewpage-mcp login${flags} and restart your MCP client. You can also connect BrewPage at https://brewpage.app/mcp and approve the required permissions.`;
+  const rows = [
+    { label: "publish", name: "publish", args: { content: "<p>Fixture</p>", requireAccount: true }, text: hint("") },
+    { label: "status", name: "account", args: { action: "status", requireAccount: true }, text: hint("") },
+    { label: "Page data", name: "publish", args: { content: "<p>Poll</p>", state: {}, requireAccount: true },
+      text: hint(" --scope publications:read --scope publications:write --scope page-data:write --scope account:read") },
+  ];
+  // WHEN each call requires the account before any effect.
+  const answers = [];
+  for (const { label, name, args } of rows) {
+    const f = await fixture(t, accountActionUrl, { authority: "unsigned", profile: LOCAL, catalog: "compact" });
+    const answer = await f.call(name, args);
+    answers.push({ label, error: answer.isError, content: answer.content, requests: f.requests });
+  }
+  // THEN the bundle needs the plain login and a wider call keeps the bundle in its explicit scopes.
+  assert.deepEqual(answers, rows.map(({ label, text }) => ({ label, error: true, content: [{ type: "text", text }], requests: [] })),
+    "the hint never asks for a login narrower than the default");
+});
+
 test("compact explicit owner mint keeps one-time handoff and reconciles uncertain responses", async (t) => {
   // GIVEN the existing public admin route and five controlled responses.
   const tokenId = "087f90d4-ba9f-4c6e-b6b0-4780d08e44ca";

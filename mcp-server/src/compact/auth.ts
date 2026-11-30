@@ -30,9 +30,12 @@ export const connectionRequired = (needed: readonly Scope[]): AuthChallenge => (
   scopes: scopeUnion(DEFAULT_SCOPE_BUNDLE, needed),
 });
 
-/** How a stdio user connects; flags are extra `--scope` options of the login command. */
-export const localSignIn = (flags = ""): string =>
-  `On macOS, run brewpage-mcp login${flags} and restart your MCP client. You can also connect BrewPage at https://brewpage.app/mcp and approve the required permissions.`;
+/** How a stdio user connects: the default login covers the bundle, a wider need names the whole union. */
+export function localSignIn(needed: readonly Scope[] = []): string {
+  const flags = needed.every((scope) => DEFAULT_SCOPE_BUNDLE.includes(scope)) ? ""
+    : scopeUnion(DEFAULT_SCOPE_BUNDLE, needed).map((scope) => ` --scope ${scope}`).join("");
+  return `On macOS, run brewpage-mcp login${flags} and restart your MCP client. You can also connect BrewPage at https://brewpage.app/mcp and approve the required permissions.`;
+}
 
 export const invalidToken: AuthChallenge = {
   status: 401, error: "invalid_token", description: "The BrewPage connection is expired or invalid. Reconnect in this client.", scopes: [],

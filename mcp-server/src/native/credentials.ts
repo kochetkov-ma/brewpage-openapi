@@ -7,7 +7,6 @@ import { basename, dirname, isAbsolute, join } from "node:path";
 import { z } from "zod";
 
 export const CLIENT_ID = "brewpage-mcp-cli";
-export const DEFAULT_SCOPE = "publications:write";
 const SERVICE = "app.brewpage.mcp.oauth";
 const KEY_PATTERN = /^[A-Za-z0-9._~+/=-]{1,4096}$/;
 const MAX_BYTES = 65_536;

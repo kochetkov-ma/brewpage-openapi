@@ -3,8 +3,8 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import { discoverAuthorizationServerMetadata, discoverOAuthProtectedResourceMetadata, exchangeAuthorization, refreshAuthorization,
   startAuthorization, type OAuthTokens } from "@modelcontextprotocol/client";
-import { knownScopes } from "../compact/auth.js";
-import { CLIENT_ID, DEFAULT_SCOPE, type Credential, type CredentialStore, type Deployment, type Selection, subprocess, verifiedCredential } from "./credentials.js";
+import { DEFAULT_SCOPE_BUNDLE, knownScopes } from "../compact/auth.js";
+import { CLIENT_ID, type Credential, type CredentialStore, type Deployment, type Selection, subprocess, verifiedCredential } from "./credentials.js";
 
 const CALLBACK = "/oauth/callback";
 const PRODUCTION = "https://brewpage.app";
@@ -16,7 +16,8 @@ export class NativeReconnectRequired extends Error {
   constructor() { super("Reconnect BrewPage with the explicit login command, or sign out before choosing another identity."); }
 }
 
-export function nativeLoginScope(scopes: readonly string[] = [DEFAULT_SCOPE]): string {
+/** Default login = the hosted first-consent bundle; explicit `--scope` flags replace it. */
+export function nativeLoginScope(scopes: readonly string[] = DEFAULT_SCOPE_BUNDLE): string {
   const validated = knownScopes(scopes);
   if (validated.length === 0 || validated.length !== scopes.length) {
     throw new Error("Choose supported BrewPage OAuth permissions for explicit login.");
