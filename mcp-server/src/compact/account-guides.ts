@@ -12,7 +12,7 @@ const ANONYMOUS_STATUS = "Anonymous BrewPage context: publishing works now; each
   "Signing in is recommended when the user wants pages in their BrewPage account, visible on any device and in every signed-in client; anonymous publishing needs nothing.";
 const OWNER_TOKEN_STATUS = "An existing owner token is available for publication actions. Connect BrewPage in this client for account operations.";
 /** Remote clients rarely prompt for a server that works anonymously; stdio signs in through the local login command. */
-export const SIGN_IN_HOW: Record<CompactContext["transport"], string> = {
+const SIGN_IN_HOW: Record<CompactContext["transport"], string> = {
   remote: "Clients rarely prompt for sign-in, so tell the user once how to start it: Claude Code /mcp -> brewpage -> Authenticate (or claude mcp login brewpage); " +
     "Codex: codex mcp login brewpage; other clients: Authenticate in their MCP server list, or publish with requireAccount=true.",
   stdio: localSignIn(),
