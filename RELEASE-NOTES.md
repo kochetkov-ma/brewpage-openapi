@@ -1,5 +1,10 @@
 # Release Notes
 
+## API contract 2.92.0 — 2026-11-30
+
+- Synced from the integration-tested contract of brewpage-app release v2.92.0 (source `c173a79d6b3a9086c43e86170396589475e4f726`, the tag), clean tree. 83 paths and 113 operations, unchanged.
+- The API description now says no API key is needed and that signing in to the remote MCP server at https://brewpage.app/mcp is optional and recommended (it used to say "no auth").
+
 ## API contract 2.91.0 — 2026-11-29
 
 - Synced from the integration-tested contract of brewpage-app release v2.91.0 (source `38f4ad92373dc873fac93b523063b7e057ff24eb`, the tag), clean tree. 83 paths and 113 operations, unchanged.

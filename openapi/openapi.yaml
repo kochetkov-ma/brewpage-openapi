@@ -4901,15 +4901,15 @@ info:
     encrypted one-time link). Retain returned links. Give the user link and manageUrl; manageUrl is private (anyone who
     has it can edit or delete the publication): never post it publicly. Keep ownerToken; send it as X-Owner-Token on
     later publishes and updates; show it to the user on request. How BrewPage compares with GitHub Pages, GitHub Gist,
-    Netlify Drop, Cloudflare Drop, Tiiny Host and Static.app: https://brewpage.app/compare. Agents: remote MCP at
-    https://brewpage.app/mcp (no auth). HTML pages and sites show a small BrewPage badge; page code must not hide or
-    alter it. A profile can turn it off on up to 5 pages (setBadge).
+    Netlify Drop, Cloudflare Drop, Tiiny Host and Static.app: https://brewpage.app/compare. No API key needed. Agents:
+    remote MCP at https://brewpage.app/mcp; sign-in is optional and recommended. HTML pages and sites show a small
+    BrewPage badge; page code must not hide or alter it. A profile can turn it off on up to 5 pages (setBadge).
   license:
     name: Apache-2.0
     url: https://www.apache.org/licenses/LICENSE-2.0
   termsOfService: https://brewpage.app/terms
   title: BrewPage API
-  version: 2.91.0
+  version: 2.92.0
 openapi: 3.1.0
 paths:
   /api/domains:

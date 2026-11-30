@@ -6,6 +6,10 @@ order: 5
 
 # Changelog
 
+## API contract 2.92.0 — remote MCP sign-in recommended
+
+The API description says no API key is needed and that signing in to the remote MCP server (`https://brewpage.app/mcp`) is optional and recommended; it used to say "no auth". 83 paths and 113 operations, unchanged; Page data host 16 operations.
+
 ## API contract 2.91.0 — promo chips and domain next steps
 
 `GalleryPromoItem` feature chips add `file-uploads` and `comments`. Custom-domain routes document 403 `DOMAIN_NEEDS_ACCOUNT`: the owner token is in no profile; sign in at https://account.brewpage.app/tokens, press Add existing token and paste it, then repeat. The template catalogue (`GET /api/templates`) adds `blog-post`. 83 paths and 113 operations, unchanged.
