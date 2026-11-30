@@ -16,7 +16,7 @@ Choosing a host? See how BrewPage compares with GitHub Pages, Netlify Drop, Tiin
 
 ### Remote (no install)
 
-Add `https://brewpage.app/mcp` to a client that supports Streamable HTTP. Choose anonymous access to publish immediately. If your client offers a BrewPage account connection, use it when you want to publish into your account or manage its publications. The client opens BrewPage's consent screen. Check the account and requested permissions there, then return to your task.
+Add `https://brewpage.app/mcp` to a client that supports Streamable HTTP. It works at once without signing in; signing in is recommended, so your pages land in your BrewPage account. When the client starts sign-in, it opens BrewPage's consent screen. Check the account and requested permissions there, then return to your task.
 
 Claude Code: `claude mcp add --transport http brewpage --scope user https://brewpage.app/mcp` (leave out `--scope user` to add it to the current project only), or in `.mcp.json`:
 
@@ -30,6 +30,19 @@ Claude Code: `claude mcp add --transport http brewpage --scope user https://brew
   }
 }
 ```
+
+> **Remote MCP: sign-in recommended.** BrewPage works without signing in, so most AI clients never ask you to. Start sign-in once in your client, and the pages you publish there land in your BrewPage account: open them on any device and from every signed-in client. Without sign-in, each page is kept by an owner token that only that client holds.
+>
+> - Claude Code: `/mcp` → **brewpage** → **Authenticate**, or `claude mcp login brewpage` in a terminal.
+> - Codex: `codex mcp login brewpage`.
+> - Claude apps: under Authentication choose **Sign in when needed**, then ask "Publish this to my BrewPage account" and click **Connect**.
+> - ChatGPT: choose **OAuth or no authentication** for the custom MCP server, then ask "Publish this to my BrewPage account" and sign in when ChatGPT asks.
+> - Cursor: ask "Publish this to my BrewPage account" and sign in when Cursor opens BrewPage.
+> - Gemini CLI: `/mcp auth brewpage`.
+> - Notion Custom Agents: add BrewPage as a custom MCP server and click **Connect**; sign in when Notion opens BrewPage.
+> - Other clients: start sign-in next to BrewPage in the MCP server list (often **Authenticate**).
+>
+> Pages published before you sign in stay where they are; add one to your account with its management link at https://account.brewpage.app/claim. All steps: https://brewpage.app/integrations#mcp-sign-in
 
 ### Local (npx)
 
@@ -60,7 +73,7 @@ Claude calls a remote MCP server a custom connector. Add it once in Claude on th
 1. Open **Customize** > **Connectors**.
 2. Click **+ Add**, then **Add custom connector**.
 3. Name it **BrewPage**, paste `https://brewpage.app/mcp` and click **Continue**.
-4. Choose anonymous access to publish immediately, or connect BrewPage if your client offers account access and you want to use it.
+4. Under Authentication, choose **Sign in when needed** (recommended) and click **Add**. To sign in, ask Claude "Publish this to my BrewPage account" and click **Connect** on the card.
 
 For the pinned stdio fallback, add this to `~/Library/Application Support/Claude/claude_desktop_config.json` (macOS) or `%APPDATA%\Claude\claude_desktop_config.json` (Windows).
 
@@ -82,14 +95,14 @@ Add BrewPage as a custom MCP server; ChatGPT then publishes for you. Nothing to 
 1. Open **Plugins** in ChatGPT.
 2. Click **+**, then **Add custom MCP server**.
 3. Name it **BrewPage** and paste `https://brewpage.app/mcp` as the server URL.
-4. Use anonymous access to publish immediately. Select the BrewPage connection option if your client supports it and you want account access.
-5. Install the new plugin, then ask ChatGPT to publish.
+4. For authentication, choose **OAuth or no authentication** (recommended): publishing works at once, and you can sign in.
+5. Install the new plugin, then ask ChatGPT to publish. To sign in, ask "Publish this to my BrewPage account" and sign in when ChatGPT asks.
 
 Custom servers follow your ChatGPT plan and workspace settings.
 
 ### Claude Code
 
-The remote command above is the default. Local fallback: register a project-scoped stdio server:
+The remote command above is the default. Sign in (recommended): type `/mcp`, pick **brewpage** and choose **Authenticate**, or run `claude mcp login brewpage` in a terminal. Local fallback: register a project-scoped stdio server:
 
 ```bash
 claude mcp add --transport stdio --scope project brewpage -- npx -y brewpage-mcp@3.4.0
@@ -108,6 +121,8 @@ One click: **Add to Cursor** on [brewpage.app/integrations](https://brewpage.app
   }
 }
 ```
+
+Sign in (recommended): ask "Publish this to my BrewPage account" and sign in when Cursor opens BrewPage.
 
 For the pinned stdio fallback, open **Settings > MCP** and add this configuration.
 
@@ -184,7 +199,7 @@ When the owner asks to use their hostname, call `domains` with `action: "attach"
 
 ### Account access
 
-Anonymous publishing needs no account. For a request that requires account ownership, send `requireAccount: true` with `publish`. For a connection request alone, use `account` with `action: "status"` and `requireAccount: true`. Client support for account connections varies. If access is declined or the required permission is absent, leave the requested account operation pending. [BrewPage client setup](https://brewpage.app/integrations)
+Anonymous publishing needs no account; signing in is recommended, so publications land in the user's BrewPage account on every device and in every signed-in client. Clients rarely prompt for sign-in, so `account` with `action: "status"` tells the assistant how to offer it. For a request that requires account ownership, send `requireAccount: true` with `publish`. For a connection request alone, use `account` with `action: "status"` and `requireAccount: true`. The first consent covers publishing, owned listings and account status; Page data, domain and account changes ask for their permission when first used. If access is declined or the required permission is absent, leave the requested account operation pending. Publications made before sign-in stay where they are; the owner adds one with its management link at https://account.brewpage.app/claim. [BrewPage client setup](https://brewpage.app/integrations#mcp-sign-in)
 
 ## Pinned 2.1.2 tool reference
 

@@ -12,7 +12,7 @@ license: apache-2.0
 
 ## What is BrewPage
 
-[BrewPage](https://brewpage.app) hosts HTML pages, multi-file static sites, KV entries, JSON documents, and binary files. Publish immediately or connect an account for account-owned publications. Share the returned HTTPS reader link. Save a newly issued anonymous owner token privately and reuse existing proof on later edits. See [`/llms.txt`](https://brewpage.app/llms.txt), [`/llms-full.txt`](https://brewpage.app/llms-full.txt), and the [OpenAPI spec](https://brewpage.app/api/openapi.yaml) for the REST API.
+[BrewPage](https://brewpage.app) hosts HTML pages, multi-file static sites, KV entries, JSON documents, and binary files. Publish immediately without signing in, or sign in (recommended) so publications land in your BrewPage account. Share the returned HTTPS reader link. Save a newly issued anonymous owner token privately and reuse existing proof on later edits. See [`/llms.txt`](https://brewpage.app/llms.txt), [`/llms-full.txt`](https://brewpage.app/llms-full.txt), and the [OpenAPI spec](https://brewpage.app/api/openapi.yaml) for the REST API.
 
 ## Tools
 
@@ -31,9 +31,22 @@ The `brewpage-mcp` 3.4.0 server advertises 13 tools. Cached names from earlier v
 
 ### Remote (no install)
 
-One remote MCP server for every client: `https://brewpage.app/mcp` (Streamable HTTP, anonymous access or optional account connection). Add it by URL in Claude (a custom connector), ChatGPT (a custom MCP server) or any Streamable HTTP client.
+One remote MCP server for every client: `https://brewpage.app/mcp` (Streamable HTTP; works without sign-in, sign-in recommended). Add it by URL in Claude (a custom connector), ChatGPT (a custom MCP server) or any Streamable HTTP client.
 
 Claude Code: `claude mcp add --transport http brewpage --scope user https://brewpage.app/mcp` (leave out `--scope user` to add it to the current project only).
+
+> **Remote MCP: sign-in recommended.** BrewPage works without signing in, so most AI clients never ask you to. Start sign-in once in your client, and the pages you publish there land in your BrewPage account: open them on any device and from every signed-in client. Without sign-in, each page is kept by an owner token that only that client holds.
+>
+> - Claude Code: `/mcp` → **brewpage** → **Authenticate**, or `claude mcp login brewpage` in a terminal.
+> - Codex: `codex mcp login brewpage`.
+> - Claude apps: under Authentication choose **Sign in when needed**, then ask "Publish this to my BrewPage account" and click **Connect**.
+> - ChatGPT: choose **OAuth or no authentication** for the custom MCP server, then ask "Publish this to my BrewPage account" and sign in when ChatGPT asks.
+> - Cursor: ask "Publish this to my BrewPage account" and sign in when Cursor opens BrewPage.
+> - Gemini CLI: `/mcp auth brewpage`.
+> - Notion Custom Agents: add BrewPage as a custom MCP server and click **Connect**; sign in when Notion opens BrewPage.
+> - Other clients: start sign-in next to BrewPage in the MCP server list (often **Authenticate**).
+>
+> Pages published before you sign in stay where they are; add one to your account with its management link at https://account.brewpage.app/claim. All steps: https://brewpage.app/integrations#mcp-sign-in
 
 ### Claude.ai and Claude Desktop
 
@@ -42,7 +55,7 @@ Claude calls a remote MCP server a custom connector. Add it once in Claude on th
 1. Open **Customize** > **Connectors**.
 2. Click **+ Add**, then **Add custom connector**.
 3. Name it **BrewPage**, paste `https://brewpage.app/mcp` and click **Continue**.
-4. Choose anonymous access for immediate publishing or connect BrewPage for account access.
+4. Under Authentication, choose **Sign in when needed** (recommended) and click **Add**. To sign in, ask Claude "Publish this to my BrewPage account" and click **Connect** on the card.
 
 The free plan includes one custom connector.
 
