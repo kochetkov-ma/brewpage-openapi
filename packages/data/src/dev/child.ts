@@ -44,4 +44,5 @@ process.on("message", (message: FromParent) => {
     (e: unknown) => send({ type: "failed", run, message: String((e as Error)?.message ?? e) }),
   );
 });
+process.on("disconnect", () => process.exit(0));
 send({ type: "ready" });
