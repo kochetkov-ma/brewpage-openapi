@@ -33,18 +33,28 @@
       "types": "./dist/elements.d.ts",
       "default": "./dist/elements.js"
     },
+    "./dev": {
+      "types": "./dist/dev/index.d.ts",
+      "default": "./dist/dev/index.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [
     "dist",
+    "lambda/runner/core/*.*",
+    "lambda/engine/variant.mjs",
+    "lambda/engine/dist",
     "README.md",
     "LICENSE"
   ],
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit",
-    "test": "npm run build && node --test test/surface.test.mjs",
+    "test": "npm run build && node --test test/surface.test.mjs test/dev.test.mjs 'lambda/runner/core/test/*.test.mjs'",
     "prepublishOnly": "npm run build"
+  },
+  "dependencies": {
+    "quickjs-emscripten-core": "0.32.0"
   },
   "keywords": [
     "brewpage",
@@ -96,6 +106,7 @@
   },
   "devDependencies": {
     "@angular/core": "22.2.6",
+    "@types/node": "22.20.7",
     "@types/react": "19.3.0",
     "react": "19.3.1",
     "rxjs": "7.8.2",
