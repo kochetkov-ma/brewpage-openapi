@@ -8,6 +8,11 @@
 - When you have not signed in, the account status answer says publishing works now, that signing in is recommended, and how to start it in your client.
 - Local installations can pin `brewpage-mcp@3.4.1`. The remote endpoint is `https://brewpage.app/mcp`. The 13 tool names are unchanged and existing calls keep their arguments.
 
+## API contract 2.96.0 — 2026-12-01
+
+- Synced from the integration-tested contract of brewpage-app release v2.96.0 (source `e91a4059ce5ba800b72b7152add73b96ae5c015f`, the tag), clean tree. 83 paths and 113 operations, unchanged.
+- `pageDataHint` (owner Page data settings read and `GET /api/publications` items) can now also be `relay`: the page sends what visitors enter to an outside service, and Page data would keep it on BrewPage.
+
 ## API contract 2.94.2 — 2026-12-01
 
 - Synced from the integration-tested contract of brewpage-app release v2.94.2 (source `6a11794a5549a68ea86c596dc7d25b0bd76c671c`, the tag), clean tree. 83 paths and 113 operations, unchanged.

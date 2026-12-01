@@ -202,8 +202,8 @@ function publicContract(spec) {
   assert.deepEqual([schemas.StateListSettings.properties.write.enum, schemas.StateListSettingsRequest.properties.write.enum,
     schemas.StateSettings.properties.accountOffer?.type, schemas.StateSettingsRequest.properties.accountOffer?.type,
     schemas.StateConfigResponse.properties.pageDataHint?.enum, schemas.PublicationListItemResponse.properties.pageDataHint?.enum],
-    [['visitors', 'author', 'accounts'], ['visitors', 'author', 'accounts'], 'boolean', ['boolean', 'null'], ['form', 'local', 'game'],
-      ['form', 'local', 'game']],
+    [['visitors', 'author', 'accounts'], ['visitors', 'author', 'accounts'], 'boolean', ['boolean', 'null'], ['form', 'local', 'game', 'relay'],
+      ['form', 'local', 'game', 'relay']],
     'A list may take writes only from signed-in visitors, the sign-in offer can be turned off, and a page without Page data names its hint');
   assert.deepEqual(schemas.StateEntry.required, ['createdAt', 'id', 'key', 'sizeBytes', 'updatedAt', 'value', 'version', 'visitor'],
     'A page data entry carries key, id, visitor, version, size, times and value');

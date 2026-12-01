@@ -2865,11 +2865,13 @@ components:
         pageDataHint:
           description: >-
             Page data would help this page or site: form (answers not saved), local (saves only in the visitor's
-            browser) or game (saved progress); absent while page data is on or nothing suggests it
+            browser), game (saved progress) or relay (sends input to an outside service); absent while page data is on
+            or nothing suggests it
           enum:
             - form
             - local
             - game
+            - relay
           type: string
         preview:
           oneOf:
@@ -4034,11 +4036,13 @@ components:
         pageDataHint:
           description: >-
             Page data would help this page or site: form (answers not saved), local (saves only in the visitor's
-            browser) or game (saved progress); absent while page data is on or nothing suggests it
+            browser), game (saved progress) or relay (sends input to an outside service); absent while page data is on
+            or nothing suggests it
           enum:
             - form
             - local
             - game
+            - relay
           type: string
         tier:
           description: 'Quota tier: account (publication of an active profile) or anonymous'
@@ -4909,7 +4913,7 @@ info:
     url: https://www.apache.org/licenses/LICENSE-2.0
   termsOfService: https://brewpage.app/terms
   title: BrewPage API
-  version: 2.94.2
+  version: 2.96.0
 openapi: 3.1.0
 paths:
   /api/domains:
