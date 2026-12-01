@@ -10,6 +10,10 @@ order: 5
 
 Anonymous publishing is unchanged; signing in is recommended. A 401 challenge asks for `publications:read publications:write account:read` plus the scope the call needs; a 403 also keeps the scopes already granted, so one consent covers publish, owned listings and account status and a later consent drops nothing. `brewpage-mcp login` defaults to the same set (explicit `--scope` flags replace it). The anonymous `account` status answer names both modes and how to start sign-in: the client's Authenticate or login command on the remote server, `brewpage-mcp login` over stdio. 13 tools; names and arguments unchanged.
 
+## API contract 2.94.2 — deletion requests need an email
+
+`POST /api/reports`: `reporterEmail` is required when `category` is `cannot_delete`; otherwise optional. A missing or invalid email answers 400 `EMAIL_REQUIRED` ("An email is required for deletion requests so we can confirm and reply."). 83 paths and 113 operations, unchanged; Page data host 16 operations.
+
 ## API contract 2.92.0 — remote MCP sign-in recommended
 
 The API description says no API key is needed and that signing in to the remote MCP server (`https://brewpage.app/mcp`) is optional and recommended; it used to say "no auth". 83 paths and 113 operations, unchanged; Page data host 16 operations.

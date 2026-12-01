@@ -3134,7 +3134,7 @@ components:
           description: Full URL of the reported resource on brewpage.app or brewdata.app
           type: string
         reporterEmail:
-          description: Optional reporter email for follow-up
+          description: 'Reporter email for follow-up: optional, required (400 EMAIL_REQUIRED) when category is cannot_delete'
           type:
             - string
             - 'null'
@@ -4909,7 +4909,7 @@ info:
     url: https://www.apache.org/licenses/LICENSE-2.0
   termsOfService: https://brewpage.app/terms
   title: BrewPage API
-  version: 2.92.0
+  version: 2.94.2
 openapi: 3.1.0
 paths:
   /api/domains:
@@ -8927,7 +8927,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Invalid request parameters
+          description: Invalid request parameters; code EMAIL_REQUIRED when category cannot_delete has no valid reporterEmail
         '429':
           content:
             application/json:

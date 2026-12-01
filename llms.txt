@@ -23,6 +23,7 @@ Public contract snapshots, documentation and the BrewPage MCP server. The backen
 
 ## Recent contract changes
 
+- 2.94.2 (backend v2.94.2, source 6a11794a): report create `reporterEmail` is required when `category` is `cannot_delete` (400 `EMAIL_REQUIRED`), optional otherwise. 83 paths and 113 operations; host 16 operations.
 - 2.92.0 (backend v2.92.0, source c173a79d): `info.description` says no API key is needed and the remote MCP at https://brewpage.app/mcp takes optional, recommended sign-in (was "no auth"). 83 paths and 113 operations; host 16 operations.
 - 2.91.0 (backend v2.91.0, source 38f4ad92): `GalleryPromoItem` chips add `file-uploads`, `comments`. Custom-domain routes document 403 `DOMAIN_NEEDS_ACCOUNT` (owner token in no profile: add it at https://account.brewpage.app/tokens, then repeat). Template catalogue adds `blog-post`. 83 paths and 113 operations; host 16 operations.
 - 2.88.1 (backend v2.88.1, source ec68b99f): `GalleryItem` (`GET /api/gallery`), `GalleryPromoItem` (`GET /api/gallery/promo`) and `PublicationListItemResponse` (`GET /api/publications`, required there) add `comments`, integer >= 0: comments on the publication, deleted ones excluded, 0 when none. 83 paths and 113 operations; host 16 operations.

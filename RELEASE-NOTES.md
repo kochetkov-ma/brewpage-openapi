@@ -8,6 +8,11 @@
 - When you have not signed in, the account status answer says publishing works now, that signing in is recommended, and how to start it in your client.
 - Local installations can pin `brewpage-mcp@3.4.1`. The remote endpoint is `https://brewpage.app/mcp`. The 13 tool names are unchanged and existing calls keep their arguments.
 
+## API contract 2.94.2 — 2026-12-01
+
+- Synced from the integration-tested contract of brewpage-app release v2.94.2 (source `6a11794a5549a68ea86c596dc7d25b0bd76c671c`, the tag), clean tree. 83 paths and 113 operations, unchanged.
+- Report a publication (`POST /api/reports`): `reporterEmail` stays optional, but is required when `category` is `cannot_delete` (deletion request). Without a valid email the answer is 400 `EMAIL_REQUIRED`: "An email is required for deletion requests so we can confirm and reply."
+
 ## API contract 2.92.0 — 2026-11-30
 
 - Synced from the integration-tested contract of brewpage-app release v2.92.0 (source `c173a79d6b3a9086c43e86170396589475e4f726`, the tag), clean tree. 83 paths and 113 operations, unchanged.
