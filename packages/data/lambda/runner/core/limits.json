@@ -1,0 +1,19 @@
+{
+  "sourceMaxBytes": 32768,
+  "maxEndpoints": 2,
+  "trigger": {
+    "entry": { "wallMs": 10000, "ticks": 24000, "hostCalls": 30, "pendingCalls": 8, "resultBytes": 0 },
+    "comment": { "wallMs": 10000, "ticks": 24000, "hostCalls": 30, "pendingCalls": 8, "resultBytes": 0 },
+    "before_write": { "wallMs": 300, "ticks": 4800, "hostCalls": 5, "pendingCalls": 4, "resultBytes": 65536 },
+    "endpoint": { "wallMs": 2000, "ticks": 9600, "hostCalls": 30, "pendingCalls": 8, "resultBytes": 65536 }
+  },
+  "run": {
+    "memoryBytes": 16777216,
+    "stackBytes": 262144,
+    "opMaxBytes": 1048576,
+    "logMaxLines": 50,
+    "logMaxBytes": 16384,
+    "lineMaxBytes": 2048,
+    "errorMaxBytes": 2048
+  }
+}

@@ -1,0 +1,2 @@
+# The root ignores dist/ repo-wide; the synced engine build (scripts/sync-lambda.mjs) is tracked.
+!engine/dist/
