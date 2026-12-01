@@ -7,12 +7,14 @@ Base URL: `https://brewpage.app` (`https://brewdata.app` redirects to it with 30
 ## HTML Pages
 
 ```
-POST   /api/html              → Publish page
-GET    /api/html/{ns}/{id}    → Get page
-PUT    /api/html/{ns}/{id}    → Update page
-DELETE /api/html/{ns}/{id}    → Delete page
-GET    /api/html?ns={ns}      → Owner-scoped list (X-Owner-Token)
+POST   /api/html                    → Publish page
+GET    /api/html/{ns}/{id}          → Get page
+PUT    /api/html/{ns}/{id}          → Update page
+DELETE /api/html/{ns}/{id}          → Delete page
+GET    /api/publications?type=html  → List owned pages (X-Owner-Token)
 ```
+
+To list pages in one namespace, filter the returned `items` by `namespace`. Pass `nextCursor` as `cursor` to fetch the next page.
 
 **POST body:**
 ```json
