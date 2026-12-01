@@ -66,7 +66,7 @@ Base URL: [`https://brewpage.app`](https://brewpage.app) (alias: [`https://brewd
 
 </div>
 
-Hosting GET supports `html`, `files`, `json`, `kv`, and `sites`; hosting PATCH supports only `html`, `files`, `json`, and `kv`. Reader-access revocation supports all five types.
+Hosting GET, hosting PATCH, and reader-access revocation accept `html`, `files`, `json`, `kv`, and `sites`.
 
 ## Authentication
 
@@ -101,7 +101,7 @@ Keep the returned primary `link` exactly, including root slashes; do not reconst
 
 Markdown pages render raw HTML through an allowlist: formatting, images, video/audio, `details`/`summary` and tables stay; scripts, styles, event handlers, forms, frames/embeds and `meta`/`base`/`link` are removed; links allow `http`, `https`, `mailto`, `tel`, relative and `#anchor` URLs, images also `data:`. A lone unknown tag such as `<author>` shows as text. Pages published earlier change only when republished.
 
-An eligible NEW publication can change hosting through owner-only `PATCH .../hosting` with `{"deliveryMode":"subdomain","expectedVersion":1}`; send the current `hostingVersion` when known, `expectedVersion` is optional. The route also accepts sites. Sites and non-public `html`-format HTML pages are always on their subdomain, and OLD links keep their address; the answer states the mode in effect (`effectiveDeliveryMode`, `deliveryNotice`). Wrong owner returns 403, a malformed version (not a positive integer) 400, and a paused real change 503. Current-mode no-op preserves the version; ordinary content updates and site republishing preserve hosting. The reserved publication host survives both switch directions.
+An eligible NEW publication can change hosting through owner-only `PATCH .../hosting` with `{"deliveryMode":"subdomain","expectedVersion":1}`; send the current `hostingVersion` when known, `expectedVersion` is optional. NEW sites and non-public HTML pages in `html` format are locked to their subdomain. A valid PATCH request for a different mode on one of these publications returns `200 OK` with `modeLocked: true` and `effectiveDeliveryMode: "subdomain"`. OLD links keep their address. The response states the mode in effect (`effectiveDeliveryMode`, `deliveryNotice`). Wrong owner returns 403, a malformed version (not a positive integer) 400, and a paused real change 503. Current-mode no-op preserves the version; ordinary content updates and site republishing preserve hosting. The reserved publication host survives both switch directions.
 
 Owners can revoke reader access for a NEW protected publication through `POST .../access/revoke` with `X-Owner-Token` and no body. Readers must unlock again; other publications and offline copies are unaffected.
 
