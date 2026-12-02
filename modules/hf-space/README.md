@@ -16,16 +16,16 @@ license: apache-2.0
 
 ## Tools
 
-The `brewpage-mcp` 3.4.1 server advertises 13 tools. Cached names from earlier versions remain callable. See the [package README](https://www.npmjs.com/package/brewpage-mcp) for the complete catalog.
+The `brewpage-mcp` 3.5.0 server advertises 13 tools. Cached names from earlier versions remain callable. See the [package README](https://www.npmjs.com/package/brewpage-mcp) for the complete catalog.
 
 | Tool | Purpose | Key parameters |
 |------|---------|----------------|
 | `publish` | Publish inline content, a complete site bundle, a public file URL, JSON or KV, or create a one-time secret link. | `kind` and its content fields |
-| `update_publication` | Replace existing content. Supply all retained site files and the intended entry. | `kind`, `namespace`, `id`, replacement content and owner proof |
-| `read_publication` | Read published content or an authorized owner view. | `kind`, `namespace`, `id`, optional `view` |
+| `update_publication` | Replace existing content. Supply all retained site files and the intended entry. Send `lambda` alone to change only a page's server code. | `kind`, `namespace`, `id`, replacement content and owner proof |
+| `read_publication` | Read published content or an authorized owner view, including server code and its runs (`view: "lambda"`). | `kind`, `namespace`, `id`, optional `view` |
 | `delete_publication` | Delete an owned publication or one KV key. | `kind`, `namespace`, `id`, optional `key` and owner proof |
 | `read_page_data` | Read visitor data settings, entries, totals or uploads as an owner. | Publication target, optional `collection` and owner proof |
-| `get_guide` | Read a workflow for publishing, Page data, templates or accounts. | `topic` |
+| `get_guide` | Read a workflow for publishing, Page data, server code, templates or accounts. | `topic` |
 
 ## Install
 
@@ -70,7 +70,7 @@ Claude Desktop local fallback: add to `~/Library/Application Support/Claude/clau
   "mcpServers": {
     "brewpage": {
       "command": "npx",
-      "args": ["-y", "brewpage-mcp@3.4.1"]
+      "args": ["-y", "brewpage-mcp@3.5.0"]
     }
   }
 }
@@ -83,7 +83,7 @@ Add to `~/.codex/config.toml`:
 ```toml
 [mcp_servers.brewpage]
 command = "npx"
-args = ["-y", "brewpage-mcp@3.4.1"]
+args = ["-y", "brewpage-mcp@3.5.0"]
 ```
 
 #### Cursor
@@ -95,7 +95,7 @@ Open **Settings > MCP** and add:
   "mcpServers": {
     "brewpage": {
       "command": "npx",
-      "args": ["-y", "brewpage-mcp@3.4.1"]
+      "args": ["-y", "brewpage-mcp@3.5.0"]
     }
   }
 }
@@ -109,7 +109,7 @@ Open the Cline MCP settings panel and add:
 {
   "brewpage": {
     "command": "npx",
-    "args": ["-y", "brewpage-mcp@3.4.1"]
+    "args": ["-y", "brewpage-mcp@3.5.0"]
   }
 }
 ```

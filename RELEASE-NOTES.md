@@ -1,5 +1,13 @@
 # Release Notes
 
+## MCP 3.5.0 — Server code for pages
+
+- Assistants can now add server code to your pages and sites: a small `lambda.js` that runs on BrewPage, for example to confirm a booking. It needs your free BrewPage profile.
+- `publish` and `update_publication` take it as `lambda`; an update with only `lambda` changes just the code, and `null` removes it.
+- `read_publication` with `view: "lambda"` shows the code, its switches and recent runs with their logs; `publication_settings` with `lambda` switches it off or on.
+- `get_guide` with `topic: "lambda"` gives the assistant the short recipe to read first.
+- Local installations can pin `brewpage-mcp@3.5.0`. The remote endpoint is `https://brewpage.app/mcp`. The 13 tool names are unchanged and existing calls keep their arguments.
+
 ## Page data packages 0.2.0 — 2026-12-02
 
 - Run a page's server code (`lambda.js`) on your own machine before publishing: `npx brewpage-data dev ./site` opens the page locally, and a viewer shows saved entries, comments, owner notices and each run.

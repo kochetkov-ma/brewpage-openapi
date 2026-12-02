@@ -6,6 +6,10 @@ order: 5
 
 # Changelog
 
+## MCP 3.5.0 — server code for pages
+
+HTML pages and sites can carry server code (`lambda.js`, at most 32 KiB, with a free BrewPage profile). `publish` and `update_publication` take `lambda` (an update with only `lambda` changes only the code; `null` removes it); `read_publication` view `lambda` returns the code, switches, counters and the newest runs with logs, older runs by `offset`; `publication_settings` `lambda` sets `enabled` and `accountRead` (`null` reports them); `get_guide` topic `lambda` is the recipe. Signed-in clients need `page-data:read` beside the write scopes to send code or read the view. 13 tools; names and existing arguments unchanged.
+
 ## MCP 3.4.1 — sign-in recommended, one consent
 
 Anonymous publishing is unchanged; signing in is recommended. A 401 challenge asks for `publications:read publications:write account:read` plus the scope the call needs; a 403 also keeps the scopes already granted, so one consent covers publish, owned listings and account status and a later consent drops nothing. `brewpage-mcp login` defaults to the same set (explicit `--scope` flags replace it). The anonymous `account` status answer names both modes and how to start sign-in: the client's Authenticate or login command on the remote server, `brewpage-mcp login` over stdio. 13 tools; names and arguments unchanged.

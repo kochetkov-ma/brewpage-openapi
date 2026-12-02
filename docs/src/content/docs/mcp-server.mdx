@@ -6,9 +6,9 @@ order: 3
 
 # MCP Server
 
-Last updated: 2026-11-30
+Last updated: 2026-12-02
 
-`brewpage-mcp` 3.4.1 provides 13 tools to publish and manage HTML, Markdown, JSON, KV, files, multi-file sites and visitor entries. It runs locally over stdio (Node.js 20 or newer) or remotely over Streamable HTTP. Start with `publish`; saved 2.x and 1.x calls remain callable. [Compact tool and local account setup](https://github.com/kochetkov-ma/brewpage-openapi/tree/main/mcp-server)
+`brewpage-mcp` 3.5.0 provides 13 tools to publish and manage HTML, Markdown, JSON, KV, files, multi-file sites and visitor entries. It runs locally over stdio (Node.js 20 or newer) or remotely over Streamable HTTP. Start with `publish`; saved 2.x and 1.x calls remain callable. [Compact tool and local account setup](https://github.com/kochetkov-ma/brewpage-openapi/tree/main/mcp-server)
 
 ## Installation
 
@@ -60,7 +60,7 @@ Local fallback (stdio, needs Node.js; the same tools): add to Claude Desktop's `
   "mcpServers": {
     "brewpage": {
       "command": "npx",
-      "args": ["-y", "brewpage-mcp@3.4.1"]
+      "args": ["-y", "brewpage-mcp@3.5.0"]
     }
   }
 }
@@ -71,7 +71,7 @@ Local fallback (stdio, needs Node.js; the same tools): add to Claude Desktop's `
 The remote command above is the default. Sign in (recommended): type `/mcp`, pick **brewpage** and choose **Authenticate**, or run `claude mcp login brewpage` in a terminal. Local fallback: register a project-scoped stdio server:
 
 ```bash
-claude mcp add --transport stdio --scope project brewpage -- npx -y brewpage-mcp@3.4.1
+claude mcp add --transport stdio --scope project brewpage -- npx -y brewpage-mcp@3.5.0
 ```
 
 This writes `.mcp.json` in the project root; user-scoped registration uses `--scope user`. See the [official Claude Code MCP guide](https://code.claude.com/docs/en/mcp).
@@ -79,7 +79,7 @@ This writes `.mcp.json` in the project root; user-scoped registration uses `--sc
 ### One-liner
 
 ```bash
-npx -y brewpage-mcp@3.4.1
+npx -y brewpage-mcp@3.5.0
 ```
 
 This starts a stdio server for an MCP client, not an interactive publishing shell. Other clients can use the same `npx` command and pinned arguments.
@@ -162,6 +162,16 @@ delete_page_data(namespace="priv-abc123", id="aBcDeFgHiJ", collection="guestbook
 ```
 
 After publishing, the assistant gives you the page link and the management link (private: whoever has it can edit or delete the page and read what visitors saved), keeps the owner token for later updates and shows it on request; neither is ever posted publicly. The four page-data tools take `namespace`, `id` and `ownerToken`, or the management link alone as `manageUrl`, which works in a later chat when the token is not at hand.
+
+## Server Code
+
+An HTML page or site can also carry server code: a `lambda.js` file of at most 32 KiB that runs on BrewPage, for example to answer a booking button. It needs a free BrewPage profile. The compact tools handle it: `get_guide` with `topic: "lambda"` first, then `lambda` on `publish` or `update_publication` (an update with only `lambda` changes only the code; `null` removes it), `read_publication` with `view: "lambda"` for the code, switches and recent runs, and `publication_settings` with `lambda` to switch it off or on.
+
+```
+get_guide(topic="lambda")
+read_publication(manageUrl="<management link>", view="lambda")
+publication_settings(manageUrl="<management link>", lambda={"enabled": false})
+```
 
 ## Visibility and Delivery
 

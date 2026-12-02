@@ -43,13 +43,13 @@
     <tbody>
       <tr><td><code>publish</code></td><td>Publish inline content, a complete site bundle, a public file URL, JSON or KV.</td></tr>
       <tr><td><code>update_publication</code></td><td>Replace existing content. For a site, send all retained files and the intended entry.</td></tr>
-      <tr><td><code>read_publication</code></td><td>Read published content or an authorized owner view.</td></tr>
+      <tr><td><code>read_publication</code></td><td>Read published content or an authorized owner view, including server code and its runs.</td></tr>
       <tr><td><code>delete_publication</code></td><td>Delete an owned publication or one KV key.</td></tr>
       <tr><td><code>read_page_data</code></td><td>Read visitor data settings, entries, totals or uploads as an owner.</td></tr>
-      <tr><td><code>get_guide</code></td><td>Read a workflow for publishing, Page data, templates or accounts.</td></tr>
+      <tr><td><code>get_guide</code></td><td>Read a workflow for publishing, Page data, server code, templates or accounts.</td></tr>
     </tbody>
   </table>
-  <p>Version 3.4.1 advertises the compact catalog. Cached calls from earlier versions remain supported.</p>
+  <p>Version 3.5.0 advertises the compact catalog. Cached calls from earlier versions remain supported.</p>
 </div>
 
 <div>
@@ -67,7 +67,7 @@
   "mcpServers": {
     "brewpage": {
       "command": "npx",
-      "args": ["-y", "brewpage-mcp@3.4.1"]
+      "args": ["-y", "brewpage-mcp@3.5.0"]
     }
   }
 }</code></pre>
