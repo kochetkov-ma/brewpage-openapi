@@ -1,8 +1,8 @@
 # Release Notes
 
-## API contract 2.98.0 — Brew Lambda
+## API contract 2.98.0 — 2026-12-02
 
-- Synced from the integration-tested contract of brewpage-app (source `7e6f2d36259af9e612f815d3bf79eeda9be916c5`, the launch branch; re-exported at the release tag), clean tree. 85 paths and 116 operations; Page data host 17 operations.
+- Synced from the integration-tested contract of brewpage-app release v2.98.0 (source `b89c5e75fb78255608dac2cdcf20d0f30b4803bd`, the tag), clean tree. 85 paths and 116 operations; Page data host 17 operations.
 - Your HTML page or site can have its own server code: one file, `lambda.js`, that runs on BrewPage and never in the browser. Send it as `lambda` when you publish, with your profile's token; an update with only `lambda` changes just the code.
 - Read the code, its switches, counters and run history, and switch it off: `GET` and `PATCH /api/{ns}/{id}/lambda`, older runs at `/lambda/runs`.
 - The page calls its own endpoints with `bp.lambda(name, body)`: the Page data host API documents `POST /_bp/lambda/v1/{name}`.
