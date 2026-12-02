@@ -366,6 +366,14 @@ function lambdaContract(spec) {
     assert.deepEqual([responses['400']?.description.includes('LAMBDA_INVALID'), responses['413']?.description.includes('LAMBDA_TOO_LARGE'),
       responses['503']?.description.includes('LAMBDA_UNAVAILABLE')], [true, true, true], `${method} ${path} names the lambda refusals`);
   }
+  const optional = (schema, name) => [schemas[schema].properties[name]?.type, (schemas[schema].required ?? []).includes(name)];
+  assert.deepEqual([optional('GalleryItem', 'lambda'), optional('HtmlUploadResponse', 'stateApplied'), optional('SiteUploadResponse', 'stateApplied'),
+    optional('NotificationItem', 'detail')], [['boolean', false], ['boolean', false], ['boolean', false], ['string', false]],
+  'Optional GalleryItem.lambda, stateApplied on HTML and site creates, lambda_notice detail');
+  const counters = ['commentedPublications', 'commentsLast7Days', 'commentsToday', 'lambdaPublicationsToday', 'lambdaRunsToday',
+    'pageDataSavesToday', 'totalComments', 'totalLambdaPublications', 'totalLambdaRuns', 'totalPageDataSaves'];
+  assert.deepEqual(counters.map((name) => schemas.StatsResponse.properties[name]?.type), counters.map(() => ['integer', 'null']),
+    'Platform stats count comments, Page data saves and Brew Lambda runs and publications');
 }
 
 /** The host document: only visitor routes of one page, cookie security, the state header on all but the file read. */

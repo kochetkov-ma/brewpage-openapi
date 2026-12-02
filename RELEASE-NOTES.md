@@ -1,5 +1,14 @@
 # Release Notes
 
+## API contract 2.98.0 — Brew Lambda
+
+- Synced from the integration-tested contract of brewpage-app (source `7e6f2d36259af9e612f815d3bf79eeda9be916c5`, the launch branch; re-exported at the release tag), clean tree. 85 paths and 116 operations; Page data host 17 operations.
+- Your HTML page or site can have its own server code: one file, `lambda.js`, that runs on BrewPage and never in the browser. Send it as `lambda` when you publish, with your profile's token; an update with only `lambda` changes just the code.
+- Read the code, its switches, counters and run history, and switch it off: `GET` and `PATCH /api/{ns}/{id}/lambda`, older runs at `/lambda/runs`.
+- The page calls its own endpoints with `bp.lambda(name, body)`: the Page data host API documents `POST /_bp/lambda/v1/{name}`.
+- A create answer says whether its Page data settings were stored (`stateApplied`), gallery items show which pages run server code, and a message your page's code sends you arrives as a notice with its text.
+- Platform stats now count comments, Page data saves and server code runs.
+
 ## MCP 3.5.1 — Server code arrives exactly as written
 
 - Server code sent with a site now arrives byte for byte, line endings included, and when code needs a free profile the next step is one `update_publication` with `lambda`, never a second publish.
@@ -23,13 +32,6 @@
 - `dev --live <link>` reads a published page's real data without changing it.
 - `npx brewpage-data publish ./site` publishes the folder in one step; the next run updates the same page. Server code needs your free BrewPage profile.
 - Needs Node 22 or newer.
-
-## API contract 2.97.2 — Brew Lambda
-
-- Synced from the integration-tested contract of brewpage-app (source `89297d38e1775b402ddcc1d291aa327f09df4f47`, the R5 contract commits; re-exported at the release tag), clean tree. 85 paths and 116 operations; Page data host 17 operations.
-- Your HTML page or site can have its own server code: one file, `lambda.js`, that runs on BrewPage and never in the browser. Send it as `lambda` when you publish, with your profile's token.
-- Read the code, its switches, counters and run history, and switch it off: `GET` and `PATCH /api/{ns}/{id}/lambda`, older runs at `/lambda/runs`.
-- The page calls its own endpoints with `bp.lambda(name, body)`: the Page data host API documents `POST /_bp/lambda/v1/{name}`.
 
 ## MCP 3.4.1 — Sign-in recommended, one consent
 

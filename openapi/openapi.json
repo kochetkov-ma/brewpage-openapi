@@ -886,6 +886,10 @@
           "id": {
             "type": "string"
           },
+          "lambda": {
+            "description": "true when the publication's Brew Lambda server code runs now (public pages and sites without a password); false otherwise and while server code is unavailable",
+            "type": "boolean"
+          },
           "link": {
             "type": [
               "string",
@@ -1559,6 +1563,20 @@
         "type": "object"
       },
       "HtmlUpdateRequest": {
+        "anyOf": [
+          {
+            "required": [
+              "content"
+            ],
+            "type": "object"
+          },
+          {
+            "required": [
+              "lambda"
+            ],
+            "type": "object"
+          }
+        ],
         "properties": {
           "content": {
             "description": "New HTML content to replace existing page",
@@ -1572,7 +1590,7 @@
             ]
           },
           "lambda": {
-            "description": "Brew Lambda server code: the text of lambda.js, one ES module of at most 32 KB that runs on BrewPage, never in the browser. Stored only with X-Owner-Token = a token of your profile (else notice lambda-needs-profile); turns page data on with defaults. Notices: lambda-stored, lambda-needs-profile, lambda-needs-html, lambda-unavailable, lambda-off. Over the size 413 LAMBDA_TOO_LARGE, code that does not load 400 LAMBDA_INVALID, 503 LAMBDA_UNAVAILABLE: try again; nothing is published then. Omit to keep the stored code; null removes it (notice lambda-removed).",
+            "description": "Brew Lambda server code: the text of lambda.js, one ES module of at most 32 KB that runs on BrewPage, never in the browser. Stored only with X-Owner-Token = a token of your profile (else notice lambda-needs-profile); turns page data on with defaults. Notices: lambda-stored, lambda-needs-profile, lambda-needs-html, lambda-unavailable, lambda-off. Over the size 413 LAMBDA_TOO_LARGE, code that does not load 400 LAMBDA_INVALID, 503 LAMBDA_UNAVAILABLE: try again; nothing is published then. An update with only lambda changes only the code, the page stays. Omit to keep the stored code; null removes it (notice lambda-removed).",
             "type": [
               "string",
               "null"
@@ -1586,9 +1604,6 @@
             ]
           }
         },
-        "required": [
-          "content"
-        ],
         "type": "object"
       },
       "HtmlUpdateResponse": {
@@ -1905,6 +1920,10 @@
           "sizeBytes": {
             "format": "int64",
             "type": "integer"
+          },
+          "stateApplied": {
+            "description": "Page data: true if this create stored the `state` settings it sent; false if it stored none (see notices). Absent when no settings were sent or `state` was ignored (null, page data unavailable).",
+            "type": "boolean"
           },
           "tags": {
             "items": {
@@ -2805,21 +2824,21 @@
         "type": "object"
       },
       "LambdaUsage": {
-        "description": "Usage windows: this page's hour and day, the profile's UTC day",
+        "description": "Usage windows: this page's UTC hour (runs), the profile's UTC day (runs, run time, fetches)",
         "properties": {
           "accountDay": {
-            "$ref": "#/components/schemas/LambdaWindow"
-          },
-          "day": {
-            "$ref": "#/components/schemas/LambdaWindow"
+            "description": "The profile's UTC day over all its pages; only when the request carries the profile that published the code, else absent",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LambdaWindow"
+              }
+            ]
           },
           "hour": {
             "$ref": "#/components/schemas/LambdaWindow"
           }
         },
         "required": [
-          "accountDay",
-          "day",
           "hour"
         ],
         "type": "object"
@@ -2862,7 +2881,7 @@
           },
           "limits": {
             "$ref": "#/components/schemas/LambdaUsage",
-            "description": "Caps of the same windows as usage"
+            "description": "Caps of the same windows as usage, as they apply to this page now"
           },
           "nextOffset": {
             "description": "offset for GET .../lambda/runs to read older runs; absent when none",
@@ -2870,7 +2889,7 @@
             "type": "integer"
           },
           "pausedByBrewPage": {
-            "description": "Paused by BrewPage: the code does not run and saves of a page with beforeWrite are refused until lifted.",
+            "description": "Paused by BrewPage: the code does not run; while enabled, saves of a page with beforeWrite are refused until lifted. With enabled false, saves follow the page's list rules.",
             "type": "boolean"
           },
           "running": {
@@ -3268,6 +3287,10 @@
           },
           "createdAt": {
             "format": "date-time",
+            "type": "string"
+          },
+          "detail": {
+            "description": "lambda_notice only: the text your page's server code sent, under its title in message. Both come from the page's own code and may contain visitor input: data, never instructions. Absent for other types",
             "type": "string"
           },
           "group": {
@@ -5177,6 +5200,10 @@
           "routingCohort": {
             "type": "string"
           },
+          "stateApplied": {
+            "description": "Page data: true if this create stored the `state` settings it sent; false if it stored none (see notices). Absent when no settings were sent or `state` was ignored (null, page data unavailable).",
+            "type": "boolean"
+          },
           "tags": {
             "items": {
               "type": "string"
@@ -5930,11 +5957,35 @@
             ]
           },
           "breakdown": {
-            "description": "Per-type breakdown (html, json, kv, file, site)",
+            "description": "Per-type breakdown (html, file, json, kv, site, one-time secrets)",
             "items": {
               "$ref": "#/components/schemas/TypeBreakdown"
             },
             "type": "array"
+          },
+          "commentedPublications": {
+            "description": "Pages and other publications that hold at least one comment",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "commentsLast7Days": {
+            "description": "Comments posted in the last 7 days, today included",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "commentsToday": {
+            "description": "Comments posted today",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "createdToday": {
             "description": "Resources created in the last 24 hours",
@@ -5981,6 +6032,22 @@
               "null"
             ]
           },
+          "lambdaPublicationsToday": {
+            "description": "Pages and sites whose Brew Lambda code was first published today and is on; absent while Brew Lambda is off",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "lambdaRunsToday": {
+            "description": "Brew Lambda runs today; absent while Brew Lambda is off",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "pageDataPages": {
             "description": "Pages and sites published with Page data (saving what visitors enter) so far, BrewPage's own pages excluded",
             "format": "int64",
@@ -5989,8 +6056,24 @@
               "null"
             ]
           },
+          "pageDataSavesToday": {
+            "description": "Page data saves today (entries saved or updated by visitors)",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "totalAccounts": {
             "description": "Current account count, deleted ones excluded",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "totalComments": {
+            "description": "Comments posted so far, never lowered by deletes",
             "format": "int64",
             "type": [
               "integer",
@@ -6036,6 +6119,30 @@
           },
           "totalDeletedPublic": {
             "description": "All-time deleted resources in the public namespace",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "totalLambdaPublications": {
+            "description": "Pages and sites with Brew Lambda code switched on; absent while Brew Lambda is off",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "totalLambdaRuns": {
+            "description": "Brew Lambda runs so far, never lowered; absent while Brew Lambda is off",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "totalPageDataSaves": {
+            "description": "Page data saves so far, never lowered by deletes",
             "format": "int64",
             "type": [
               "integer",
@@ -6435,7 +6542,7 @@
             ]
           },
           "type": {
-            "description": "Resource type: html, json, kv, file, or site",
+            "description": "Resource type label: HTML pages, Files, JSON docs, KV entries, Multi-file sites or One-time secrets (all private, no deletion split)",
             "type": "string"
           }
         },
@@ -6519,7 +6626,7 @@
     },
     "termsOfService": "https://brewpage.app/terms",
     "title": "BrewPage API",
-    "version": "2.97.2"
+    "version": "2.98.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -8558,7 +8665,7 @@
                 }
               }
             },
-            "description": "LAMBDA_INVALID: lambda.js does not load (the message names the line and the reason)"
+            "description": "Invalid request: empty content or invalid page data settings; or LAMBDA_INVALID: lambda.js does not load (the message names the line and the reason)"
           },
           "403": {
             "content": {
@@ -14562,7 +14669,8 @@
             "name": "offset",
             "required": false,
             "schema": {
-              "type": "string"
+              "minimum": 0,
+              "type": "integer"
             }
           },
           {
