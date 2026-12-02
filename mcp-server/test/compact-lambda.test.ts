@@ -32,7 +32,7 @@ const VIEW = { ...SWITCHES, file: "lambda.js", source: SOURCE, counters: {}, usa
   updatedAt: "2026-12-01T10:00:00Z" };
 const NOT_CONFIRMED = "BrewPage did not confirm the server code change. Next: read_publication view lambda (LAMBDA_NOT_FOUND = no code); do not repeat the write blindly.";
 const PROFILE_STEPS = 'give the user the owner token (it is theirs) and ask them to sign in at https://account.brewpage.app/tokens (free), ' +
-  'press "Add existing token" and paste it; then repeat this write with lambda. With an admin profile token, the account tool\'s bind_token action adds it instead.';
+  'press "Add existing token" and paste it; then send the code with update_publication {kind, namespace, id, lambda} of this page (never publish it again). With an admin profile token, the account tool\'s bind_token action adds it instead.';
 
 async function call(t: TestContext, name: string, args: Record<string, unknown>, options: ServerOptions): Promise<ToolAnswer> {
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -81,7 +81,7 @@ test("Server code travels on publish and update and each receipt states its outc
       lines: ["Server code: on, 65 bytes."] },
     { name: "unsigned site create", tool: "publish", args: { kind: "site", namespace: "public", files: [{ path: "index.html", content: "<h1>Book</h1>" }], lambda: SOURCE, ownerToken },
       stub: rest(Response.json({ ...page, kind: "site", notices: [notice("lambda-stored")] }, { status: 201 })),
-      effects: [{ method: "POST", url: "/api/sites?ns=public", body: { lambda: SOURCE, files: "file:index.html", paths: "index.html" }, proof: owner }],
+      effects: [{ method: "POST", url: "/api/sites?ns=public", body: { lambda: "file:lambda.js", files: "file:index.html", paths: "index.html" }, proof: owner }],
       lines: ["Server code: on, 65 bytes."] },
     { name: "unsigned page code-only removal", tool: "update_publication", args: { ...html, ownerToken, lambda: null },
       stub: rest(Response.json({ ...page, notices: [notice("lambda-removed")] })),
@@ -119,6 +119,36 @@ test("Server code travels on publish and update and each receipt states its outc
     // THEN one write carries it and the receipt names the outcome
     assert.deepEqual({ effects: row.stub.effects, error: result.isError, lines: serverCodeLines(result.content[0].text) },
       { effects: row.effects, error: undefined, lines: row.lines }, "The write should carry the code once and the receipt should state its outcome");
+  })));
+});
+
+/** Named part of a multipart request as sent on the wire: its header lines and its exact bytes. */
+async function sentPart(request: Request, name: string) {
+  const boundary = (request.headers.get("Content-Type") ?? "").split("boundary=")[1];
+  const raw = Buffer.from(await request.arrayBuffer()).toString("latin1");
+  const parts = raw.split(`--${boundary}`).slice(1, -1).map((chunk) => chunk.slice(2, -2)).map((chunk) => {
+    const at = chunk.indexOf("\r\n\r\n");
+    return { headers: chunk.slice(0, at).split("\r\n"), bytes: Buffer.from(chunk.slice(at + 4), "latin1") };
+  });
+  return parts.filter((part) => part.headers[0].includes(`name="${name}"`)).map(({ headers, bytes }) => ({ headers, text: bytes.toString("utf8"), size: bytes.length }));
+}
+
+test("Server code reaches a multipart site upload byte-exact", async (t) => {
+  const rows = [
+    ["LF line breaks", "export function onEntry() {\n  return 1;\n}"],
+    ["CRLF line breaks", "export function onEntry() {\r\n  return 1;\r\n}"],
+    ["a trailing newline and UTF-8 text", "// café\nexport function onEntry() {}\n"],
+  ];
+  await Promise.all(rows.map(([name, code]) => t.test(name, async (sub) => {
+    // GIVEN an owner and a backend that records the raw request
+    const sent: Request[] = [];
+    const fetch: typeof globalThis.fetch = async (url, init) => (sent.push(new Request(url, init)),
+      Response.json({ ...page, kind: "site", notices: [notice("lambda-stored")] }, { status: 201 }));
+    // WHEN a site is published with that code
+    await call(sub, "publish", { kind: "site", namespace: "public", files: SITE_FILES, lambda: code, ownerToken }, { fetch } as ServerOptions);
+    // THEN the one `lambda` part is the lambda.js file holding exactly the sent bytes
+    assert.deepEqual(await sentPart(sent[0], "lambda"), [{ headers: ['Content-Disposition: form-data; name="lambda"; filename="lambda.js"',
+      "Content-Type: text/javascript"], text: code, size: Buffer.byteLength(code) }], "FormData text fields turn line breaks into CRLF; the code must arrive as sent");
   })));
 });
 
@@ -224,7 +254,7 @@ test("Every address and offset a lambda answer returns replays into the tools th
       stub: rest(Response.json({ ...page, kind: "site", ownerToken, manageUrl: siteManageUrl, notices: [notice("lambda-stored")] }, { status: 201 }),
         Response.json(VIEW), Response.json({ runs: [RUN], nextOffset: null }), Response.json(VIEW), Response.json({ ...removed, kind: "site" })),
       effects: [
-        { method: "POST", url: "/api/sites?ns=public", body: { lambda: SOURCE, files: "file:index.html", paths: "index.html" }, proof: [] },
+        { method: "POST", url: "/api/sites?ns=public", body: { lambda: "file:lambda.js", files: "file:index.html", paths: "index.html" }, proof: [] },
         { method: "GET", url: `/api/public/${id}/lambda`, proof: managed },
         { method: "GET", url: `/api/public/${id}/lambda/runs?offset=20`, proof: managed },
         { method: "PATCH", url: `/api/public/${id}/lambda`, body: { enabled: true }, proof: managed },
@@ -288,7 +318,7 @@ test("The lambda guide topic and server instructions point agents to it", async 
   assert.deepEqual({ error: guide.isError, text, withinSyncCap: [...LAMBDA_MCP_GUIDE].length < 4224 && [...LAMBDA_GUIDE].length <= 6144,
     cue: client.getInstructions()?.split("\n").filter((line) => line.includes("topic=lambda")) },
   { error: undefined, text: withGuideReference(LAMBDA_MCP_GUIDE + "\n" + LAMBDA_GUIDE), withinSyncCap: true,
-    cue: ["Server code (lambda.js) of a page or site: read get_guide topic=lambda first."] },
+    cue: ["Server code (lambda.js): read get_guide topic=lambda first."] },
   "The lambda topic should serve the compact guide and the instructions should send agents there first");
 });
 
@@ -339,7 +369,7 @@ for (const catalog of ["compact", "legacy"] as const) {
     const lambda = await client.callTool({ name: "get_guide", arguments: { topic: "lambda" } }) as ToolAnswer;
     assert.deepEqual({ pointer: pageData.split("\n").filter((line) => line.includes("topic=lambda")), deadLinks: pageData.includes("llms-lambda"),
       error: lambda.isError, text: lambda.content[0].text },
-    { pointer: ["  profile; npx brewpage-data@0.2.0 dev): get_guide topic=lambda"], deadLinks: false,
+    { pointer: ["  (Brew Lambda, needs a profile; npx brewpage-data@0.2.0 dev): get_guide topic=lambda"], deadLinks: false,
       error: undefined, text: withGuideReference(LAMBDA_MCP_GUIDE + "\n" + LAMBDA_GUIDE) },
     "MCP 3.5.0 ships before llms-lambda*.txt are served: the Page data cross-block must point at a topic every catalog answers");
   });

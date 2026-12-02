@@ -61,7 +61,7 @@
       "perRun": "{op}: at most {max} per run of {handler}.",
       "fetchRefused": "fetch refused: {url} is not a public https:// address. Only public https:// URLs work.",
       "fetchOwnHost": "fetch refused: {url} is this page's own address; use a relative path such as ./data.json for your own site.",
-      "fetchNoStub": "fetch: {url} has no stub answer in createDev({ fetch }); add one, or pass network: true to call the real address.",
+      "fetchNoStub": "fetch: {url} has no stub answer in createDev({ fetch }); add one, or pass network: true (CLI: --network) to call the real address.",
       "fetchNetwork": "fetch failed: {url} could not be reached ({reason}).",
       "fetchTimeout": "fetch timed out: {url} did not answer within 5 s.",
       "fetchRedirects": "fetch stopped: more than 3 redirects from {url}.",
@@ -83,7 +83,7 @@
       "notifyFields": "bp.notify.owner needs {title, text}: title 1-80 and text 1-500 characters.",
       "notifyLink": "bp.notify.owner: link must be an address on this page's own host.",
       "notifyChannels": "bp.notify.owner: channels are not available yet.",
-      "accountGrant": "bp.account needs the owner setting \"account read\" for this page: turn it on in the manage panel or with publication_settings lambda.accountRead.",
+      "accountGrant": "bp.account needs the owner switch \"Reads your other pages\" for this page: turn it on in the manage page or with publication_settings lambda.accountRead.",
       "accountRef": "bp.account: ref must be {type, namespace, id} from bp.account.list() of your own profile."
     }
   }

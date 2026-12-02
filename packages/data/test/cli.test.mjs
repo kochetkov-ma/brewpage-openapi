@@ -1,12 +1,13 @@
 // CLI rows: commands and exit codes, `dev` serving, `publish` request shapes and `dev --live` reads against a local stub API (never prod).
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { publishRequest } from '../dist/dev/publish.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CLI = join(ROOT, 'dist/dev/cli.js');
@@ -117,6 +118,72 @@ for (const [name, files, flags, requests, tokenEnv = { BREWPAGE_OWNER_TOKEN: TOK
       },
       name,
     );
+  });
+}
+
+test('GIVEN a binary site published with lambda.js WHEN lambda.js is deleted and it is published again THEN the bundle PUT is followed by the code-only {"lambda": null} PUT', async (t) => {
+  const api = await stub(t, (method) => [method === 'POST' ? 201 : 200, method === 'POST' ? CREATED : { ...CREATED, ownerToken: undefined, manageUrl: undefined, notices: [] }]);
+  const dir = folder({ 'index.html': '<h1>Hi</h1>', 'logo.png': PNG, 'lambda.js': LAMBDA });
+  const env = { BREWPAGE_URL: api.base, BREWPAGE_STATE_DIR: join(dir, '.state'), BREWPAGE_OWNER_TOKEN: TOKEN };
+  await run(['publish', dir], { env });
+  rmSync(join(dir, 'lambda.js'));
+  const second = await run(['publish', dir], { env });
+  assert.deepEqual(
+    { second, seen: api.seen.map((r) => [r.method, r.url, r.type, r.type === 'application/json' ? r.body : r.body.map(([k]) => k)]), published: JSON.parse(readFileSync(join(dir, '.brewpage/publish.json'), 'utf8')).lambda },
+    {
+      second: { code: 0, stderr: '', stdout: 'Updated: https://abc.brewpage.app/\nRun history: the manage page, or MCP read_publication view lambda.\n' },
+      seen: [
+        ['POST', '/api/sites', 'multipart/form-data', ['files', 'paths', 'files', 'paths', 'lambda']],
+        ['PUT', '/api/sites/ns1/abcdefghij', 'multipart/form-data', ['files', 'paths', 'files', 'paths']],
+        ['PUT', '/api/sites/ns1/abcdefghij', 'application/json', { lambda: null }],
+      ],
+      published: false,
+    },
+    'a form cannot send null: the code goes with the code-only JSON update, never kept silently',
+  );
+});
+
+test('GIVEN dev on a project with onComment and an unknown state key WHEN it starts THEN it prints both warnings after the code line', async (t) => {
+  const dir = folder({ 'index.html': '<h1>Hi</h1>', 'lambda.js': 'export async function onComment(event, bp) {}', 'state.json': '{"bookings":{"mode":"shared"}}' });
+  const child = spawn(process.execPath, [CLI, 'dev', dir, '--port', '0', '--memory'], { env: { PATH: process.env.PATH, HOME: process.env.HOME } });
+  t.after(() => child.kill('SIGKILL'));
+  let stdout = '';
+  await new Promise((found) => child.stdout.on('data', (c) => {
+    stdout += c;
+    if (stdout.includes('Nothing reaches BrewPage')) found();
+  }));
+  assert.deepEqual(stdout.split('\n').slice(2), [
+    'Server code: onComment',
+    'notice state-config-ignored: Unknown `state` key bookings ignored.',
+    'onComment: on BrewPage it runs only where visitors can comment (public pages, else turn comments on: manage page Comments or MCP publication_settings comments); here comments are always on.',
+    'Nothing reaches BrewPage; notices are printed, never sent.',
+    '',
+  ], 'dev start lines');
+});
+
+// Named part of a multipart body as sent on the wire: its header lines and its exact bytes.
+async function sentPart(body, name) {
+  const response = new Response(body);
+  const boundary = response.headers.get('content-type').split('boundary=')[1];
+  const raw = Buffer.from(await response.arrayBuffer()).toString('latin1');
+  const parts = raw.split(`--${boundary}`).slice(1, -1).map((chunk) => chunk.slice(2, -2)).map((chunk) => {
+    const at = chunk.indexOf('\r\n\r\n');
+    return { headers: chunk.slice(0, at).split('\r\n'), bytes: Buffer.from(chunk.slice(at + 4), 'latin1') };
+  });
+  return parts.filter((part) => part.headers[0].includes(`name="${name}"`)).map(({ headers, bytes }) => ({ headers, text: bytes.toString('utf8'), size: bytes.length }));
+}
+
+const MULTIPART_CODE_ROWS = [
+  ['LF line breaks', 'export function onEntry() {\n  return 1;\n}'],
+  ['CRLF line breaks', 'export function onEntry() {\r\n  return 1;\r\n}'],
+  ['a trailing newline and UTF-8 text', '// café\nexport function onEntry() {}\n'],
+];
+
+for (const [name, code] of MULTIPART_CODE_ROWS) {
+  test(`GIVEN lambda.js with ${name} beside a binary file WHEN the multipart publish is built THEN the lambda part holds exactly its bytes`, async () => {
+    const request = publishRequest({ members: new Map([['index.html', Buffer.from('<h1>Hi</h1>')], ['logo.png', PNG]]), state: null, lambda: code, removeLambda: false, previous: null, public: false, token: TOKEN });
+    assert.deepEqual(await sentPart(request.body, 'lambda'), [{ headers: ['Content-Disposition: form-data; name="lambda"; filename="lambda.js"', 'Content-Type: text/javascript'], text: code, size: Buffer.byteLength(code) }],
+      'FormData text fields turn line breaks into CRLF; the code must arrive as sent');
   });
 }
 

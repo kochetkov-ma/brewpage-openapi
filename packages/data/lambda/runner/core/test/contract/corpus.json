@@ -224,7 +224,7 @@
     {
       "id": "B4", "name": "bp.account without the account-read grant is refused", "class": "must-block",
       "endpoint": "return [await t(() => bp.account.list()), await t(() => bp.account.read({ type: 'html', namespace: 'public', id: 'abcDEF1234' }))];",
-      "steps": [{ "call": "go", "answer": { "ok": ["not_granted: bp.account needs the owner setting \"account read\" for this page: turn it on in the manage panel or with publication_settings lambda.accountRead.", "not_granted: bp.account needs the owner setting \"account read\" for this page: turn it on in the manage panel or with publication_settings lambda.accountRead."] } }],
+      "steps": [{ "call": "go", "answer": { "ok": ["not_granted: bp.account needs the owner switch \"Reads your other pages\" for this page: turn it on in the manage page or with publication_settings lambda.accountRead.", "not_granted: bp.account needs the owner switch \"Reads your other pages\" for this page: turn it on in the manage page or with publication_settings lambda.accountRead."] } }],
       "runs": ["endpoint/go ok -"]
     },
     {
