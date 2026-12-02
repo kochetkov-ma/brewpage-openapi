@@ -56,7 +56,7 @@
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit",
-    "test": "npm run build && node --test test/surface.test.mjs test/dev.test.mjs 'lambda/runner/core/test/*.test.mjs'",
+    "test": "npm run build && node --test test/surface.test.mjs test/dev.test.mjs test/server.test.mjs test/cli.test.mjs 'lambda/runner/core/test/*.test.mjs'",
     "prepublishOnly": "npm run build"
   },
   "dependencies": {
