@@ -982,7 +982,7 @@
       "GalleryPromoItem": {
         "properties": {
           "chips": {
-            "description": "Feature chips: 'page-data', 'custom-domain', 'api', 'file-uploads', 'comments'; empty for video",
+            "description": "Feature chips: 'page-data', 'custom-domain', 'api', 'file-uploads', 'comments', 'lambda'; empty for video",
             "items": {
               "type": "string"
             },
@@ -6626,7 +6626,7 @@
     },
     "termsOfService": "https://brewpage.app/terms",
     "title": "BrewPage API",
-    "version": "2.98.0"
+    "version": "2.100.1"
   },
   "openapi": "3.1.0",
   "paths": {

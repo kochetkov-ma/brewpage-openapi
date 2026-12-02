@@ -1,5 +1,10 @@
 # Release Notes
 
+## API contract 2.100.1 — 2026-12-02
+
+- Synced from the integration-tested contract of brewpage-app release v2.100.1 (source `c2c6e2aa6a35a4eac01556f38ff79ae535a74de1`, the tag), clean tree. 85 paths and 116 operations, unchanged; Page data host 17 operations.
+- Gallery promo chips can name `lambda`: the template runs Brew Lambda server code. The template catalogue adds `riddle-lock` and `wedding-guestbook`.
+
 ## API contract 2.98.0 — 2026-12-02
 
 - Synced from the integration-tested contract of brewpage-app release v2.98.0 (source `b89c5e75fb78255608dac2cdcf20d0f30b4803bd`, the tag), clean tree. 85 paths and 116 operations; Page data host 17 operations.
