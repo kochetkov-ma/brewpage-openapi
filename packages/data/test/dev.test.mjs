@@ -265,16 +265,17 @@ const GENERIC = { code: 'refused', message: 'This page could not accept that rig
 const TOO_LARGE = 'This is too big to save in one entry. Make it shorter.';
 const BEFORE_WRITE_ROWS = [
   ['a throw', 'throw new Error("boom");', GENERIC, { outcome: 'threw', error: 'Error: boom' }],
-  ['an endless loop', 'while (true) {}', GENERIC, { outcome: 'cpu', error: `LimitError: ${fill(TEXTS.limit.cpu, LIMITS.trigger.before_write)}` }],
+  // The tick cap trips first only off the 300 ms wall race (a loaded host reaches the wall): the row raises the wall, as the core's own tests.
+  ['an endless loop', 'while (true) {}', GENERIC, { outcome: 'cpu', error: `LimitError: ${fill(TEXTS.limit.cpu, LIMITS.trigger.before_write)}` }, { limits: { before_write: { wallMs: 60000 } } }],
   ['a bad return', 'return { ok: false };', GENERIC, { outcome: 'threw', error: 'TypeError: beforeWrite must return nothing, { refuse: "text" } or { value: json }; the save was refused.' }],
   ['an owner text with controls over 200 chars', `return { refuse: "\\u0007\\u200eNo" + "!".repeat(300) + " " };`, { code: 'refused', message: 'No' + '!'.repeat(198) }, { outcome: 'ok', error: null }],
   ['an owner text of only controls and spaces', 'return { refuse: " \\u202e\\t " };', GENERIC, { outcome: 'ok', error: null }],
   ['a replacement over the doc cap', 'return { value: "x".repeat(20000) };', { code: 'too_large', message: TOO_LARGE }, { outcome: 'threw', error: `TypeError: beforeWrite returned a value this list cannot save: ${TOO_LARGE}` }],
 ];
 
-for (const [name, body, expected, run] of BEFORE_WRITE_ROWS) {
+for (const [name, body, expected, run, options = {}] of BEFORE_WRITE_ROWS) {
   test(`GIVEN beforeWrite with ${name} WHEN a visitor saves THEN the save and the run record are as on the server (A7, B5)`, async (t) => {
-    const dev = await open(t, { source: `export function beforeWrite(event) { ${body} }` });
+    const dev = await open(t, { source: `export function beforeWrite(event) { ${body} }`, ...options });
     const save = await failure(dev.entry('notes', { text: 'hi' }));
     const [r] = dev.runs();
     assert.deepEqual({ save, notes: dev.data.list('notes'), run: { outcome: r.outcome, error: r.error && `${r.error.name}: ${r.error.message}` } }, { save: expected, notes: [], run }, name);
@@ -292,7 +293,7 @@ test('GIVEN beforeWrite WHEN a visitor adds and sets entries THEN event.op is "s
 const ep = LIMITS.trigger.endpoint;
 const limitText = (outcome) => ({ name: 'LimitError', message: fill(TEXTS.limit[outcome], { ...ep, ...LIMITS.run, memoryMiB: LIMITS.run.memoryBytes / 1048576 }) });
 const OUTCOME_ROWS = [
-  ['cpu', 'while (true) {}', {}, limitText('cpu'), TIMEOUT],
+  ['cpu', 'while (true) {}', { limits: { endpoint: { wallMs: 60000 } } }, limitText('cpu'), TIMEOUT],
   ['memory', 'const a = []; for (;;) a.push(new Array(1e6).fill(1));', {}, limitText('memory'), FAILED],
   ['stack', 'function f() { f(); } f();', {}, limitText('stack'), FAILED],
   ['host_calls', "for (let i = 0; i < 40; i++) await bp.data.get('l', 'k');", {}, limitText('host_calls'), FAILED],

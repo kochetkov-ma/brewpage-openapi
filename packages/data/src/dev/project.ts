@@ -3,7 +3,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { loadCore, type Done, type Json, type LogLine, type Outcome, type RunError, type Trigger } from "./core.js";
+import { loadCore, type Done, type Json, type LogLine, type Outcome, type RunError, type RunLimits, type Trigger } from "./core.js";
 import { createOps, cleanText, KEY_RE, LIST_RE, sharedRefuses, sortNumOf, kotlinTrim, type AccountPublication, type CallRecord, type FetchStubs, type LiveSource } from "./ops.js";
 import { createRunner, type Runner } from "./runner.js";
 import { parseStateConfig, ruleOf, SettingsError, type StateConfig } from "./state-config.js";
@@ -173,6 +173,8 @@ export interface ProjectOptions {
   live?: LiveSource | null;
   onRun?: (run: Run) => void;
   onNotice?: (notice: { title: string; text: string; link?: string }) => void;
+  /** Test seam: per-trigger limit overrides over the server's (a raised wallMs keeps a CPU-cap run off the wall race). */
+  limits?: Partial<Record<Trigger, Partial<RunLimits>>>;
 }
 
 /** The written entry of a save; [after] settles once onEntry ended (the page never waits for it). */
@@ -258,7 +260,7 @@ export async function createProject(options: ProjectOptions = {}) {
 
   const run = async (trigger: Trigger, handler: string, event: Json): Promise<Run> => {
     const calls: CallRecord[] = [];
-    const request = { source, trigger, event, limits: core.limitsFor(trigger), ...(trigger === "endpoint" ? { entry: handler } : {}) };
+    const request = { source, trigger, event, limits: { ...core.limitsFor(trigger), ...options.limits?.[trigger] }, ...(trigger === "endpoint" ? { entry: handler } : {}) };
     const done: Done = await runner.run(request, createOps(ctx, trigger, handler, calls));
     const record: Run = {
       trigger, handler, event, outcome: done.outcome, result: done.result, error: done.error, logs: done.logs,
