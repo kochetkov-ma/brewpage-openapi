@@ -291,3 +291,21 @@ test("The lambda guide topic and server instructions point agents to it", async 
     cue: ["Server code (lambda.js) of a page or site: read get_guide topic=lambda first."] },
   "The lambda topic should serve the compact guide and the instructions should send agents there first");
 });
+
+for (const catalog of ["compact", "legacy"] as const) {
+  test(`GIVEN the ${catalog} catalog WHEN the page-data guide's server-code pointer is followed THEN it names the packaged lambda topic, which answers`, async (t) => {
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const server = createServer({ catalog, fetch: rest().options.fetch });
+    const client = new Client({ name: "lambda-pointer-test", version: "1.0.0" });
+    t.after(async () => { await client.close(); await server.close(); });
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+    const pageData = (await client.callTool({ name: "get_guide", arguments: { topic: "page-data" } }) as ToolAnswer).content[0].text;
+    const lambda = await client.callTool({ name: "get_guide", arguments: { topic: "lambda" } }) as ToolAnswer;
+    assert.deepEqual({ pointer: pageData.split("\n").filter((line) => line.includes("topic=lambda")), deadLinks: pageData.includes("llms-lambda"),
+      error: lambda.isError, text: lambda.content[0].text },
+    { pointer: ["  profile; npx brewpage-data@0.2.0 dev): get_guide topic=lambda"], deadLinks: false,
+      error: undefined, text: withGuideReference(LAMBDA_MCP_GUIDE + "\n" + LAMBDA_GUIDE) },
+    "MCP 3.5.0 ships before llms-lambda*.txt are served: the Page data cross-block must point at a topic every catalog answers");
+  });
+}
