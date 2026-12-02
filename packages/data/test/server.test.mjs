@@ -105,7 +105,7 @@ for (const [name, setup, request, expected] of ROWS) {
   });
 }
 
-test('GIVEN the dev server WHEN one visitor calls an endpoint 21 times in a minute THEN the 21st is 429 rate_limited (lambda-call-visitor 20/min)', async (t) => {
+test('GIVEN the dev server WHEN one visitor calls an endpoint 21 times in an hour THEN the 21st is 429 rate_limited (lambda-run-visitor 20/h)', async (t) => {
   const { base } = await serve(t);
   const statuses = [];
   for (let i = 0; i < 21; i++) statuses.push((await send(base, { method: 'POST', path: '/_bp/lambda/v1/go', cookie: V })).status);

@@ -104,7 +104,6 @@ class Buckets {
     return Math.ceil(((1 - s.tokens) * windowMs) / capacity);
   }
 }
-const MINUTE = 60_000;
 const HOUR = 3_600_000;
 const limited = (waitMs: number): DevError => refusal("STATE_RATE_LIMITED", STATE_TEXTS.rateLimited, Math.max(1, Math.ceil(waitMs / 1000)));
 
@@ -275,13 +274,13 @@ export async function createProject(options: ProjectOptions = {}) {
   };
   const eventId = (): string => "ev_" + Array.from(randomBytes(16), (b) => ALPHABET[b % 62]).join("");
 
-  // Hourly run share of a visitor-triggered run (server LambdaBuckets.share): the visitor first, then the address.
+  // Hourly run share of a visitor-triggered run (server LambdaBuckets.share, D47 20/h + 40/h): the visitor first, then the address.
   const share = (w: Who | null): number | null => {
     if (w !== null) {
-      const wait = buckets.take(`run-visitor:${w.id}`, 60, HOUR);
+      const wait = buckets.take(`run-visitor:${w.id}`, 20, HOUR);
       if (wait !== null) return wait;
     }
-    return buckets.take("run-ip", 120, HOUR);
+    return buckets.take("run-ip", 40, HOUR);
   };
 
   // Server StateBody.read then parse: the doc cap first, then a STATE_INVALID mistake, then the shared-list value check.
@@ -397,13 +396,9 @@ export async function createProject(options: ProjectOptions = {}) {
     /** `POST /_bp/lambda/v1/{name}` (server LambdaHostHandler): buckets, endpoint, body, one run, the answer or a refusal. */
     async call(name: string, body: Buffer | null, w: Who): Promise<Json> {
       if (!ENDPOINT_NAME.test(name)) throw refusal("STATE_UNAVAILABLE", STATE_TEXTS.unavailable);
-      const call = buckets.take(`call-visitor:${w.id}`, 20, MINUTE);
-      if (call !== null) throw limited(call);
       const ran = share(w);
       if (ran !== null) throw limited(ran);
       if (!endpoints.includes(name)) throw refusal("STATE_UNAVAILABLE", STATE_TEXTS.unavailable);
-      const pub = buckets.take("call-publication", 120, MINUTE);
-      if (pub !== null) throw limited(pub);
       if (body !== null && body.length > ENDPOINT_INPUT_BYTES) throw refusal("STATE_TOO_LARGE", STATE_TEXTS.tooLarge);
       const input = body === null || body.length === 0 ? null : (JSON.parse(parseBody(body)) as Json);
       const r = emit(await run("endpoint", name, { body: input, visitor: visitorJson(w), page: page() }));
