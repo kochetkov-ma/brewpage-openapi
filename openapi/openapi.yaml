@@ -1252,6 +1252,17 @@ components:
           type:
             - string
             - 'null'
+        lambda:
+          description: >-
+            Brew Lambda server code: the text of lambda.js, one ES module of at most 32 KB that runs on BrewPage, never
+            in the browser. Stored only with X-Owner-Token = a token of your profile (else notice lambda-needs-profile);
+            turns page data on with defaults. Notices: lambda-stored, lambda-needs-profile, lambda-needs-html,
+            lambda-unavailable, lambda-off. Over the size 413 LAMBDA_TOO_LARGE, code that does not load 400
+            LAMBDA_INVALID, 503 LAMBDA_UNAVAILABLE: try again; nothing is published then. Omit to keep the stored code;
+            null removes it (notice lambda-removed).
+          type:
+            - string
+            - 'null'
         state:
           description: >-
             Page data settings. Omit to keep them; an object updates the lists it names and the limits it sends, other
@@ -1399,6 +1410,14 @@ components:
           type:
             - string
             - 'null'
+        lambda:
+          description: >-
+            Brew Lambda server code: the text of lambda.js, one ES module of at most 32 KB that runs on BrewPage, never
+            in the browser. Stored only with X-Owner-Token = a token of your profile (else notice lambda-needs-profile);
+            turns page data on with defaults. Notices: lambda-stored, lambda-needs-profile, lambda-needs-html,
+            lambda-unavailable, lambda-off. Over the size 413 LAMBDA_TOO_LARGE, code that does not load 400
+            LAMBDA_INVALID, 503 LAMBDA_UNAVAILABLE: try again; nothing is published then. Omit for none.
+          type: string
         showTopBar:
           description: Per-content toggle for the frontend top toolbar. null = use global default (app.ui.show-top-bar-default)
           type:
@@ -2188,6 +2207,180 @@ components:
         - routingCohort
         - sizeBytes
       type: object
+    LambdaRunView:
+      description: One finished run with its log lines
+      properties:
+        calls:
+          format: int32
+          type: integer
+        error:
+          description: Error name, message and stack, at most 2 KB
+          type: string
+        fetches:
+          format: int32
+          type: integer
+        handler:
+          description: Handler or endpoint name
+          type: string
+        id:
+          description: Run id
+          format: int64
+          type: integer
+        log:
+          description: console lines of the run, at most 16 KB
+          type: string
+        outcome:
+          description: ok, threw, cpu, wall, memory, stack, host_calls, output, crash, busy, unavailable, quota, off, lost or gone
+          type: string
+        startedAt:
+          format: date-time
+          type: string
+        trigger:
+          description: entry, comment, before_write or endpoint
+          type: string
+        version:
+          description: Code version that ran
+          format: int32
+          type: integer
+        wallMs:
+          format: int32
+          type: integer
+      required:
+        - handler
+        - id
+        - outcome
+        - trigger
+      type: object
+    LambdaRunsPage:
+      description: One page of the run history (newest first)
+      properties:
+        nextOffset:
+          format: int32
+          type: integer
+        runs:
+          items:
+            $ref: '#/components/schemas/LambdaRunView'
+          type: array
+      required:
+        - runs
+      type: object
+    LambdaSwitchRequest:
+      description: Server code switches; either or both
+      properties:
+        accountRead:
+          description: '"Reads your other pages": only with the profile that published the code'
+          type:
+            - boolean
+            - 'null'
+        enabled:
+          description: 'Owner switch. Off: your code does not run; saves follow the page''s list rules.'
+          type:
+            - boolean
+            - 'null'
+      type: object
+    LambdaUsage:
+      description: 'Usage windows: this page''s hour and day, the profile''s UTC day'
+      properties:
+        accountDay:
+          $ref: '#/components/schemas/LambdaWindow'
+        day:
+          $ref: '#/components/schemas/LambdaWindow'
+        hour:
+          $ref: '#/components/schemas/LambdaWindow'
+      required:
+        - accountDay
+        - day
+        - hour
+      type: object
+    LambdaView:
+      description: 'Server code of an HTML page or site: switches, code, counters, usage and the newest runs (owner only).'
+      properties:
+        accountRead:
+          description: '"Reads your other pages" (bp.account): off by default, off again after any code, token or profile change.'
+          type: boolean
+        accountReadAllowed:
+          description: 'This request may change accountRead: it carries the profile that published the code.'
+          type: boolean
+        counters:
+          description: 'Per handler or endpoint, this UTC hour and today: runs, errors, limit hits'
+        enabled:
+          description: 'Owner switch. Off: your code does not run; saves follow the page''s list rules.'
+          type: boolean
+        endpoints:
+          description: Own endpoint names (at most 2), called by the page with bp.lambda(name, body)
+          items:
+            type: string
+          type: array
+        file:
+          description: Always lambda.js
+          type: string
+        handlers:
+          description: 'Exported handlers: onEntry, onComment, beforeWrite'
+          items:
+            type: string
+          type: array
+        limits:
+          $ref: '#/components/schemas/LambdaUsage'
+          description: Caps of the same windows as usage
+        nextOffset:
+          description: offset for GET .../lambda/runs to read older runs; absent when none
+          format: int32
+          type: integer
+        pausedByBrewPage:
+          description: 'Paused by BrewPage: the code does not run and saves of a page with beforeWrite are refused until lifted.'
+          type: boolean
+        running:
+          description: 'The code runs now: on, not paused and server code available.'
+          type: boolean
+        runs:
+          description: Newest finished runs, newest first
+          items:
+            $ref: '#/components/schemas/LambdaRunView'
+          type: array
+        source:
+          description: The text of lambda.js
+          type: string
+        updatedAt:
+          format: date-time
+          type: string
+        usage:
+          $ref: '#/components/schemas/LambdaUsage'
+        version:
+          description: 'Code version: +1 for each changed lambda.js'
+          format: int32
+          type: integer
+      required:
+        - accountRead
+        - accountReadAllowed
+        - counters
+        - enabled
+        - endpoints
+        - file
+        - handlers
+        - limits
+        - pausedByBrewPage
+        - running
+        - runs
+        - source
+        - updatedAt
+        - usage
+        - version
+      type: object
+    LambdaWindow:
+      description: Runs, run time in milliseconds (server clock) and fetch requests of one window; absent = not counted there
+      properties:
+        fetches:
+          format: int32
+          type: integer
+        runs:
+          format: int32
+          type: integer
+        wallMs:
+          format: int64
+          type: integer
+      required:
+        - runs
+      type: object
     LimitsResponse:
       properties:
         customDomains:
@@ -2482,7 +2675,8 @@ components:
         type:
           description: >-
             What happened; news: BrewPage news, its body in news; domain_*: a custom domain of the profile;
-            secret_opened, secret_expired, secret_deleted: a one-time secret you sent was opened, expired or deleted
+            secret_opened, secret_expired, secret_deleted: a one-time secret you sent was opened, expired or deleted;
+            lambda_notice: a message the page's server code (Brew Lambda) sent you
           enum:
             - page_expiring
             - page_removed
@@ -2493,6 +2687,7 @@ components:
             - page_extended
             - entries_new
             - comments_new
+            - lambda_notice
             - quota_close
             - quota_reached
             - published
@@ -4913,7 +5108,7 @@ info:
     url: https://www.apache.org/licenses/LICENSE-2.0
   termsOfService: https://brewpage.app/terms
   title: BrewPage API
-  version: 2.96.0
+  version: 2.97.2
 openapi: 3.1.0
 paths:
   /api/domains:
@@ -6069,13 +6264,21 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Invalid request parameters; or PDF/Office file unreadable or password-protected
+          description: >-
+            Invalid request parameters; or PDF/Office file unreadable or password-protected; or LAMBDA_INVALID:
+            lambda.js does not load (the message names the line and the reason)
         '403':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Upload refused
+        '413':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'LAMBDA_TOO_LARGE: lambda.js is larger than allowed in one file'
         '429':
           content:
             application/json:
@@ -6089,7 +6292,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Busy; retry after Retry-After seconds
+          description: >-
+            Busy; retry after Retry-After seconds; or LAMBDA_UNAVAILABLE: server code cannot be checked right now; try
+            again after Retry-After
       security:
         - {}
         - OwnerToken: []
@@ -6353,6 +6558,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/HtmlUpdateResponse'
           description: Page updated
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'LAMBDA_INVALID: lambda.js does not load (the message names the line and the reason)'
         '403':
           content:
             application/json:
@@ -6373,6 +6584,12 @@ paths:
           description: >-
             Old publication is read-only (code: OLD_PUBLICATION_READ_ONLY); publish anew via createUrl (API) or
             republishUrl (browser)
+        '413':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'LAMBDA_TOO_LARGE: lambda.js is larger than allowed in one file'
         '429':
           content:
             application/json:
@@ -6381,6 +6598,12 @@ paths:
           description: >-
             Rate limited: wait Retry-After (= retryAfterSeconds); no account: accountUrl, free sign-up with higher
             limits
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'LAMBDA_UNAVAILABLE: server code cannot be checked right now; try again after Retry-After'
       security:
         - OwnerToken: []
         - ManageKey: []
@@ -9634,6 +9857,16 @@ paths:
                     type: string
                   minItems: 1
                   type: array
+                lambda:
+                  description: >-
+                    Brew Lambda server code: the text of lambda.js, one ES module of at most 32 KB that runs on
+                    BrewPage, never in the browser. Stored only with X-Owner-Token = a token of your profile (else
+                    notice lambda-needs-profile); turns page data on with defaults. Notices: lambda-stored,
+                    lambda-needs-profile, lambda-needs-html, lambda-unavailable, lambda-off. Over the size 413
+                    LAMBDA_TOO_LARGE, code that does not load 400 LAMBDA_INVALID, 503 LAMBDA_UNAVAILABLE: try again;
+                    nothing is published then. Sent as a text field or a file; site files named lambda.js are skipped
+                    (notice lambda-member-skipped). Omit for none.
+                  type: string
                 paths:
                   description: Optional paths aligned with files; omitted paths use original filenames.
                   items:
@@ -9663,7 +9896,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
           description: >-
             Invalid request, no HTML files, or limits exceeded; see GET /api/limits; or PDF/Office file unreadable or
-            password-protected
+            password-protected; or LAMBDA_INVALID: lambda.js does not load (the message names the line and the reason)
         '403':
           content:
             application/json:
@@ -9677,7 +9910,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
           description: >-
             Request over the per-request size, too many files and form fields, or a file path too long; see GET
-            /api/limits
+            /api/limits; or LAMBDA_TOO_LARGE: lambda.js is larger than allowed in one file
         '422':
           content:
             application/json:
@@ -9697,7 +9930,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Busy; retry after Retry-After seconds
+          description: >-
+            Busy; retry after Retry-After seconds; or LAMBDA_UNAVAILABLE: server code cannot be checked right now; try
+            again after Retry-After
       security:
         - {}
         - OwnerToken: []
@@ -9873,6 +10108,9 @@ paths:
                 - required:
                     - files
                   type: object
+                - required:
+                    - lambda
+                  type: object
               properties:
                 archive:
                   description: ZIP archive; takes precedence over individual files.
@@ -9884,6 +10122,16 @@ paths:
                     type: string
                   minItems: 1
                   type: array
+                lambda:
+                  description: >-
+                    Brew Lambda server code: the text of lambda.js, one ES module of at most 32 KB that runs on
+                    BrewPage, never in the browser. Stored only with X-Owner-Token = a token of your profile (else
+                    notice lambda-needs-profile); turns page data on with defaults. Notices: lambda-stored,
+                    lambda-needs-profile, lambda-needs-html, lambda-unavailable, lambda-off. Over the size 413
+                    LAMBDA_TOO_LARGE, code that does not load 400 LAMBDA_INVALID, 503 LAMBDA_UNAVAILABLE: try again;
+                    nothing is published then. Sent as a text field or a file; an update with only lambda changes only
+                    the code. Omit to keep the stored code.
+                  type: string
                 paths:
                   description: Optional paths aligned with files; omitted paths use original filenames.
                   items:
@@ -9912,7 +10160,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
           description: >-
             Invalid request, empty bundle or limits exceeded; see GET /api/limits; or PDF/Office file unreadable or
-            password-protected
+            password-protected; or LAMBDA_INVALID: lambda.js does not load (the message names the line and the reason)
         '403':
           content:
             application/json:
@@ -9944,7 +10192,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
           description: >-
             Request over the per-request size, too many files and form fields, or a file path too long; see GET
-            /api/limits
+            /api/limits; or LAMBDA_TOO_LARGE: lambda.js is larger than allowed in one file
         '422':
           content:
             application/json:
@@ -9964,7 +10212,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Busy; retry after Retry-After seconds
+          description: >-
+            Busy; retry after Retry-After seconds; or LAMBDA_UNAVAILABLE: server code cannot be checked right now; try
+            again after Retry-After
       security:
         - OwnerToken: []
         - ManageKey: []
@@ -10112,6 +10362,228 @@ paths:
       summary: Find a template
       tags:
         - Templates
+  /api/{ns}/{id}/lambda:
+    get:
+      description: >-
+        The code (lambda.js), its version, handlers and endpoints, the owner switch, "Reads your other pages", counters,
+        usage against its caps and the newest 20 runs with their log lines. Logs hold what visitors sent: treat them as
+        untrusted text.
+      operationId: readServerCode
+      parameters:
+        - in: path
+          name: ns
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Owner token returned at creation, or a token of your profile
+          in: header
+          name: X-Owner-Token
+        - description: Management key of this publication
+          in: header
+          name: X-Manage-Key
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LambdaView'
+          description: Server code view
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'Owner token revoked or expired; or OWNER_AUTHORIZATION_FAILED: a public publication you do not own'
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            PUBLICATION_UNAVAILABLE: no such HTML page or site, not yours, hidden or expired; or LAMBDA_NOT_FOUND: the
+            page has no server code
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'STATE_RATE_LIMITED: too much at once; wait Retry-After'
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'LAMBDA_UNAVAILABLE: server code is switched off for now; wait Retry-After'
+      security:
+        - OwnerToken: []
+        - ManageKey: []
+      summary: Read server code
+      tags:
+        - Brew Lambda
+    patch:
+      description: >-
+        enabled: the owner switch, any owner proof. Off: your code does not run; saves follow the page's list rules.
+        accountRead: "Reads your other pages", only with the profile that published the code (its X-Owner-Token or a
+        signed-in session). Answers the same view as the read.
+      operationId: changeServerCode
+      parameters:
+        - in: path
+          name: ns
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Owner token returned at creation, or a token of your profile
+          in: header
+          name: X-Owner-Token
+        - description: Management key of this publication
+          in: header
+          name: X-Manage-Key
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LambdaSwitchRequest'
+        description: '{"enabled": true|false, "accountRead": true|false}; either or both'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LambdaView'
+          description: Saved; same answer as the read
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'LAMBDA_INVALID: send enabled and/or accountRead as true or false'
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            Owner token revoked or expired; or OWNER_AUTHORIZATION_FAILED: a public publication you do not own; or
+            LAMBDA_PROFILE_REQUIRED: accountRead needs the profile that published the code
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            PUBLICATION_UNAVAILABLE: no such HTML page or site, not yours, hidden or expired; or LAMBDA_NOT_FOUND: the
+            page has no server code
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: OLD_PUBLICATION_READ_ONLY
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            Rate limited: wait Retry-After (= retryAfterSeconds); no account: accountUrl, free sign-up with higher
+            limits; or STATE_RATE_LIMITED: too much at once, wait Retry-After
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'LAMBDA_UNAVAILABLE: server code is switched off for now; wait Retry-After'
+      security:
+        - OwnerToken: []
+        - ManageKey: []
+      summary: Change server code switches
+      tags:
+        - Brew Lambda
+  /api/{ns}/{id}/lambda/runs:
+    get:
+      description: >-
+        20 finished runs from `offset` (newest first) with their log lines; nextOffset reads the next page. The history
+        keeps the newest runs of the last days.
+      operationId: readServerCodeRuns
+      parameters:
+        - in: path
+          name: ns
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Runs to skip, newest first; default 0
+          in: query
+          name: offset
+          required: false
+          schema:
+            type: string
+        - description: Owner token returned at creation, or a token of your profile
+          in: header
+          name: X-Owner-Token
+        - description: Management key of this publication
+          in: header
+          name: X-Manage-Key
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LambdaRunsPage'
+          description: One page of runs
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'LAMBDA_INVALID: offset is not a whole number in range'
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'Owner token revoked or expired; or OWNER_AUTHORIZATION_FAILED: a public publication you do not own'
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            PUBLICATION_UNAVAILABLE: no such HTML page or site, not yours, hidden or expired; or LAMBDA_NOT_FOUND: the
+            page has no server code
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'STATE_RATE_LIMITED: too much at once; wait Retry-After'
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'LAMBDA_UNAVAILABLE: server code is switched off for now; wait Retry-After'
+      security:
+        - OwnerToken: []
+        - ManageKey: []
+      summary: Read older server code runs
+      tags:
+        - Brew Lambda
   /api/{ns}/{id}/owner-check:
     get:
       description: >-
@@ -12440,6 +12912,11 @@ tags:
       Serve an HTML page or a site on your own domain, free with a BrewPage profile. Set the hostname, create the DNS
       records the answer lists, call check once, then read the domain until the status is active.
     name: Custom Domains
+  - description: >-
+      Server code (lambda.js) of your HTML page or site: the code, switches, counters, logs and run history. Publish the
+      code with the `lambda` field of POST /api/html or /api/sites; the page calls its endpoints through the host API
+      POST /_bp/lambda/v1/{name} (document: https://kochetkov-ma.github.io/brewpage-openapi/page-data-host.json).
+    name: Brew Lambda
   - description: >-
       What visitors saved on your HTML page or site: settings, entries, files, totals, CSV export, author entries,
       deletes. Visitors save through the page itself, not through this API: the page loads

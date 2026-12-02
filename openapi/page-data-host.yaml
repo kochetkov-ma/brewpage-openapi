@@ -260,6 +260,9 @@ components:
             - STATE_FILE_TYPE
             - STATE_FILE_TOO_LARGE
             - STATE_FILE_REFUSED
+            - STATE_REFUSED
+            - LAMBDA_FAILED
+            - LAMBDA_TIMEOUT
           type: string
         error:
           type: string
@@ -473,7 +476,8 @@ info:
     anything else is 403 STATE_CROSS_ORIGIN. A page with a password answers only after the visitor opened it with the
     password. JSON answers carry Cache-Control no-store and Cross-Origin-Resource-Policy same-origin. Errors are
     ErrorResponse with a STATE_* code; a method a path does not take is 405 with Allow, OPTIONS is 403
-    STATE_CROSS_ORIGIN. Lists are declared by the page's owner when publishing (`state`) or through PATCH
+    STATE_CROSS_ORIGIN. A page with server code (Brew Lambda) also answers its endpoints under /_bp/lambda/v1, which add
+    LAMBDA_FAILED and LAMBDA_TIMEOUT. Lists are declared by the page's owner when publishing (`state`) or through PATCH
     /api/{ns}/{id}/state of the main BrewPage API (https://brewpage.app/api/openapi.json). Each visitor reads and writes
     only their own entries unless a list is shared; the page's owner reads them all.
   license:
@@ -482,9 +486,83 @@ info:
   summary: What a published page's own script calls to save and read visitor entries and files.
   termsOfService: https://brewpage.app/terms
   title: BrewPage Page data host API
-  version: 2.96.0
+  version: 2.97.2
 openapi: 3.1.0
 paths:
+  /_bp/lambda/v1/{name}:
+    post:
+      description: >-
+        Runs the endpoint {name} that the page's server code (lambda.js, Brew Lambda) exports and answers what it
+        returns. The page calls it with bp.lambda(name, body). The body is one JSON value, at most 16 KB; an empty body
+        is null. The endpoint reads it with the visitor's id on this page and the page's address; it never sees cookies,
+        headers or the IP address. Needs the visitor cookie and the human check like a save. Any other method, an
+        unknown name or a page without that endpoint answers 404 STATE_UNAVAILABLE.
+      operationId: callEndpoint
+      parameters:
+        - $ref: '#/components/parameters/StateHeader'
+        - description: Endpoint name the code exports
+          in: path
+          name: name
+          required: true
+          schema:
+            pattern: ^[a-z][A-Za-z0-9_]{0,31}$
+            type: string
+        - $ref: '#/components/parameters/Turnstile'
+      requestBody:
+        content:
+          application/json:
+            schema: {}
+        required: false
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: What the endpoint returned, as JSON, at most 64 KB
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'STATE_COOKIE_REQUIRED: get a visitor cookie first; STATE_CROSS_ORIGIN'
+        '404':
+          $ref: '#/components/responses/Unavailable'
+        '413':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'STATE_TOO_LARGE: the body is larger than 16 KB'
+        '429':
+          $ref: '#/components/responses/WriteLimited'
+        '502':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'LAMBDA_FAILED: the code threw or answered no JSON; its owner sees why in the run history'
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'STATE_UNAVAILABLE: Page data or the server code is paused for a while; wait Retry-After'
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+        '504':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'LAMBDA_TIMEOUT: the code took too long to answer'
+      security:
+        - VisitorCookie: []
+      summary: Call an endpoint of the page's server code
+      tags:
+        - Brew Lambda
   /_bp/state/v1:
     get:
       description: >-
@@ -1168,7 +1246,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: STATE_VALUE_REFUSED (shared lists)
+          description: 'STATE_VALUE_REFUSED (shared lists); STATE_REFUSED: the page refused this save, show message'
         '429':
           $ref: '#/components/responses/WriteLimited'
         '503':
@@ -1188,3 +1266,5 @@ servers:
 tags:
   - description: Visitor entries and files of one page, called by the page's own script.
     name: Page data
+  - description: Endpoints of the page's server code (lambda.js), called by the page's own script with bp.lambda(name, body).
+    name: Brew Lambda

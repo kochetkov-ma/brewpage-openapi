@@ -12,6 +12,7 @@ const yaml = require('js-yaml');
 const root = resolve(import.meta.dirname, '..');
 const methods = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace']);
 const HOST_BASE = '/_bp/state/v1';
+const LAMBDA_BASE = '/_bp/lambda/v1';
 
 function flag(name) {
   const at = process.argv.indexOf(name);
@@ -159,6 +160,8 @@ function publicContract(spec) {
     assert.ok(!statuses.includes('415'), `Site ${method} answers 422, not 415, when no servable file is left`);
     assert.equal(spec.paths[path][method].requestBody.content['multipart/form-data'].schema.properties.state?.type, 'string',
       `Site ${method} takes the optional page data settings as the JSON text field state`);
+    assert.equal(spec.paths[path][method].requestBody.content['multipart/form-data'].schema.properties.lambda?.type, 'string',
+      `Site ${method} takes the optional server code as the text field lambda`);
   }
   const pageDataOperations = operations(spec).filter((operation) => operation.tags?.includes('Page data'));
   assert.deepEqual(pageDataOperations.map((operation) => operation.operationId).sort(), ['changePageDataSettings', 'deletePageDataEntry',
@@ -186,6 +189,7 @@ function publicContract(spec) {
   newsNoticeContract(spec);
   secretsTagsContract(spec);
   commentModeContract(spec);
+  lambdaContract(spec);
   assert.deepEqual([taggedIds(spec, 'Templates'), spec.paths['/api/templates']?.get?.security], [['templates'], [{}]],
     'Templates publishes the anonymous template catalogue');
   assert.deepEqual(Object.keys(spec.paths).filter((path) => path.startsWith('/api/stats/')), [],
@@ -268,9 +272,9 @@ function newsNoticeContract(spec) {
   const schemas = spec.components.schemas;
   const item = schemas.NotificationItem;
   assert.deepEqual(item.properties.type.enum, ['page_expiring', 'page_removed', 'page_taken_down', 'page_restored', 'page_link_changed',
-    'page_deleted', 'page_extended', 'entries_new', 'comments_new', 'quota_close', 'quota_reached', 'published', 'updated', 'domain_problem',
+    'page_deleted', 'page_extended', 'entries_new', 'comments_new', 'lambda_notice', 'quota_close', 'quota_reached', 'published', 'updated', 'domain_problem',
     'domain_paused', 'domain_setup', 'domain_active', 'domain_lost', 'domain_released', 'secret_opened', 'secret_expired', 'secret_deleted', 'news'],
-  'A notification type is one of the thirteen page types, six custom-domain types, three secret types or news');
+  'A notification type is one of the fourteen page types (lambda_notice: a message of the page\'s server code), six custom-domain types, three secret types or news');
   assert.deepEqual(item.properties.group.enum, ['pages', 'entries', 'comments'],
     'A notice group is pages, entries or comments; activity, news and domain notices have none');
   assert.deepEqual([item.properties.news?.oneOf, item.required.includes('news')], [[{ $ref: '#/components/schemas/NotificationNews' }], false],
@@ -339,12 +343,33 @@ function commentModeContract(spec) {
     'Owner notes and reader comment routes stay out of the contract paths');
 }
 
+/** Brew Lambda: three owner operations by either owner proof, the `lambda` publish field, its refusal codes on each publish. */
+function lambdaContract(spec) {
+  const schemas = spec.components.schemas;
+  const owner = [{ OwnerToken: [] }, { ManageKey: [] }];
+  const routes = [['get', '/api/{ns}/{id}/lambda'], ['get', '/api/{ns}/{id}/lambda/runs'], ['patch', '/api/{ns}/{id}/lambda']];
+  assert.deepEqual([taggedIds(spec, 'Brew Lambda'), routes.map(([method, path]) => [spec.paths[path]?.[method]?.operationId,
+    spec.paths[path]?.[method]?.security])],
+  [['changeServerCode', 'readServerCode', 'readServerCodeRuns'], [['readServerCode', owner], ['readServerCodeRuns', owner],
+    ['changeServerCode', owner]]],
+  'Brew Lambda publishes its three owner operations (read, older runs, switches) with owner authority: owner token or management key');
+  assert.deepEqual([schemas.HtmlUploadRequest.properties.lambda?.type, schemas.HtmlUpdateRequest.properties.lambda?.type,
+    (schemas.HtmlUploadRequest.required ?? []).includes('lambda'), Object.keys(schemas.LambdaSwitchRequest.properties).sort()],
+  ['string', ['string', 'null'], false, ['accountRead', 'enabled']],
+  'An HTML publish takes the optional lambda.js text (null on update removes it); the switches are enabled and accountRead');
+  for (const [path, method] of [['/api/html', 'post'], ['/api/html/{ns}/{id}', 'put'], ['/api/sites', 'post'], ['/api/sites/{ns}/{id}', 'put']]) {
+    const responses = spec.paths[path][method].responses;
+    assert.deepEqual([responses['400']?.description.includes('LAMBDA_INVALID'), responses['413']?.description.includes('LAMBDA_TOO_LARGE'),
+      responses['503']?.description.includes('LAMBDA_UNAVAILABLE')], [true, true, true], `${method} ${path} names the lambda refusals`);
+  }
+}
+
 /** The host document: only visitor routes of one page, cookie security, the state header on all but the file read. */
 function hostContract(spec) {
   assert.equal(spec.info.title, 'BrewPage Page data host API', 'Host document keeps its title');
   assert.deepEqual(spec.servers.map((server) => server.url), ['https://{host}'], "Host document is served on the page's own address");
   assert.deepEqual(operations(spec).map(({ method, path }) => `${method.toUpperCase()} ${path}`).sort(), HOST_ROUTES,
-    'Host document publishes its sixteen operations on eleven paths');
+    'Host document publishes its seventeen operations on twelve paths');
   const schemes = spec.components.securitySchemes;
   assert.deepEqual([schemes.VisitorCookie.type, schemes.VisitorCookie.in, schemes.VisitorCookie.name], ['apiKey', 'cookie', '__Host-bp-v'],
     'Visitors are known by the host-only visitor cookie');
@@ -354,8 +379,14 @@ function hostContract(spec) {
     assert.equal(headers.length, operation.operationId === 'readFile' ? 0 : 1,
       `${operation.operationId}: X-BP-State on every operation except the file read`);
   }
-  assert.ok(spec.components.schemas.ErrorResponse.properties.code.enum.every((code) => /^STATE_[A-Z_]+$/.test(code)),
-    'Host errors carry a STATE_* code');
+  const codes = spec.components.schemas.ErrorResponse.properties.code.enum;
+  assert.deepEqual([codes.filter((code) => !/^STATE_[A-Z_]+$/.test(code)), codes.includes('STATE_REFUSED')],
+    [['LAMBDA_FAILED', 'LAMBDA_TIMEOUT'], true],
+    'Host errors carry a STATE_* code; a Brew Lambda endpoint adds LAMBDA_FAILED and LAMBDA_TIMEOUT, a beforeWrite refusal STATE_REFUSED');
+  const endpoint = spec.paths[`${LAMBDA_BASE}/{name}`]?.post;
+  assert.deepEqual([endpoint?.operationId, endpoint?.tags, endpoint?.security, Object.keys(endpoint?.responses ?? {}).sort()],
+    ['callEndpoint', ['Brew Lambda'], [{ VisitorCookie: [] }], ['200', '400', '403', '404', '413', '429', '502', '503', '504']],
+    'A Brew Lambda endpoint call needs the visitor cookie and answers the endpoint JSON or a coded refusal');
   const ping = spec.components.schemas.Ping?.properties ?? {};
   assert.deepEqual([spec.components.schemas.ErrorResponse.properties.code.enum.includes('STATE_ACCOUNT_REQUIRED'), ping.identity?.enum,
     ping.accountOffer?.enum, spec.paths[`${HOST_BASE}/_account/claim`]?.post?.parameters?.find((p) => p.name === 'keep')?.schema?.enum],
@@ -369,7 +400,7 @@ const NOTIFICATION_OPERATIONS = ['countUnreadNotifications', 'deleteNotification
 const HOST_ROUTES = [
   `DELETE ${HOST_BASE}/_account`, `DELETE ${HOST_BASE}/{col}/_files/{id}`, `DELETE ${HOST_BASE}/{col}/_id/{id}`, `DELETE ${HOST_BASE}/{col}/{key}`,
   `GET ${HOST_BASE}`, `GET ${HOST_BASE}/{col}`, `GET ${HOST_BASE}/{col}/_files/{id}`, `GET ${HOST_BASE}/{col}/_stats`,
-  `GET ${HOST_BASE}/{col}/{key}`, `POST ${HOST_BASE}`, `POST ${HOST_BASE}/_account`, `POST ${HOST_BASE}/_account/claim`,
+  `GET ${HOST_BASE}/{col}/{key}`, `POST ${LAMBDA_BASE}/{name}`, `POST ${HOST_BASE}`, `POST ${HOST_BASE}/_account`, `POST ${HOST_BASE}/_account/claim`,
   `POST ${HOST_BASE}/_account/start`, `POST ${HOST_BASE}/_session`, `POST ${HOST_BASE}/{col}/_files`,
   `PUT ${HOST_BASE}/{col}/{key}`,
 ];

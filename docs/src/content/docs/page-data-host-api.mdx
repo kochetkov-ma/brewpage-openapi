@@ -26,7 +26,7 @@ The JSON is exported from the BrewPage backend together with the main contract a
 - Server: `https://{host}`, the page's own address.
 - Every request except a file read sends the header `X-BP-State: 1`.
 - A visitor is known by the cookie `__Host-bp-v`, which `POST /_bp/state/v1` sets; the browser sends it.
-- Errors are `ErrorResponse` with a `STATE_*` code.
+- Errors are `ErrorResponse` with a `STATE_*` code; an endpoint call also answers `LAMBDA_FAILED` or `LAMBDA_TIMEOUT`.
 - Each visitor reads and writes only their own entries unless a list is shared; the page's owner reads them all.
 - A visitor signed in to BrewPage on the page keeps their entries on every device; a list with `write: "accounts"` takes writes only from signed-in visitors (`STATE_ACCOUNT_REQUIRED` otherwise).
 
@@ -50,9 +50,23 @@ The JSON is exported from the BrewPage backend together with the main contract a
 | `POST /_bp/state/v1/{col}/_files` | Upload one file |
 | `GET /_bp/state/v1/{col}/_files/{id}` | Read one file |
 | `DELETE /_bp/state/v1/{col}/_files/{id}` | Delete one file |
+| `POST /_bp/lambda/v1/{name}` | Call an endpoint of the page's server code (Brew Lambda) |
+
+## Brew Lambda endpoints
+
+A page or site published with server code (`lambda.js`, the `lambda` publish field of the main contract) can export up to two endpoints. The page calls one with `bp.lambda(name, body)` from the same script, which sends `POST /_bp/lambda/v1/{name}` on the page's own address:
+
+- Body: one JSON value, at most 16 KB; the endpoint reads it as `req.body`, with `req.visitor` (an id per page, never the cookie) and `req.page`.
+- Same gates as a save: `X-BP-State: 1`, the page's own origin, the visitor cookie, the human check (`STATE_CHALLENGE`), `STATE_RATE_LIMITED`.
+- 200: the endpoint's JSON answer, at most 64 KB, `no-store`.
+- `502 LAMBDA_FAILED`: the code threw or answered something that is not JSON; `504 LAMBDA_TIMEOUT`: it took too long. The owner reads the details in the run history (`GET /api/{ns}/{id}/lambda` of the main contract).
+- An unknown name, a page without server code and any method other than `POST` answer `404 STATE_UNAVAILABLE`.
+
+A `beforeWrite` handler can refuse a save: `PUT /_bp/state/v1/{col}/{key}` answers `422 STATE_REFUSED` with the page's own text as `message`.
 
 ## Links
 
 - [API Reference](/brewpage-openapi/api-reference/) — the main contract, owner routes under the `Page data` tag
 - [Page data on brewpage.app](https://brewpage.app/page-data) — what it is and how a page turns it on
 - [llms-full.txt](https://brewpage.app/llms-full.txt) — the Browser SDK calls
+- [Brew Lambda on brewpage.app](https://brewpage.app/lambda) and [llms-lambda-full.txt](https://brewpage.app/llms-lambda-full.txt) — server code: `lambda.js`, handlers, `bp.*`, limits
