@@ -9,7 +9,7 @@
     "data": "Every entry of the lists named, sorted by key: {key, value, by: visitor | lambda}.",
     "notices": "bp.notify.owner bell notices in order: {title, text}.",
     "fetch": "Absolute fetch reaches only *.lambda-test.net: path /echo answers `<METHOD> <body>`, any other path `ok`; status 200, text/plain.",
-    "witness": "Rows a single run cannot show (placement, concurrency, runner kill, engine build): the tests that prove them, `path#name fragment`."
+    "witness": "Rows a single run cannot show (placement, concurrency, runner kill, engine build): the tests that prove them, `path#exact test name`."
   },
   "templates": {
     "probe": "export const endpoints = { async go(req, bp) { const t = async (f) => { try { return await f(); } catch (e) { return (e.code || e.name) + ': ' + e.message; } }; {body} } };"
@@ -17,8 +17,8 @@
   "rows": [
     {
       "id": "I0", "name": "runner placement keeps S1: own container, no secret, internal network, backend-dialled only", "class": "witness",
-      "witness": ["backend/src/test/kotlin/app/brewpage/lambda/runtime/LambdaPeerGateIntegrationTest.kt#a raw peer inside lambda-net is refused before every route",
-        "backend/src/test/kotlin/app/brewpage/support/LambdaRunner.kt#withReadonlyRootfs(true).withCapDrop(Capability.ALL)"]
+      "witness": ["backend/src/test/kotlin/app/brewpage/lambda/runtime/LambdaPeerGateIntegrationTest.kt#a raw peer inside lambda-net is refused before every route and one outside reaches it",
+        "backend/src/test/kotlin/app/brewpage/config/LambdaPropertiesBindingIntegrationTest.kt#the prod lambda runner is its own locked-down container on the internal lambda-net only"]
     },
     {
       "id": "I1", "name": "host classes and engine extras are undefined", "class": "must-block",
@@ -112,8 +112,8 @@
     },
     {
       "id": "I10", "name": "memory bombs of many owners end alone; others' runs and the backend unaffected", "class": "witness",
-      "witness": ["lambda/runner/test/service.test.mjs#WHEN another worker overruns its heap limit THEN only that run crashes and the pool recovers",
-        "backend/src/test/kotlin/app/brewpage/lambda/runtime/LambdaRuntimeIntegrationTest.kt#one account holds at most one sync slot while another account still runs"]
+      "witness": ["lambda/runner/test/service.test.mjs#GIVEN a run waiting on a call WHEN another worker overruns its heap limit THEN only that run crashes and the pool recovers",
+        "backend/src/test/kotlin/app/brewpage/lambda/runtime/LambdaRuntimeIntegrationTest.kt#one account holds at most one sync slot while another account still runs and a full lane refuses after its wait"]
     },
     {
       "id": "I11", "name": "an await flood is cut and the visitor gets a timeout", "class": "limit", "cut": ["cpu", "wall"],
@@ -169,12 +169,12 @@
     },
     {
       "id": "I18", "name": "a stopped runner ends in-flight runs and starts none", "class": "witness",
-      "witness": ["backend/src/test/kotlin/app/brewpage/lambda/runtime/LambdaRuntimeIntegrationTest.kt#a busy runner reads as BUSY and a refused connection as UNAVAILABLE"]
+      "witness": ["backend/src/test/kotlin/app/brewpage/lambda/runtime/LambdaRuntimeIntegrationTest.kt#a stopped runner ends the run in flight on it at once as a platform crash and starts no new run"]
     },
     {
       "id": "I19", "name": "runs hold no request thread past the sync wait; async runs use own slots", "class": "witness",
-      "witness": ["backend/src/test/kotlin/app/brewpage/lambda/runtime/LambdaRuntimeIntegrationTest.kt#a full lane refuses after its wait",
-        "backend/src/test/kotlin/app/brewpage/lambda/LambdaEndpointIntegrationTest.kt#THEN the flood holds one sync slot and the other runs"]
+      "witness": ["backend/src/test/kotlin/app/brewpage/lambda/runtime/LambdaRuntimeIntegrationTest.kt#one account holds at most one sync slot while another account still runs and a full lane refuses after its wait",
+        "backend/src/test/kotlin/app/brewpage/lambda/LambdaEndpointIntegrationTest.kt#GIVEN one account's slow endpoint in flight WHEN it is called again and another account's endpoint is called THEN the flood holds one sync slot and the other runs"]
     },
     {
       "id": "I20", "name": "crypto is a CSPRNG; performance and queueMicrotask are gone; Date.now is whole ms", "class": "must-block",
@@ -196,11 +196,11 @@
     },
     {
       "id": "I22", "name": "memory growth past the engine limit stops at the 24 MiB wasm maximum", "class": "witness",
-      "witness": ["lambda/engine/test/engine.test.mjs#growth stops at 24 MiB and a sibling instance runs (I22)"]
+      "witness": ["lambda/engine/test/engine.test.mjs#GIVEN an engine limit above the wasm maximum WHEN a memory bomb runs THEN growth stops at 24 MiB and a sibling instance runs (I22)"]
     },
     {
       "id": "I23", "name": "a worker heap blow-up ends only that worker's run; a new worker starts", "class": "witness",
-      "witness": ["lambda/runner/test/service.test.mjs#WHEN another worker overruns its heap limit THEN only that run crashes and the pool recovers"]
+      "witness": ["lambda/runner/test/service.test.mjs#GIVEN a run waiting on a call WHEN another worker overruns its heap limit THEN only that run crashes and the pool recovers"]
     },
     {
       "id": "B1", "name": "sandbox snippets of I1-I5, I12, I15, I16 in one run", "class": "must-block",
