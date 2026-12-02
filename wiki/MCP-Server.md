@@ -144,7 +144,9 @@ A published HTML page or site can save what its visitors enter: form answers, a 
 - Each visitor reads and writes only their own entries by default; a `shared` list is readable by everyone; a `shared` list with `write: "author"` is written only by you.
 - You read everything: in the Data tab behind the management link, or by asking the assistant ("show me what people wrote").
 - After publishing, the assistant gives you the page link and the management link. The management link is private: whoever has it can edit or delete the page and read its data. The assistant keeps the owner token and shows it on request; neither is ever posted publicly.
-- In a later chat, paste the management link: `get_page_data`, `set_page_data`, `configure_page_data` and `delete_page_data` take it as `manageUrl` instead of the owner token.
+- The publish receipt line `Page data: on.` confirms BrewPage stored the settings; any other Page data line names the next step.
+- In a later chat, paste the management link: `read_page_data`, `write_page_data`, `publication_settings` (`state`) and `delete_page_data` take it as `manageUrl` instead of the owner token.
+- Where list rules end (check or fix a save, act after it, take a slot once), the page can carry server code, `lambda.js`, with Brew Lambda (free profile): the assistant reads `get_guide` topic `lambda` and sends `lambda` with `publish`. A page that only saves and shows entries needs none. [Brew Lambda](https://brewpage.app/lambda)
 
 ---
 

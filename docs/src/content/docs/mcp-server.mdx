@@ -145,27 +145,26 @@ A published HTML page or site can save what its visitors enter: form answers, a 
 
 ```
 get_guide(topic="page-data")
-publish_html(content="<!doctype html>...", state={"collections": {"guestbook": {"mode": "shared"}}})
-get_page_data(namespace="priv-abc123", id="aBcDeFgHiJ", collection="guestbook")
+publish(content="<!doctype html>...", state={"collections": {"guestbook": {"mode": "shared"}}})
+read_page_data(manageUrl="<management link>", collection="guestbook")
 ```
 
-By default each visitor reads and writes only their own entries (`private`). A `shared` list is readable by everyone; with `write: "author"` only you write it, for example a menu. You, the author, read everything: in the Data tab behind the management link, or with `get_page_data`.
+By default each visitor reads and writes only their own entries (`private`). A `shared` list is readable by everyone; with `write: "author"` only you write it, for example a menu. You, the author, read everything: in the Data tab behind the management link, or with `read_page_data`.
 
-`get_guide` returns the short reference the assistant reads before writing such a page. `publish_html` takes `state` on create, for a page and for a site, and the page gets its own address `https://<label>.brewpage.app`; `update_html` takes it on update, where lists named in the call are added or updated and the others stay, and prints `Page data: on - lists: …` or `Page data: off`. `set_page_data` writes author entries without republishing, `configure_page_data` turns Page data on or off and changes who can read a list and its limits, `delete_page_data` removes entries (`docIds`) or uploaded files (`fileIds`) by id, everything in a time range, or the whole list (`all: true`).
+`publish` and `update_publication` take `state` for a page or a site; such a page gets its own address `https://<label>.brewpage.app`. The receipt line `Page data: on.` confirms BrewPage stored the settings (the REST answer `stateApplied: true`); any other Page data line names the next step, so the assistant does not repeat the write. `publication_settings` with `state` changes the rules later: named lists merge, the others stay, `state: null` turns Page data off and keeps the entries. `write_page_data` writes author entries without republishing; `delete_page_data` removes entries (`docIds`) or uploaded files (`fileIds`), everything in a time range, or the whole list (`all: true`).
 
-`get_page_data` without `collection` shows the settings, the usage, each list with its entries and files, and the route that downloads a list as CSV. With `collection` it pages through the entries (`order` `-createdAt`, `createdAt`, `-updatedAt`, `updatedAt`, `-index`, `index`; `limit` 1-100); with `countBy` it answers totals per value of a field with declared `choices`; with `include: "files"` it lists the files visitors uploaded.
+`read_page_data` without `collection` shows the settings and usage. With `collection` it pages through the entries (`order` `-createdAt`, `createdAt`, `-updatedAt`, `updatedAt`, `-index`, `index`; `limit` 1-100); `countBy` answers totals per value of a field with declared `choices`; `include: "files"` lists uploads; `format: "csv"` downloads the list.
 
 ```
-get_page_data(namespace="priv-abc123", id="aBcDeFgHiJ", collection="votes", countBy="choice")
-get_page_data(namespace="priv-abc123", id="aBcDeFgHiJ", collection="photos", include="files")
-delete_page_data(namespace="priv-abc123", id="aBcDeFgHiJ", collection="guestbook", all=true)
+read_page_data(manageUrl="<management link>", collection="votes", countBy="choice")
+delete_page_data(manageUrl="<management link>", collection="guestbook", all=true)
 ```
 
-After publishing, the assistant gives you the page link and the management link (private: whoever has it can edit or delete the page and read what visitors saved), keeps the owner token for later updates and shows it on request; neither is ever posted publicly. The four page-data tools take `namespace`, `id` and `ownerToken`, or the management link alone as `manageUrl`, which works in a later chat when the token is not at hand.
+After publishing, the assistant gives you the page link and the management link (private: whoever has it can edit or delete the page and read what visitors saved) and keeps the owner token for later updates; neither is ever posted publicly. The page-data tools take `kind`, `namespace`, `id` and `ownerToken`, or the management link alone as `manageUrl`, which works in a later chat when the token is not at hand. Saved calls of `get_page_data`, `set_page_data` and `configure_page_data` still run ([legacy reference](#legacy-tool-reference)).
 
 ## Server Code
 
-An HTML page or site can also carry server code: a `lambda.js` file of at most 32 KiB that runs on BrewPage, for example to answer a booking button. It needs a free BrewPage profile. The compact tools handle it: `get_guide` with `topic: "lambda"` first, then `lambda` on `publish` or `update_publication` (an update with only `lambda` changes only the code; `null` removes it), `read_publication` with `view: "lambda"` for the code, switches and recent runs, and `publication_settings` with `lambda` to switch it off or on.
+Where list rules end (check or fix a save, act after it, take a slot once), an HTML page or site can carry server code with Brew Lambda: a `lambda.js` file of at most 32 KiB that runs on BrewPage, never in the browser, for example to refuse a double booking. A page that only saves and shows entries needs none. It needs a free BrewPage profile; test it locally first with `npx brewpage-data@0.2.0 dev` ([Brew Lambda](https://brewpage.app/lambda)). The compact tools handle it: `get_guide` with `topic: "lambda"` first, then `lambda` on `publish` or `update_publication` (an update with only `lambda` changes only the code; `null` removes it), `read_publication` with `view: "lambda"` for the code, switches and recent runs, and `publication_settings` with `lambda` to switch it off or on.
 
 ```
 get_guide(topic="lambda")

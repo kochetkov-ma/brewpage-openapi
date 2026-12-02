@@ -118,7 +118,7 @@ Create exactly the returned `records` at your DNS provider: TXT `_brewpage.<host
 
 ## Page data
 
-An HTML page or site can save what its visitors enter (form answers, guestbook, votes, scores). Publish it with a `state` member in the JSON body of `POST /api/html` (a `state` form field on `POST /api/sites`) and load `https://brewpage.app/js/state.js` in the page; `{}` is enough. The author reads and manages the entries with `X-Owner-Token`, or with the key of the management link as `X-Manage-Key`.
+An HTML page or site can save what its visitors enter (form answers, guestbook, votes, scores). Publish it with a `state` member in the JSON body of `POST /api/html` (a `state` form field on `POST /api/sites`) and load `https://brewpage.app/js/state.js` in the page; `{}` is enough. The create answer's `stateApplied: true` confirms the settings were stored (`false`: none stored, see `notices`). The author reads and manages the entries with `X-Owner-Token`, or with the key of the management link as `X-Manage-Key`.
 
 ```
 GET    /api/{ns}/{id}/state                    → Settings, each list's entry count and size, usage
@@ -130,6 +130,14 @@ DELETE /api/{ns}/{id}/state/{col}?before=      → Delete entries by time (after
 ```
 
 Lists are `private` by default (each visitor reads and writes only their own entries), or `shared` (everyone reads); `write: "author"` makes a shared list author-only. The author reads everything.
+
+Where list rules end (check or fix a save, act after it, take a slot once), add server code with Brew Lambda: the text of `lambda.js` as the `lambda` member of the `POST /api/html` JSON body (a `lambda` form field on `POST /api/sites`), sent with a free profile's `X-Owner-Token`; `null` on `PUT` removes it. Guide: [brewpage.app/lambda](https://brewpage.app/lambda).
+
+```
+GET    /api/{ns}/{id}/lambda                   → Code, switches, counters, usage, newest runs with logs
+GET    /api/{ns}/{id}/lambda/runs?offset=      → Older runs
+PATCH  /api/{ns}/{id}/lambda                   → {enabled, accountRead}
+```
 
 ---
 

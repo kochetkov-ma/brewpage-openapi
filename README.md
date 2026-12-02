@@ -32,6 +32,7 @@
 [BrewPage](https://brewpage.app) is a free instant hosting service for HTML pages, Markdown documents,
 multi-file sites, AI artifacts, JSON documents, key-value stores, and binary files.
 Pages can also save what visitors enter (forms, polls, guestbooks) with Page data; the author reads the entries in the Data tab of the page's management link.
+Where list rules end (check or fix a save, act after it, take a slot once), a page or site can carry server code, `lambda.js`, with Brew Lambda (free profile): [brewpage.app/lambda](https://brewpage.app/lambda), agents [llms-lambda.txt](https://brewpage.app/llms-lambda.txt).
 No signup or API key required for creation. Use the exact returned primary HTTPS `link`; publications may use a BrewPage path or their own content host.
 
 Key characteristics:
