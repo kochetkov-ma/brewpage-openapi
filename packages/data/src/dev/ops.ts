@@ -1,10 +1,11 @@
 /// <reference types="node" />
-// bp.* and fetch ops of one dev run over the memory store: 02-api semantics, per-trigger allowlist and per-run caps.
+// bp.* and fetch ops of one dev run: brewpage-app lambda/ops semantics (server wins), per-trigger allowlist and per-run caps.
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import type { Json, Trigger } from "./core.js";
-import { contentTypeOf as contentType, item, publicId, type Store } from "./store.js";
-import { STATE_TEXTS, OP_TEXTS, fill } from "./texts.js";
+import { ruleOf, type StateConfig } from "./state-config.js";
+import { contentTypeOf as contentType, item, publicId, type Comment, type Entry, type Store } from "./store.js";
+import { DEV_TEXTS, OP_TEXTS, RUN_CAPS, SERVER_OP_TEXTS, STATE_TEXTS, fill, type OpCapKey } from "./texts.js";
 
 export class OpError extends Error {
   constructor(
@@ -13,12 +14,6 @@ export class OpError extends Error {
   ) {
     super(message);
   }
-}
-
-export type CollectionRule = { mode: "private" | "shared"; write: "visitors" | "author" | "accounts" };
-export interface StateConfig {
-  rules: Map<string, CollectionRule>;
-  maxDocBytes: number;
 }
 
 export interface FetchStub {
@@ -48,6 +43,13 @@ export interface AccountPublication {
   data?: Record<string, Record<string, Json>>;
 }
 
+/** Read side of live mode (`dev --live`): the real publication's entries, comments and members; writes never reach it. */
+export interface LiveSource {
+  list(list: string): Promise<Entry[]>;
+  comments(): Promise<Comment[]>;
+  site(): Promise<Map<string, Buffer>>;
+}
+
 export interface OpContext {
   store: Store;
   state: StateConfig;
@@ -57,6 +59,7 @@ export interface OpContext {
   network: boolean;
   accountRead: boolean;
   account: AccountPublication[];
+  live: LiveSource | null;
 }
 
 export interface CallRecord {
@@ -66,14 +69,7 @@ export interface CallRecord {
   error?: { code: string; message: string };
 }
 
-// Per-run caps by trigger: backend `app.lambda.run.{async,before-write,endpoint}.{fetches,data-writes,notices,site-writes}`.
-export const RUN_CAPS: Record<Trigger, Record<"fetch" | "data" | "notify" | "site", number>> = {
-  entry: { fetch: 5, data: 10, notify: 3, site: 2 },
-  comment: { fetch: 5, data: 10, notify: 3, site: 2 },
-  before_write: { fetch: 0, data: 0, notify: 0, site: 0 },
-  endpoint: { fetch: 3, data: 10, notify: 3, site: 2 },
-};
-const CAP_OF: Record<string, "fetch" | "data" | "notify" | "site"> = {
+const CAP_OF: Record<string, OpCapKey> = {
   "data.set": "data",
   "data.create": "data",
   "data.add": "data",
@@ -81,32 +77,51 @@ const CAP_OF: Record<string, "fetch" | "data" | "notify" | "site"> = {
   "data.removeById": "data",
   "notify.owner": "notify",
   "site.write": "site",
+  fetch: "fetch",
 };
 const BEFORE_WRITE_OPS = new Set(["data.get", "data.list", "data.count"]);
-const CALL_NAMES: Record<string, string> = { fetch: "fetch" };
-const callName = (op: string): string => CALL_NAMES[op] ?? `bp.${op}`;
+const WRITES = new Set([...Object.keys(CAP_OF).filter((op) => op !== "fetch"), "comments.reply", "comments.remove"]);
+const callName = (op: string): string => (op === "fetch" ? "fetch" : `bp.${op}`);
 
 export const LIST_RE = /^[a-z][a-z0-9_-]{0,31}$/;
 export const KEY_RE = /^(?!_)(?!\.{1,2}$)[A-Za-z0-9_.-]{1,128}$/;
+const PUBLIC_ID = /^[A-Za-z0-9_-]{22}$/;
+const VISITOR_ID = /^v_[0-9a-f]{16}$/;
 const ORDERS = ["createdAt", "-createdAt", "updatedAt", "-updatedAt", "index", "-index"];
 const MAX_DEPTH = 32;
 const MAX_BASE64_RUN = 1024;
 const DATA_URI = /(?<![a-z0-9+.-])data:(?:[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+)?(?:;[a-z0-9!#$&^_.+=-]+)*,/i;
-const ANSWER_MAX = 1048576;
+export const ANSWER_MAX = 1048576;
+const ITEM_OVERHEAD = 512;
 const FETCH_BODY_MAX = 65536;
 const FETCH_TIMEOUT_MS = 5000;
 const FETCH_REDIRECTS = 3;
+const MAX_HEADERS = 64;
 const DROPPED_HEADERS = /^(host|connection|transfer-encoding|te|upgrade|cookie|content-length|keep-alive|proxy-.*)$/i;
-const SITE_WRITE_EXT = /\.(json|txt|csv)$/i;
+const SITE_EXTENSIONS = new Set(["json", "txt", "csv"]);
+const SITE_PATH_CHARS = 380;
+// brewpage.app's own hosts and every subdomain (server PlatformHosts): a fetch there is the page's own address.
+const PLATFORM = /(^|\.)(brewpage\.app|brewdata\.app)$/;
+// Kotlin `CommentService.cleanText`: C0/C1 controls except a line break, bidi overrides and isolates.
+const COMMENT_DROPPED = /[\u0000-\u0009\u000B-\u001F\u007F-\u009F‪-‮⁦-⁩]/g;
+// Kotlin `String.trim()` (Char.isWhitespace): Java whitespace plus every space separator.
+const KOTLIN_SPACE = "[\\t\\n\\u000B\\f\\r\\u001C-\\u001F\\p{Zs}\\p{Zl}\\p{Zp}]";
+export const kotlinTrim = (s: string): string => s.replace(new RegExp(`^${KOTLIN_SPACE}+|${KOTLIN_SPACE}+$`, "gu"), "");
 
 const utf8 = (s: string): number => Buffer.byteLength(s, "utf8");
 const chars = (s: string): number => [...s].length;
-const keyOf = (args: Record<string, Json>, name: string): Json | undefined => (Object.hasOwn(args, name) ? args[name] : undefined);
 const isObject = (v: Json | undefined): v is { [key: string]: Json } => v !== null && typeof v === "object" && !Array.isArray(v);
 const invalid = (call: string, what: string): OpError => new OpError("invalid_argument", fill(OP_TEXTS.option, { call, what }));
+// What `JSON.stringify(arg ?? null)` shows in a refusal (server OpArgs.shown: cut at 200 characters).
+const shown = (v: Json | undefined): string => {
+  const text = JSON.stringify(v ?? null);
+  return text.length > 200 ? `${text.slice(0, 200)}…` : text;
+};
 
-export function ruleOf(state: StateConfig, list: string): CollectionRule {
-  return state.rules.get(list) ?? { mode: "private", write: "visitors" };
+/** Comment and notice text as the server keeps it: controls and bidi overrides out, trimmed, 1..max code points; else null. */
+export function cleanText(raw: string, max: number): string | null {
+  const text = kotlinTrim(raw.replace(/\r\n?/g, "\n").replace(COMMENT_DROPPED, ""));
+  return text !== "" && chars(text) <= max ? text : null;
 }
 
 function depth(v: Json, d = 0): number {
@@ -146,29 +161,96 @@ export function sharedRefuses(v: Json): boolean {
 }
 
 /** Value rules every write meets: plain JSON, depth, the doc cap; shared lists also the value check. Returns the failed rule. */
-export function valueProblem(state: StateConfig, list: string, value: Json | undefined): "invalid" | "too_large" | "refused" | null {
-  if (value === undefined || depth(value) > MAX_DEPTH) return "invalid";
-  if (utf8(JSON.stringify(value)) > state.maxDocBytes) return "too_large";
+export function valueProblem(state: StateConfig, list: string, raw: string): "invalid" | "too_large" | "refused" | null {
+  if (utf8(raw) > state.maxDocBytes) return "too_large";
+  const value = JSON.parse(raw) as Json;
+  if (depth(value) > MAX_DEPTH) return "invalid";
   if (ruleOf(state, list).mode === "shared" && sharedRefuses(value)) return "refused";
   return null;
 }
 
+/** Numeric `index` value of an entry (StateBody: a finite number, or a decimal string). */
+export function sortNumOf(state: StateConfig, list: string, value: Json): number | null {
+  const field = ruleOf(state, list).index;
+  if (field === null || !isObject(value)) return null;
+  const v = value[field];
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  return typeof v === "string" && /^-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?$/.test(v) && Number.isFinite(Number(v)) ? Number(v) : null;
+}
+
+// Postgres numeric text of a JSON number (jsonb `->>`): the scale as written, exponents folded (1.50e1 -> 15.0, 1e2 -> 100).
+function pgNumeric(src: string): string {
+  const m = /^(-?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(src);
+  if (m === null) return src;
+  const [, sign, int, frac = "", exp] = m;
+  let whole: string;
+  let fraction: string;
+  if (exp === undefined) {
+    whole = int;
+    fraction = frac;
+  } else {
+    const e = Number(exp);
+    if (Math.abs(e) > 1000) return src;
+    const digits = int + frac;
+    const scale = frac.length - e;
+    if (scale <= 0) {
+      whole = digits + "0".repeat(-scale);
+      fraction = "";
+    } else {
+      const padded = digits.padStart(scale + 1, "0");
+      whole = padded.slice(0, padded.length - scale);
+      fraction = padded.slice(padded.length - scale);
+    }
+  }
+  whole = whole.replace(/^0+(?=\d)/, "");
+  const zero = /^0*$/.test(whole + fraction);
+  return (zero ? "" : sign) + whole + (fraction === "" ? "" : `.${fraction}`);
+}
+
+/** `value ->> field` of an entry's raw JSON text for countBy: strings as they are, numbers as written, booleans as text; else null. */
+export function bucketOf(raw: string, field: string): string | null {
+  const sources = new Map<object, Map<string, string>>();
+  const root = JSON.parse(raw, function (this: unknown, key: string, value: unknown, context?: { source?: string }) {
+    if (context?.source !== undefined && typeof this === "object" && this !== null && !Array.isArray(this)) {
+      let m = sources.get(this);
+      if (m === undefined) sources.set(this, (m = new Map()));
+      m.set(key, context.source);
+    }
+    return value;
+  } as (this: unknown, key: string, value: unknown) => unknown) as Json;
+  if (!isObject(root) || !Object.hasOwn(root, field)) return null;
+  const v = root[field];
+  if (typeof v === "string") return v;
+  if (typeof v === "boolean") return String(v);
+  if (typeof v === "number") return pgNumeric(sources.get(root as object)?.get(field) ?? String(v));
+  return null;
+}
+
+// Postgres `COLLATE "C"`: byte order of the UTF-8 text.
+const byteOrder = (a: string, b: string): number => Buffer.compare(Buffer.from(a, "utf8"), Buffer.from(b, "utf8"));
+
 function checkList(list: Json | undefined): string {
-  if (typeof list !== "string" || !LIST_RE.test(list)) throw new OpError("invalid_argument", fill(OP_TEXTS.listName, { list: JSON.stringify(list ?? null) }));
+  if (typeof list !== "string" || !LIST_RE.test(list)) throw new OpError("invalid_argument", fill(OP_TEXTS.listName, { list: shown(list) }));
   return list;
 }
 
 function checkKey(key: Json | undefined): string {
-  if (typeof key !== "string" || !KEY_RE.test(key)) throw new OpError("invalid_argument", fill(OP_TEXTS.key, { key: JSON.stringify(key ?? null) }));
+  if (typeof key !== "string" || !KEY_RE.test(key)) throw new OpError("invalid_argument", fill(OP_TEXTS.key, { key: shown(key) }));
   return key;
 }
 
-function checkValue(ctx: OpContext, call: string, list: string, value: Json | undefined): Json {
-  const problem = valueProblem(ctx.state, list, value);
+function valueText(call: string, args: Record<string, Json>): string {
+  if (!Object.hasOwn(args, "value")) throw new OpError("invalid_argument", fill(OP_TEXTS.notJson, { call }));
+  return JSON.stringify(args.value);
+}
+
+// Server: the store's own refusals come from the write itself, after the per-run cap was spent.
+function checkValue(ctx: OpContext, call: string, list: string, raw: string): string {
+  const problem = valueProblem(ctx.state, list, raw);
   if (problem === "invalid") throw new OpError("invalid_argument", fill(OP_TEXTS.notJson, { call }));
   if (problem === "too_large") throw new OpError("too_large", STATE_TEXTS.tooLarge);
   if (problem === "refused") throw new OpError("refused", STATE_TEXTS.valueRefused);
-  return value as Json;
+  return raw;
 }
 
 function where(call: string, w: Json | undefined): [string, Json][] {
@@ -181,7 +263,7 @@ function where(call: string, w: Json | undefined): [string, Json][] {
 
 function cursorOf(call: string, c: Json | undefined): number {
   if (c === undefined || c === null) return 0;
-  if (typeof c !== "string" || !/^\d{1,9}$/.test(c)) throw invalid(call, "cursor must be the next value of the previous page");
+  if (typeof c !== "string" || !/^\d{1,9}$/.test(c)) throw invalid(call, SERVER_OP_TEXTS.cursor);
   return Number(c);
 }
 
@@ -197,12 +279,11 @@ function optionsOf(call: string, o: Json | undefined): { [key: string]: Json } {
   return o;
 }
 
-function filtered(ctx: OpContext, call: string, list: string, o: { [key: string]: Json }) {
+function filtered(rows: Entry[], call: string, o: { [key: string]: Json }): Entry[] {
   const pairs = where(call, o.where);
   const v = o.visitor;
-  if (v !== undefined && !(v === "author" || (typeof v === "string" && /^v_[0-9a-f]{16}$/.test(v)))) throw invalid(call, 'visitor must be a v_ id or "author"');
-  return ctx.store
-    .entries(list)
+  if (v !== undefined && !(v === "author" || (typeof v === "string" && VISITOR_ID.test(v)))) throw invalid(call, 'visitor must be a v_ id or "author"');
+  return rows
     .filter((e) => v === undefined || e.visitor === (v === "author" ? null : v))
     .filter((e) => pairs.every(([k, x]) => isObject(e.value) && e.value[k] === x));
 }
@@ -236,13 +317,15 @@ const v6Private = (ip: string): boolean => {
 };
 export const privateAddress = (ip: string): boolean => (isIP(ip) === 4 ? v4Private(ip) : v6Private(ip));
 
-function refusedTarget(url: URL, pageHost: string): string | null {
-  const raw = url.href;
-  if (url.protocol !== "https:" || url.port !== "" || url.username !== "" || url.password !== "") return fill(OP_TEXTS.fetchRefused, { url: raw });
+// Server order (LambdaFetchOps, then the egress SELF check): https on 443 without credentials, BrewPage's own hosts,
+// the public-address guard, then the page's own host. [raw] = the URL as the code sent it, as the server's texts show it.
+function refusedTarget(url: URL, raw: string, pageHost: string): OpError | null {
+  if (url.protocol !== "https:" || url.port !== "" || url.username !== "" || url.password !== "") return new OpError("not_allowed", fill(OP_TEXTS.fetchRefused, { url: raw }));
   const host = url.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  if (PLATFORM.test(host)) return new OpError("not_allowed", fill(OP_TEXTS.fetchOwnHost, { url: raw }));
   const nonPublic = isIP(host) !== 0 ? privateAddress(host) : !host.includes(".") || /\.(localhost|local|internal|lan|home|corp|test|invalid)$/.test(host);
-  if (nonPublic) return fill(OP_TEXTS.fetchRefused, { url: raw });
-  return host === pageHost ? fill(OP_TEXTS.fetchOwnHost, { url: raw }) : null;
+  if (nonPublic) return new OpError("not_allowed", fill(OP_TEXTS.fetchRefused, { url: raw }));
+  return host === pageHost ? new OpError("not_allowed", fill(OP_TEXTS.fetchOwnHost, { url: raw })) : null;
 }
 
 const headerPairs = (h: FetchStub["headers"]): [string, string][] =>
@@ -289,8 +372,8 @@ async function networkFetch(req: FetchRequest, redirect: string, pageHost: strin
   let method = req.method;
   let body = req.body;
   for (let hop = 0; ; hop++) {
-    const refusal = refusedTarget(url, pageHost);
-    if (refusal !== null) throw new OpError("not_allowed", refusal);
+    const refusal = refusedTarget(url, url.href, pageHost);
+    if (refusal !== null) throw refusal;
     if (isIP(url.hostname.replace(/^\[|\]$/g, "")) === 0) {
       const addresses = await lookup(url.hostname, { all: true }).catch((e: Error) => {
         throw new OpError("unavailable", fill(OP_TEXTS.fetchNetwork, { url: url.href, reason: e.message }));
@@ -307,8 +390,7 @@ async function networkFetch(req: FetchRequest, redirect: string, pageHost: strin
     const location = res.headers.get("location");
     if (res.status >= 300 && res.status < 400 && location !== null && redirect !== "manual") {
       await res.body?.cancel();
-      if (redirect === "error") throw new OpError("not_allowed", fill(OP_TEXTS.fetchRedirects, { url: req.url }));
-      if (hop >= FETCH_REDIRECTS) throw new OpError("not_allowed", fill(OP_TEXTS.fetchRedirects, { url: req.url }));
+      if (redirect === "error" || hop >= FETCH_REDIRECTS) throw new OpError("not_allowed", fill(OP_TEXTS.fetchRedirects, { url: req.url }));
       url = new URL(location, url);
       if (res.status === 303 || ((res.status === 301 || res.status === 302) && method === "POST")) {
         method = "GET";
@@ -321,25 +403,52 @@ async function networkFetch(req: FetchRequest, redirect: string, pageHost: strin
   }
 }
 
+// Server `dataMemberPath`: separators unified, empty and "." segments dropped; a whole ".." segment, controls, length, extension, _bp/ and lambda.js refused.
+function dataMemberPath(raw: string): string | null {
+  const path = raw.replace(/\\/g, "/").split("/").filter((s) => s !== "" && s.trim() !== ".").join("/");
+  const name = path.split("/").at(-1) ?? "";
+  const ext = name.includes(".") ? name.slice(name.lastIndexOf(".") + 1).toLowerCase() : "";
+  const allowed = path !== "" && !path.split("/").some((s) => s.trim().toLowerCase().replaceAll("%2e", ".") === "..") && !/[\u0000-\u001F]/.test(path)
+    && chars(path) <= SITE_PATH_CHARS && SITE_EXTENSIONS.has(ext) && !path.toLowerCase().startsWith("_bp/") && name.toLowerCase() !== "lambda.js";
+  return allowed ? path : null;
+}
+
 /** One run's op executor; every call (answer or error) is appended to `calls`. */
 export function createOps(ctx: OpContext, trigger: Trigger, handler: string, calls: CallRecord[]): (op: string, args: Record<string, Json>) => Promise<Json> {
-  const used = { fetch: 0, data: 0, notify: 0, site: 0 };
+  const used: Record<OpCapKey, number> = { fetch: 0, data: 0, notify: 0, site: 0 };
   const caps = RUN_CAPS[trigger];
   const page_ = new URL(ctx.pageUrl);
-  const charge = (cap: keyof typeof used, name: string): void => {
-    if (used[cap] >= caps[cap]) throw new OpError("quota", fill(OP_TEXTS.perRun, { op: name, max: caps[cap], handler }));
+  const liveLists = new Map<string, Promise<Entry[]>>();
+  let liveComments: Promise<Comment[]> | null = null;
+  let liveSite: Promise<Map<string, Buffer>> | null = null;
+  const rows = async (list: string): Promise<Entry[]> => {
+    if (ctx.live === null) return ctx.store.entries(list);
+    let p = liveLists.get(list);
+    if (p === undefined) liveLists.set(list, (p = ctx.live.list(list)));
+    return p;
+  };
+  const comments = async (): Promise<Comment[]> => (ctx.live === null ? ctx.store.liveComments() : (liveComments ??= ctx.live.comments()));
+  const site = async (): Promise<Map<string, Buffer>> => (ctx.live === null ? ctx.store.site : (liveSite ??= ctx.live.site()));
+
+  // Server LambdaRuntime.admit: allowlist, then the op's own checks, then the per-run cap right before the effect.
+  const spend = (op: string): void => {
+    const cap = CAP_OF[op];
+    if (cap === undefined) return;
+    if (used[cap] >= caps[cap]) throw new OpError("quota", fill(OP_TEXTS.perRun, { op: callName(op), max: caps[cap], handler }));
     used[cap]++;
+  };
+  const readOnly = (op: string): void => {
+    if (ctx.live !== null && WRITES.has(op)) throw new OpError("not_allowed", fill(DEV_TEXTS.liveReadOnly, { op: callName(op) }));
   };
 
   const run = async (op: string, a: Record<string, Json>): Promise<Json> => {
     if (trigger === "before_write" && !BEFORE_WRITE_OPS.has(op)) throw new OpError("not_allowed", fill(OP_TEXTS.beforeWrite, { op: callName(op) }));
     const call = callName(op);
-    // A capped call counts once its arguments passed, right before its effect.
-    const spend = (): void => charge(CAP_OF[op], call);
     switch (op) {
       case "data.get": {
         const list = checkList(a.list);
-        return ctx.store.find(list, null, checkKey(a.key))?.value ?? null;
+        const key = checkKey(a.key);
+        return (await rows(list)).find((e) => e.visitor === null && e.key === key)?.value ?? null;
       }
       case "data.list": {
         const list = checkList(a.list);
@@ -348,61 +457,73 @@ export function createOps(ctx: OpContext, trigger: Trigger, handler: string, cal
         if (typeof order !== "string" || !ORDERS.includes(order)) throw invalid(call, `order must be one of ${ORDERS.join(", ")}`);
         const limit = limitOf(call, o.limit, 20, 100);
         const start = cursorOf(call, o.cursor);
-        const field = order.replace(/^-/, "") === "updatedAt" ? "updatedAt" : "createdAt";
-        const sorted = filtered(ctx, call, list, o).sort((x, y) => (x[field] < y[field] ? -1 : x[field] > y[field] ? 1 : x.seq - y.seq));
+        const field = order.replace(/^-/, "");
+        const key = (e: Entry): number => (field === "updatedAt" ? e.updatedAt : field === "index" ? (e.sortNum ?? Number.NEGATIVE_INFINITY) : e.createdAt);
+        const sorted = filtered(await rows(list), call, o).sort((x, y) => key(x) - key(y) || x.seq - y.seq);
         if (order.startsWith("-")) sorted.reverse();
-        // One page holds at most 1 MiB of values; the rest moves to the next page.
-        const out = page(sorted.map(item), start, limit);
-        let bytes = 0;
-        const kept = out.items.filter((i) => (bytes += utf8(JSON.stringify(i.value))) <= ANSWER_MAX);
-        return { items: kept, next: kept.length < out.items.length ? String(start + kept.length) : out.next };
+        // Values of one page stay under one op answer (server: host answer cap minus 512 bytes per item).
+        const out = page(sorted, start, limit);
+        const cap = ANSWER_MAX - limit * ITEM_OVERHEAD;
+        let before = 0;
+        const kept = out.items.filter((e) => {
+          const ok = before <= cap;
+          before += utf8(e.raw);
+          return ok;
+        });
+        return { items: kept.map(item), next: kept.length < out.items.length ? String(start + kept.length) : out.next } as unknown as Json;
       }
       case "data.count": {
         const list = checkList(a.list);
         const o = optionsOf(call, a.options);
-        const rows = filtered(ctx, call, list, o);
-        if (o.countBy === undefined) return { count: rows.length };
-        if (typeof o.countBy !== "string" || o.countBy === "") throw invalid(call, "countBy must be a top-level field name");
-        const field = o.countBy;
+        if (o.countBy !== undefined && (typeof o.countBy !== "string" || o.countBy === "")) throw invalid(call, "countBy must be a top-level field name");
+        const hits = filtered(await rows(list), call, o);
+        if (o.countBy === undefined) return { count: hits.length };
+        const field = o.countBy as string;
         const counts = new Map<string, number>();
-        for (const r of rows) {
-          const v = isObject(r.value) ? r.value[field] : undefined;
-          if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") counts.set(String(v), (counts.get(String(v)) ?? 0) + 1);
+        for (const e of hits) {
+          const b = bucketOf(e.raw, field);
+          if (b !== null) counts.set(b, (counts.get(b) ?? 0) + 1);
         }
+        const ranked = [...counts].sort((x, y) => y[1] - x[1] || byteOrder(x[0], y[0]));
         const by: Record<string, number> = {};
-        const ranked = [...counts].sort((x, y) => y[1] - x[1] || (x[0] < y[0] ? -1 : 1));
         for (const [k, n] of ranked.slice(0, 50)) by[k] = n;
         const rest = ranked.slice(50).reduce((s, [, n]) => s + n, 0);
         if (rest > 0) by.other = (by.other ?? 0) + rest;
-        return { count: rows.length, by };
+        return { count: hits.length, by };
       }
       case "data.set":
       case "data.create": {
         const list = checkList(a.list);
         const key = checkKey(a.key);
-        const value = checkValue(ctx, call, list, keyOf(a, "value"));
-        spend();
-        const put = ctx.store.put(list, null, key, value, op === "data.create");
+        const raw = valueText(call, a);
+        readOnly(op);
+        spend(op);
+        checkValue(ctx, call, list, raw);
+        const put = ctx.store.put(list, { visitor: null, signedIn: false }, key, raw, sortNumOf(ctx.state, list, JSON.parse(raw) as Json), op === "data.create");
         return put === null ? null : { id: put.entry.id, key, version: put.entry.version };
       }
       case "data.add": {
         const list = checkList(a.list);
-        const value = checkValue(ctx, call, list, keyOf(a, "value"));
-        spend();
-        const put = ctx.store.put(list, null, randomKey(), value, true);
+        const raw = valueText(call, a);
+        readOnly(op);
+        spend(op);
+        checkValue(ctx, call, list, raw);
+        const put = ctx.store.put(list, { visitor: null, signedIn: false }, randomKey(), raw, sortNumOf(ctx.state, list, JSON.parse(raw) as Json), true);
         return put === null ? null : { id: put.entry.id, key: put.entry.key, version: put.entry.version };
       }
       case "data.remove": {
         const list = checkList(a.list);
         const key = checkKey(a.key);
-        spend();
+        readOnly(op);
+        spend(op);
         return ctx.store.remove(list, (e) => e.visitor === null && e.key === key);
       }
       case "data.removeById": {
         const list = checkList(a.list);
-        if (typeof a.id !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(a.id)) throw invalid(call, "id must be an entry id from bp.data.list");
+        if (typeof a.id !== "string" || !PUBLIC_ID.test(a.id)) throw invalid(call, "id must be an entry id from bp.data.list");
         const id = a.id;
-        spend();
+        readOnly(op);
+        spend(op);
         return ctx.store.remove(list, (e) => e.id === id);
       }
       case "data.files": {
@@ -414,57 +535,65 @@ export function createOps(ctx: OpContext, trigger: Trigger, handler: string, cal
       }
       case "comments.list": {
         const o = optionsOf(call, a.options);
-        return page(ctx.store.liveComments(), cursorOf(call, o.cursor), limitOf(call, o.limit, 20, 50)) as unknown as Json;
+        const limit = limitOf(call, o.limit, 20, 50);
+        if (o.cursor !== undefined && o.cursor !== null && typeof o.cursor !== "string") throw invalid(call, SERVER_OP_TEXTS.cursor);
+        return page(await comments(), cursorOf(call, o.cursor), limit) as unknown as Json;
       }
       case "comments.reply": {
-        const parentId = a.commentId ?? null;
-        const text = typeof a.text === "string" ? a.text.trim() : "";
-        if (text === "" || chars(text) > 2000) throw new OpError("invalid_argument", OP_TEXTS.commentText);
+        const text = typeof a.text === "string" ? cleanText(a.text, 2000) : null;
+        if (text === null) throw new OpError("invalid_argument", OP_TEXTS.commentText);
+        // `reply(null, text)` = a new top-level comment (02-api).
+        const parentId = a.commentId === undefined || a.commentId === null ? null : a.commentId;
+        if (parentId !== null && typeof parentId !== "string") throw new OpError("not_found", OP_TEXTS.commentParent);
+        readOnly(op);
+        if (ctx.store.liveComments().length >= 500) throw new OpError("quota", OP_TEXTS.commentsFull);
         if (parentId !== null) {
-          const parent = ctx.store.comments.find((c) => c.id === parentId);
-          if (parent === undefined || parent.removed) throw new OpError("not_found", OP_TEXTS.commentParent);
+          const parent = ctx.store.comments.find((c) => c.id === parentId && !c.removed);
+          if (parent === undefined) throw new OpError("not_found", OP_TEXTS.commentParent);
           if (parent.parentId !== null) throw new OpError("invalid_argument", OP_TEXTS.commentThread);
         }
-        if (ctx.store.liveComments().length >= 500) throw new OpError("quota", OP_TEXTS.commentsFull);
-        return { id: ctx.store.addComment({ parentId: parentId as string | null, author: "owner", authorName: null, text }).id };
+        return { id: ctx.store.addComment({ parentId, author: "owner", authorName: null, text }).id };
       }
       case "comments.remove": {
-        const found = ctx.store.comments.find((c) => c.id === a.commentId && !c.removed);
-        if (found === undefined) return false;
-        found.removed = true;
-        return true;
+        readOnly(op);
+        return typeof a.commentId === "string" && PUBLIC_ID.test(a.commentId) && ctx.store.removeComment(a.commentId);
       }
       case "notify.owner": {
         const m = a.message;
         if (!isObject(m)) throw new OpError("invalid_argument", OP_TEXTS.notifyFields);
         if (Object.hasOwn(m, "channels")) throw new OpError("invalid_argument", OP_TEXTS.notifyChannels);
-        const { title, text, link } = m;
-        if (typeof title !== "string" || typeof text !== "string" || chars(title) < 1 || chars(title) > 80 || chars(text) < 1 || chars(text) > 500) {
-          throw new OpError("invalid_argument", OP_TEXTS.notifyFields);
-        }
-        if (link !== undefined && !(typeof link === "string" && URL.canParse(link) && new URL(link).origin === page_.origin)) {
+        // Server LambdaNotifyOps: line breaks read as spaces, then the comment text rules (code points).
+        const title = typeof m.title === "string" ? cleanText(m.title.replace(/\n/g, " "), 80) : null;
+        const text = typeof m.text === "string" ? cleanText(m.text.replace(/\n/g, " "), 500) : null;
+        if (title === null || text === null) throw new OpError("invalid_argument", OP_TEXTS.notifyFields);
+        const link = m.link;
+        if (link !== undefined && !(typeof link === "string" && link.length <= 2048 && URL.canParse(link) && new URL(link).origin === page_.origin)) {
           throw new OpError("invalid_argument", OP_TEXTS.notifyLink);
         }
-        spend();
-        ctx.store.notices.push(link === undefined ? { title, text } : { title, text, link: link as string });
+        spend(op);
+        ctx.store.notice(link === undefined ? { title, text } : { title, text, link: link as string });
         return { sent: true };
       }
       case "site.list": {
-        const members = ctx.kind === "html" ? [...ctx.store.site].filter(([p]) => p === "index.html") : [...ctx.store.site];
+        const all = [...(await site())];
+        const members = ctx.kind === "html" ? all.filter(([p]) => p === "index.html") : all;
         return members.map(([path, bytes]) => ({ path, contentType: contentType(path), sizeBytes: bytes.byteLength }));
       }
       case "site.write": {
         if (ctx.kind !== "site") throw new OpError("not_allowed", OP_TEXTS.siteOnly);
-        const path = a.path;
-        const base = typeof path === "string" ? path.split("/").at(-1) : "";
-        if (typeof path !== "string" || !SITE_WRITE_EXT.test(path) || path.startsWith("/") || path.startsWith("_bp/") || base === "lambda.js" || path.split("/").some((p) => p === "" || p === "." || p === ".." || p.startsWith("."))) {
-          throw new OpError("not_allowed", fill(OP_TEXTS.sitePath, { path: JSON.stringify(path ?? null) }));
-        }
+        const raw = a.path;
+        const name = typeof raw === "string" ? (raw.split("/").at(-1) ?? "") : "";
+        const ext = name.includes(".") ? name.slice(name.lastIndexOf(".") + 1).toLowerCase() : "";
+        const plausible = typeof raw === "string" && SITE_EXTENSIONS.has(ext) && !raw.toLowerCase().startsWith("_bp/") && name.toLowerCase() !== "lambda.js";
+        if (!plausible) throw new OpError("not_allowed", fill(OP_TEXTS.sitePath, { path: shown(raw) }));
         if (typeof a.text !== "string") throw new OpError("invalid_argument", OP_TEXTS.siteText);
         if (utf8(a.text) > ANSWER_MAX) throw new OpError("too_large", OP_TEXTS.siteText);
+        readOnly(op);
+        spend(op);
+        const path = dataMemberPath(raw as string);
+        if (path === null) throw new OpError("not_allowed", fill(OP_TEXTS.sitePath, { path: shown(raw) }));
         const bytes = Buffer.from(a.text, "utf8");
-        spend();
-        ctx.store.site.set(path, bytes);
+        ctx.store.writeSite(path, bytes);
         return { path, sizeBytes: bytes.byteLength };
       }
       case "account.list":
@@ -476,36 +605,44 @@ export function createOps(ctx: OpContext, trigger: Trigger, handler: string, cal
       case "fetch":
         return fetchOp(a);
       default:
-        throw new OpError("invalid_argument", `${call} is not a Brew Lambda call.`);
+        throw new OpError("not_allowed", `${call} is not available.`);
     }
   };
 
   const fetchOp = async (a: Record<string, Json>): Promise<Json> => {
-    const req: FetchRequest = {
-      url: String(a.url),
-      method: typeof a.method === "string" ? a.method : "GET",
-      headers: (Array.isArray(a.headers) ? (a.headers as [string, string][]) : []).filter(([k]) => !DROPPED_HEADERS.test(k)),
-      body: typeof a.body === "string" ? a.body : null,
-    };
-    const redirect = typeof a.redirect === "string" ? a.redirect : "follow";
-    // Relative = own resource read from the published members, no network (02-api Standard JS).
-    if (!/^[a-z][a-z0-9+.-]*:/i.test(req.url)) {
-      const url = new URL(req.url, ctx.pageUrl);
-      const path = decodeURIComponent(url.pathname.slice(new URL(ctx.pageUrl).pathname.length)) || "index.html";
-      const bytes = ctx.kind === "html" && path !== "index.html" ? undefined : ctx.store.site.get(path);
-      if (bytes === undefined) return answer(404, "Not Found", [], url.href, false, "");
-      return answer(200, "OK", [["content-type", contentType(path)]], url.href, false, bytes.toString("utf8"));
+    if (typeof a.url !== "string") throw new OpError("not_allowed", fill(OP_TEXTS.fetchRefused, { url: shown(a.url) }));
+    const rawUrl = a.url;
+    // Relative = own resource read from the members, no network, never charged (02-api Standard JS).
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(rawUrl)) {
+      const resolved = new URL(rawUrl, "https://own.invalid/");
+      const segments = resolved.pathname.split("/").slice(1).map((s) => decodeURIComponent(s));
+      const own = new URL(resolved.pathname, ctx.pageUrl).href;
+      const path = resolved.host === "own.invalid" && !segments.some((s) => s === "." || s === ".." || s.includes("/") || s.includes("\\")) ? segments.join("/") : null;
+      const target = path === null || path.split("/").at(-1)?.toLowerCase() === "lambda.js" ? undefined : path === "" ? "index.html" : path;
+      const members = await site();
+      const bytes = target === undefined || (ctx.kind === "html" && target !== "index.html") ? undefined : members.get(target);
+      if (bytes === undefined) return answer(404, "Not Found", [], own, false, "");
+      return answer(200, "OK", [["content-type", contentType(target as string)]], own, false, bytes.toString("utf8"));
     }
-    if (!URL.canParse(req.url)) throw new OpError("not_allowed", fill(OP_TEXTS.fetchRefused, { url: req.url }));
-    const url = new URL(req.url);
-    const refusal = refusedTarget(url, page_.hostname);
-    if (refusal !== null) throw new OpError("not_allowed", refusal);
-    if (req.body !== null && utf8(req.body) > FETCH_BODY_MAX) throw new OpError("too_large", fill(OP_TEXTS.argsTooLarge, { bytes: FETCH_BODY_MAX }));
-    charge("fetch", "fetch");
-    const stub = ctx.fetchStubs[url.href] ?? ctx.fetchStubs[req.url];
-    if (stub !== undefined) return stubAnswer(typeof stub === "function" ? await stub({ ...req, url: url.href }) : stub, url.href);
+    if (!URL.canParse(rawUrl)) throw new OpError("not_allowed", fill(OP_TEXTS.fetchRefused, { url: rawUrl }));
+    const url = new URL(rawUrl);
+    const refusal = refusedTarget(url, rawUrl, page_.hostname);
+    if (refusal !== null) throw refusal;
+    const method = typeof a.method === "string" ? a.method : "GET";
+    const headers = a.headers;
+    if (headers !== undefined && headers !== null && !(Array.isArray(headers) && headers.length <= MAX_HEADERS && headers.every((p) => Array.isArray(p) && p.length === 2 && typeof p[0] === "string" && typeof p[1] === "string"))) {
+      throw invalid("fetch", SERVER_OP_TEXTS.headers);
+    }
+    const body = typeof a.body === "string" ? a.body : null;
+    if (body !== null && utf8(body) > FETCH_BODY_MAX) throw new OpError("too_large", fill(OP_TEXTS.argsTooLarge, { bytes: FETCH_BODY_MAX }));
+    const redirect = a.redirect === undefined || a.redirect === null ? "follow" : a.redirect;
+    if (redirect !== "follow" && redirect !== "manual" && redirect !== "error") throw invalid("fetch", SERVER_OP_TEXTS.redirect);
+    spend("fetch");
+    const req: FetchRequest = { url: url.href, method, headers: ((headers ?? []) as [string, string][]).filter(([k]) => !DROPPED_HEADERS.test(k)), body };
+    const stub = ctx.fetchStubs[url.href] ?? ctx.fetchStubs[rawUrl];
+    if (stub !== undefined) return stubAnswer(typeof stub === "function" ? await stub(req) : stub, url.href);
     if (!ctx.network) throw new OpError("unavailable", fill(OP_TEXTS.fetchNoStub, { url: url.href }));
-    return networkFetch({ ...req, url: url.href }, redirect, page_.hostname);
+    return networkFetch(req, redirect, page_.hostname);
   };
 
   return async (op, args) => {
@@ -526,7 +663,11 @@ function account(ctx: OpContext, op: string, a: Record<string, Json>, call: stri
   if (!ctx.accountRead) throw new OpError("not_granted", OP_TEXTS.accountGrant);
   if (op === "account.list") {
     const o = optionsOf(call, a.options);
-    const all = ctx.account.filter((p) => o.type === undefined || p.type === o.type);
+    if (o.type !== undefined && o.type !== null && !(typeof o.type === "string" && ["html", "site", "file", "json", "kv"].includes(o.type))) {
+      throw invalid(call, SERVER_OP_TEXTS.accountType);
+    }
+    if (o.cursor !== undefined && o.cursor !== null && typeof o.cursor !== "string") throw invalid(call, SERVER_OP_TEXTS.cursor);
+    const all = ctx.account.filter((p) => o.type === undefined || o.type === null || p.type === o.type);
     const items = all.map((p) => ({ type: p.type, namespace: p.namespace, id: p.id, title: p.title ?? null, url: p.url ?? `https://brewpage.app/${p.namespace}/${p.id}`, createdAt: p.createdAt ?? null, expiresAt: p.expiresAt ?? null }));
     return page(items, cursorOf(call, o.cursor), 24) as unknown as Json;
   }
@@ -534,10 +675,13 @@ function account(ctx: OpContext, op: string, a: Record<string, Json>, call: stri
   const pub = isObject(ref) ? ctx.account.find((p) => p.type === ref.type && p.namespace === ref.namespace && p.id === ref.id) : undefined;
   if (pub === undefined) throw new OpError("not_found", OP_TEXTS.accountRef);
   if (op === "account.read") {
+    // A KV store has no document to read (server LambdaContentReads.document).
+    if (pub.type === "kv") throw new OpError("not_found", OP_TEXTS.accountRef);
     const text = pub.text ?? "";
     if (utf8(text) > ANSWER_MAX) throw new OpError("too_large", fill(OP_TEXTS.answerTooLarge, { bytes: ANSWER_MAX }));
     return { type: pub.type, contentType: pub.contentType ?? "text/html", text };
   }
+  if (pub.type !== "html" && pub.type !== "site") throw new OpError("not_found", OP_TEXTS.accountRef);
   const list = checkList(a.list);
   const rows = Object.entries(pub.data?.[list] ?? {});
   if (op === "account.data.get") {

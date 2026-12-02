@@ -1,43 +1,72 @@
-// Op error texts of the dev runtime; the state texts copy brewpage-app StateException.kt, the rest are 02-api wording.
+/// <reference types="node" />
+// Texts of the dev runtime: op texts and caps from the synced core; the rest copy brewpage-app server classes (named per block).
+import { readFileSync } from "node:fs";
+
+const CORE_DIR = new URL("../../lambda/runner/core/", import.meta.url);
+const core = (name: string): unknown => JSON.parse(readFileSync(new URL(name, CORE_DIR), "utf8"));
+const CORE_TEXTS = core("texts.json") as { ops: { codes: string[]; texts: Record<string, string> } };
+const CORE_LIMITS = core("limits.json") as { opCaps: Record<string, Record<OpCapKey, number>> };
+
+export type OpCapKey = "fetch" | "data" | "notify" | "site";
+type OpTextKey =
+  | "beforeWrite" | "perRun" | "fetchRefused" | "fetchOwnHost" | "fetchNoStub" | "fetchNetwork" | "fetchTimeout" | "fetchRedirects"
+  | "answerTooLarge" | "argsTooLarge" | "listName" | "key" | "option" | "notJson" | "siteOnly" | "sitePath" | "siteText" | "commentText"
+  | "commentParent" | "commentThread" | "commentsFull" | "commentId" | "notifyFields" | "notifyLink" | "notifyChannels" | "accountGrant"
+  | "accountRef";
+
+/** Core `texts.json` `ops`: the one op-error table the server (LambdaOpTexts) answers too. */
+export const OP_TEXTS = CORE_TEXTS.ops.texts as Record<OpTextKey, string>;
+export const OP_CODES: readonly string[] = CORE_TEXTS.ops.codes;
+/** Core `limits.json` `opCaps`: per-run caps by trigger (backend `app.lambda.run.*`). */
+export const RUN_CAPS = CORE_LIMITS.opCaps as Record<"entry" | "comment" | "before_write" | "endpoint", Record<OpCapKey, number>>;
+
+/** brewpage-app `StateException.kt` (StateCode texts). */
 export const STATE_TEXTS = {
   unavailable: "Saving is not available on this page right now.",
+  crossOrigin: "Page data can be used only from the page itself.",
   invalid: "The {part} has a mistake: {what}. Nothing was changed.",
+  notFound: "Not found in this list.",
   modeForbidden: "Only the page's author can change this list.",
-  accountRequired: "Sign in to BrewPage to save here.",
+  conflict: "This entry changed since you read it. Read it again, then save.",
+  rateLimited: "Too much at once. Try again in a moment.",
   quota: "There is no room to save more on this page.",
   tooLarge: "This is too big to save in one entry. Make it shorter.",
   valueRefused: "This can't be saved in a shared list. Use text and numbers, and link to files instead of embedding them.",
+  ownerRequired: "Only the page's owner can do this.",
+  accountRequired: "Sign in to BrewPage to save here.",
+  filesOff: "This list does not take files.",
   refusedGeneric: "This page could not accept that right now. Please try again.",
 } as const;
 
-export const OP_TEXTS = {
-  beforeWrite: "{op} is not available in beforeWrite: it may only read with bp.data.get, bp.data.list and bp.data.count. Do it in onEntry, which runs after the save.",
-  perRun: "{op}: at most {max} per run of {handler}.",
-  fetchRefused: "fetch refused: {url} is not a public https:// address. Only public https:// URLs work.",
-  fetchOwnHost: "fetch refused: {url} is this page's own address; use a relative path such as ./data.json for your own site.",
-  fetchNoStub: "fetch: {url} has no stub answer in createDev({ fetch }); add one, or pass network: true to call the real address.",
-  fetchNetwork: "fetch failed: {url} could not be reached ({reason}).",
-  fetchTimeout: "fetch timed out: {url} did not answer within 5 s.",
-  fetchRedirects: "fetch stopped: more than 3 redirects from {url}.",
-  answerTooLarge: "The answer is larger than {bytes} bytes.",
-  argsTooLarge: "The call's arguments are larger than {bytes} bytes.",
-  listName: "list name {list} is not allowed: use a-z first, then a-z, 0-9, _ or -, at most 32 characters.",
-  key: "entry name {key} is not allowed: use A-Z, a-z, 0-9, _, . and -, not starting with _ and not . or .., up to 128 characters.",
-  option: "{call}: {what}.",
-  notJson: "{call}: the value must be plain JSON.",
-  siteOnly: "bp.site.write works only on sites; this page is one HTML page.",
-  sitePath: "bp.site.write: {path} is not allowed; write only .json, .txt or .csv files, never lambda.js or under _bp/.",
-  siteText: "bp.site.write: text must be a string of at most 1 MiB.",
-  commentText: "Write 1-2000 characters.",
-  commentParent: "Reply to a comment of this page.",
-  commentThread: "Reply to the first comment of a thread.",
-  commentsFull: "This page already has 500 comments; remove some before adding more.",
-  commentId: "Comment {id} is not a comment of this page.",
-  notifyFields: "bp.notify.owner needs {title, text}: title 1-80 and text 1-500 characters.",
-  notifyLink: "bp.notify.owner: link must be an address on this page's own host.",
-  notifyChannels: "bp.notify.owner: channels are not available yet.",
-  accountGrant: "bp.account needs the owner setting \"account read\" for this page: turn it on in the manage panel or with publication_settings lambda.accountRead.",
-  accountRef: "bp.account: ref must be {type, namespace, id} from bp.account.list() of your own profile.",
+/** brewpage-app `LambdaErrors.kt`: endpoint answers and publish check refusals. */
+export const LAMBDA_TEXTS = {
+  failed: "The page's server code could not answer this request.",
+  timeout: "The page's server code took too long to answer.",
+  syntax: "lambda.js{position} has a syntax error: {message}",
+  refused: "lambda.js{position} was not accepted: {message}",
+  tooLarge: "lambda.js is {bytes} bytes; at most {max} bytes ({kb}) are allowed in one file.",
+} as const;
+
+/** brewpage-app `LambdaBeforeWrite.kt`: owner run-history texts. */
+export const BEFORE_WRITE_TEXTS = {
+  badReturn: 'beforeWrite must return nothing, { refuse: "text" } or { value: json }; the save was refused.',
+  unsavable: "beforeWrite returned a value this list cannot save: ",
+} as const;
+
+/** brewpage-app `LambdaSiteOps.kt`, `LambdaFetchOps.kt`, `LambdaAccountOps.kt`: refusals outside the core table. */
+export const SERVER_OP_TEXTS = {
+  accountType: "type must be html, site, file, json or kv",
+  cursor: "cursor must be the next value of the previous page",
+  redirect: "redirect must be follow, manual or error",
+  headers: "headers must be at most 64 name and value pairs",
+  commentLimit: "limit must be a whole number from 1 to 50",
+} as const;
+
+/** Local-only texts (no server twin): live mode, the dev server and the CLI. */
+export const DEV_TEXTS = {
+  liveReadOnly: "{op} is not available in live mode: it reads the real page and never changes it.",
+  noLambda: "No lambda.js in {dir}.",
+  stateNotJson: "state.json is not JSON: {reason}",
 } as const;
 
 export const fill = (text: string, vars: Record<string, unknown>): string =>

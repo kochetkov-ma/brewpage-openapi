@@ -1,19 +1,23 @@
 /// <reference types="node" />
-// In-memory dev store: Page data entries, comments, site members, notices; the shape the server's owner routes answer.
+// Dev store: Page data entries (raw JSON text as saved), comments, site members, notices; memory or `.brewpage/dev-state.json`.
 import { randomBytes } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
-import { extname, join, relative, sep } from "node:path";
+import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, extname, join, relative, sep } from "node:path";
 import type { Json } from "./core.js";
 
 export interface Entry {
   id: string;
   key: string;
+  raw: string;
   value: Json;
+  /** Writer's `v_` id, null for author (owner and lambda) entries. */
   visitor: string | null;
-  createdAt: string;
-  updatedAt: string;
+  signedIn: boolean;
+  createdAt: number;
+  updatedAt: number;
   version: number;
   seq: number;
+  sortNum: number | null;
 }
 
 export interface Comment {
@@ -23,12 +27,6 @@ export interface Comment {
   authorName: string | null;
   text: string;
   createdAt: string;
-}
-
-export interface Member {
-  path: string;
-  contentType: string;
-  sizeBytes: number;
 }
 
 export interface Notice {
@@ -59,13 +57,20 @@ const TYPES: Record<string, string> = {
 };
 export const contentTypeOf = (path: string): string => TYPES[extname(path).toLowerCase()] ?? "application/octet-stream";
 
-// Never a member (05 L7): the code, the data settings, dev state, reserved _bp/, dot paths and node_modules.
-const excluded = (path: string): boolean =>
-  path === "lambda.js" || path === "state.json" || path.startsWith("_bp/") || path.split("/").some((p) => p.startsWith(".") || p === "node_modules");
+/** Why a folder file is no member (05 L7): the code, the data settings, dev state, reserved _bp/, dot paths, node_modules. */
+export function excludedReason(path: string): string | null {
+  if (path === "lambda.js") return "server code, published as the lambda field";
+  if (path === "state.json") return "Page data settings, published as the state field";
+  if (path.startsWith("_bp/")) return "reserved path";
+  if (path.split("/").some((p) => p === "node_modules")) return "node_modules";
+  if (path.split("/").some((p) => p.startsWith("."))) return "dot path (local only)";
+  return null;
+}
 
-/** Folder files that publish as members, with their bytes. */
-export function readMembers(dir: string): Map<string, Buffer> {
+/** Folder files that publish as members, with their bytes, and the files left out with why. */
+export function readMembers(dir: string): { members: Map<string, Buffer>; excluded: { path: string; reason: string }[] } {
   const out = new Map<string, Buffer>();
+  const excluded: { path: string; reason: string }[] = [];
   const walk = (at: string): void => {
     let entries;
     try {
@@ -77,18 +82,32 @@ export function readMembers(dir: string): Map<string, Buffer> {
     for (const e of entries) {
       const full = join(at, e.name);
       const path = relative(dir, full).split(sep).join("/");
-      if (excluded(path)) continue;
+      const reason = excludedReason(path);
+      if (reason !== null) {
+        excluded.push({ path: e.isDirectory() ? `${path}/` : path, reason });
+        continue;
+      }
       if (e.isDirectory()) walk(full);
       else if (e.isFile()) out.set(path, readFileSync(full));
     }
   };
   walk(dir);
-  return new Map([...out].sort(([a], [b]) => (a < b ? -1 : 1)));
+  excluded.sort((a, b) => (a.path < b.path ? -1 : 1));
+  return { members: new Map([...out].sort(([a], [b]) => (a < b ? -1 : 1))), excluded };
 }
 
-const iso = (): string => new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+/** The server's instant text (Java `Instant.toString()` at millisecond precision): no fraction when it is zero. */
+export const instant = (ms: number): string => new Date(ms).toISOString().replace(/\.000Z$/, "Z");
 // Base64url ids of 22 characters, as the server's public entry and comment ids.
 export const publicId = (): string => randomBytes(16).toString("base64url");
+
+interface Saved {
+  lists: Record<string, Entry[]>;
+  comments: (Comment & { removed: boolean })[];
+  notices: Notice[];
+  site: Record<string, string>;
+  seq: number;
+}
 
 export class Store {
   lists = new Map<string, Entry[]>();
@@ -96,9 +115,53 @@ export class Store {
   notices: Notice[] = [];
   site = new Map<string, Buffer>();
   #seq = 0;
+  #clock = 0;
 
-  constructor(readonly initialSite: Map<string, Buffer>) {
+  /** [file]: the dev-state file (null = memory); loaded once, written after every change. */
+  constructor(
+    readonly initialSite: Map<string, Buffer>,
+    readonly file: string | null = null,
+  ) {
     this.site = new Map(initialSite);
+    if (file !== null) this.#load(file);
+  }
+
+  #load(file: string): void {
+    let text: string;
+    try {
+      text = readFileSync(file, "utf8");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+      throw error;
+    }
+    const saved = JSON.parse(text) as Saved;
+    this.lists = new Map(Object.entries(saved.lists ?? {}));
+    this.comments = saved.comments ?? [];
+    this.notices = saved.notices ?? [];
+    for (const [path, body] of Object.entries(saved.site ?? {})) this.site.set(path, Buffer.from(body, "utf8"));
+    this.#seq = saved.seq ?? 0;
+  }
+
+  /** Writes the dev-state file (data members written by bp.site.write only); no-op in memory. */
+  save(): void {
+    if (this.file === null) return;
+    const written = [...this.site].filter(([p, b]) => !this.initialSite.get(p)?.equals(b));
+    const saved: Saved = {
+      lists: Object.fromEntries(this.lists),
+      comments: this.comments,
+      notices: this.notices,
+      site: Object.fromEntries(written.map(([p, b]) => [p, b.toString("utf8")])),
+      seq: this.#seq,
+    };
+    mkdirSync(dirname(this.file), { recursive: true });
+    writeFileSync(`${this.file}.tmp`, JSON.stringify(saved));
+    renameSync(`${this.file}.tmp`, this.file);
+  }
+
+  /** Monotonic milliseconds: two writes in one millisecond still order by time. */
+  now(): number {
+    this.#clock = Math.max(Date.now(), this.#clock + 1);
+    return this.#clock;
   }
 
   reset(): void {
@@ -106,6 +169,7 @@ export class Store {
     this.comments = [];
     this.notices = [];
     this.site = new Map(this.initialSite);
+    this.save();
   }
 
   entries(list: string): Entry[] {
@@ -119,18 +183,26 @@ export class Store {
   }
 
   /** Upsert by (list, visitor, key); `insertOnly` answers null when the key is taken. */
-  put(list: string, visitor: string | null, key: string, value: Json, insertOnly = false): { entry: Entry; created: boolean } | null {
-    const found = this.find(list, visitor, key);
+  put(
+    list: string,
+    writer: { visitor: string | null; signedIn: boolean },
+    key: string,
+    raw: string,
+    sortNum: number | null = null,
+    insertOnly = false,
+  ): { entry: Entry; created: boolean } | null {
+    const value = JSON.parse(raw) as Json;
+    const found = this.find(list, writer.visitor, key);
+    const now = this.now();
     if (found !== undefined) {
       if (insertOnly) return null;
-      found.value = value;
-      found.version++;
-      found.updatedAt = iso();
+      Object.assign(found, { raw, value, sortNum, version: found.version + 1, updatedAt: now });
+      this.save();
       return { entry: found, created: false };
     }
-    const now = iso();
-    const entry: Entry = { id: publicId(), key, value, visitor, createdAt: now, updatedAt: now, version: 1, seq: ++this.#seq };
+    const entry: Entry = { id: publicId(), key, raw, value, visitor: writer.visitor, signedIn: writer.signedIn, createdAt: now, updatedAt: now, version: 1, seq: ++this.#seq, sortNum };
     this.entries(list).push(entry);
+    this.save();
     return { entry, created: true };
   }
 
@@ -139,29 +211,65 @@ export class Store {
     const i = l?.findIndex(match) ?? -1;
     if (l === undefined || i < 0) return false;
     l.splice(i, 1);
+    this.save();
     return true;
   }
 
   addComment(c: Omit<Comment, "id" | "createdAt">): Comment {
-    const comment = { ...c, id: publicId(), createdAt: iso(), removed: false };
+    const comment = { ...c, id: publicId(), createdAt: instant(this.now()), removed: false };
     this.comments.push(comment);
+    this.save();
     return view(comment);
   }
 
+  removeComment(id: string): boolean {
+    const found = this.comments.find((c) => c.id === id && !c.removed);
+    if (found === undefined) return false;
+    found.removed = true;
+    this.save();
+    return true;
+  }
+
+  /** Live comments in the server's reader order: newest thread first, replies oldest first. */
   liveComments(): Comment[] {
-    return this.comments.filter((c) => !c.removed).map(view);
+    const threadOf = (c: Comment): number => this.comments.findIndex((x) => x.id === (c.parentId ?? c.id));
+    return this.comments
+      .map((c, i) => ({ c, i, t: threadOf(c) }))
+      .sort((a, b) => b.t - a.t || a.i - b.i)
+      .filter(({ c }) => !c.removed)
+      .map(({ c }) => view(c));
+  }
+
+  notice(n: Notice): void {
+    this.notices.push(n);
+    this.save();
+  }
+
+  writeSite(path: string, bytes: Buffer): void {
+    this.site.set(path, bytes);
+    this.save();
   }
 }
 
 const view = ({ removed: _removed, ...c }: Comment & { removed: boolean }): Comment => c;
 
-/** The item shape of bp.data.list and createDev().data.list. */
-export const item = (e: Entry): { id: string; key: string; value: Json; visitor: string | null; createdAt: string; updatedAt: string; version: number } => ({
+export interface Item {
+  id: string;
+  key: string;
+  value: Json;
+  visitor: string | null;
+  createdAt: string;
+  updatedAt: string;
+  version: number;
+}
+
+/** The item shape of bp.data.list and createDev().data.list (server LambdaDataOps). */
+export const item = (e: Entry): Item => ({
   id: e.id,
   key: e.key,
   value: e.value,
   visitor: e.visitor,
-  createdAt: e.createdAt,
-  updatedAt: e.updatedAt,
+  createdAt: instant(e.createdAt),
+  updatedAt: instant(e.updatedAt),
   version: e.version,
 });

@@ -15,7 +15,9 @@ const LIMITS = JSON.parse(readFileSync(join(ROOT, 'lambda/runner/core/limits.jso
 const NO_DIR = join(ROOT, 'test/fixtures/no-such-project');
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 const V1 = 'v_3e00f4223834b555';
-const FAILED = { code: 'lambda_failed', message: "The page's server code could not answer. Please try again." };
+// brewpage-app LambdaErrors.kt: what the page gets from a failed or timed-out endpoint run.
+const FAILED = { code: 'lambda_failed', message: "The page's server code could not answer this request." };
+const TIMEOUT = { code: 'timeout', message: "The page's server code took too long to answer." };
 const fill = (text, vars) => text.replace(/\{(\w+)\}/g, (m, k) => (Object.hasOwn(vars, k) ? String(vars[k]) : m));
 
 async function open(t, options) {
@@ -170,14 +172,26 @@ const BW_ONLY = (op) => `not_allowed: ${op} is not available in beforeWrite: it 
 
 const ENDPOINT_ROWS = [
   ['private and non-https fetch targets', "const out = []; for (const u of ['http://example.com/', 'https://example.com:8443/', 'https://127.0.0.1/', 'https://2130706433/', 'https://10.0.0.5/', 'https://169.254.169.254/', 'https://[::1]/', 'https://[::ffff:127.0.0.1]/', 'https://localhost/', 'https://postgres/', 'https://user:pw@example.com/']) { try { await fetch(u); out.push('ok'); } catch (e) { out.push(e.code + ': ' + e.message); } } return out;", {}, [
-    refused('http://example.com/'), refused('https://example.com:8443/'), refused('https://127.0.0.1/'), refused('https://127.0.0.1/'), refused('https://10.0.0.5/'),
-    refused('https://169.254.169.254/'), refused('https://[::1]/'), refused('https://[::ffff:7f00:1]/'), refused('https://localhost/'), refused('https://postgres/'), refused('https://user:pw@example.com/'),
+    refused('http://example.com/'), refused('https://example.com:8443/'), refused('https://127.0.0.1/'), refused('https://2130706433/'), refused('https://10.0.0.5/'),
+    refused('https://169.254.169.254/'), refused('https://[::1]/'), refused('https://[::ffff:127.0.0.1]/'), refused('https://localhost/'), refused('https://postgres/'), refused('https://user:pw@example.com/'),
   ]],
   ['own host fetch', "await fetch('https://localdev.example/x');", { url: 'https://localdev.example/' }, "not_allowed: fetch refused: https://localdev.example/x is this page's own address; use a relative path such as ./data.json for your own site."],
   ['unstubbed fetch without network', "await fetch('https://api.example.com/none');", {}, 'unavailable: fetch: https://api.example.com/none has no stub answer in createDev({ fetch }); add one, or pass network: true to call the real address.'],
   ['4th fetch in an endpoint', "const out = []; for (let i = 0; i < 4; i++) { try { out.push((await fetch('https://api.example.com/x')).status); } catch (e) { out.push(e.code + ': ' + e.message); } } return out;", { fetch: { 'https://api.example.com/x': { status: 204 } } }, [204, 204, 204, 'quota: fetch: at most 3 per run of go.']],
   ['4th owner notice', "const out = []; for (let i = 0; i < 4; i++) { try { out.push(await bp.notify.owner({ title: 't' + i, text: 'x' })); } catch (e) { out.push(e.code + ': ' + e.message); } } return out;", {}, [{ sent: true }, { sent: true }, { sent: true }, 'quota: bp.notify.owner: at most 3 per run of go.']],
-  ['notify channels', "return await bp.notify.owner({ title: 't', text: 'x', channels: ['mail'] });", {}, 'invalid_argument: bp.notify.owner: channels are not available yet.'],
+  ['owner notices with only whitespace, controls or line breaks (B3)', "const out = []; for (const m of [{ title: ' \\t ', text: 'x' }, { title: 't', text: '\\u202e \\n' }, { title: ' Hi\\nthere ', text: '\\u0007ok' }]) { try { out.push(await bp.notify.owner(m)); } catch (e) { out.push(e.code + ': ' + e.message); } } return out;", {}, [
+    'invalid_argument: bp.notify.owner needs {title, text}: title 1-80 and text 1-500 characters.',
+    'invalid_argument: bp.notify.owner needs {title, text}: title 1-80 and text 1-500 characters.',
+    { sent: true },
+  ]],
+  ['bp.account on a kv store and a json document (B3)', "const out = []; for (const f of [() => bp.account.read({ type: 'kv', namespace: 'ns1', id: 'k1' }), () => bp.account.data({ type: 'json', namespace: 'ns1', id: 'j1' }).get('l', 'k'), () => bp.account.read({ type: 'json', namespace: 'ns1', id: 'j1' })]) { try { out.push(await f()); } catch (e) { out.push(e.code + ': ' + e.message); } } return out;", {
+    accountRead: true, account: [{ type: 'kv', namespace: 'ns1', id: 'k1' }, { type: 'json', namespace: 'ns1', id: 'j1', contentType: 'application/json', text: '{"a":1}' }],
+  }, [
+    'not_found: bp.account: ref must be {type, namespace, id} from bp.account.list() of your own profile.',
+    'not_found: bp.account: ref must be {type, namespace, id} from bp.account.list() of your own profile.',
+    { type: 'json', contentType: 'application/json', text: '{"a":1}' },
+  ]],
+  ['notify channels',"return await bp.notify.owner({ title: 't', text: 'x', channels: ['mail'] });", {}, 'invalid_argument: bp.notify.owner: channels are not available yet.'],
   ['site write on an HTML page', "return await bp.site.write('data/a.json', '{}');", {}, 'not_allowed: bp.site.write works only on sites; this page is one HTML page.'],
   ['account read without the owner setting', 'return await bp.account.list();', {}, 'not_granted: bp.account needs the owner setting "account read" for this page: turn it on in the manage panel or with publication_settings lambda.accountRead.'],
   ['account read with the owner setting', "const l = await bp.account.list(); return [l, await bp.account.read(l.items[0]), await bp.account.data(l.items[0]).get('votes', 'a')];", {
@@ -226,11 +240,11 @@ test('GIVEN a site folder WHEN an endpoint lists, reads and writes members THEN 
         { tea: 2 },
         404,
         refusedPath('../x.json'), refusedPath('_bp/a.json'), refusedPath('page.html'), refusedPath('lambda.js'),
-        { path: 'out/a.json', sizeBytes: 1 }, { path: 'out/b.csv', sizeBytes: 1 }, 'quota: bp.site.write: at most 2 per run of go.',
+        { path: 'out/a.json', sizeBytes: 1 }, 'quota: bp.site.write: at most 2 per run of go.', 'quota: bp.site.write: at most 2 per run of go.',
       ],
-      site: { 'data/menu.json': '{"tea":2}', 'index.html': '<h1>Menu</h1>', 'out/a.json': 'v', 'out/b.csv': 'v' },
+      site: { 'data/menu.json': '{"tea":2}', 'index.html': '<h1>Menu</h1>', 'out/a.json': 'v' },
     },
-    'members exclude lambda.js and state.json; writes stay in memory',
+    'members exclude lambda.js and state.json; "../x.json" passes the plausibility check and spends a write as on the server',
   );
 });
 
@@ -246,33 +260,45 @@ test('GIVEN beforeWrite calling a write, fetch, notify and site op WHEN a visito
   );
 });
 
+// brewpage-app StateCode.REFUSED and LambdaBeforeWrite: the save's answer, and the run's outcome and error in the owner history.
 const GENERIC = { code: 'refused', message: 'This page could not accept that right now. Please try again.' };
+const TOO_LARGE = 'This is too big to save in one entry. Make it shorter.';
 const BEFORE_WRITE_ROWS = [
-  ['a throw', 'throw new Error("boom");', GENERIC],
-  ['an endless loop', 'while (true) {}', GENERIC],
-  ['a bad return', 'return { ok: false };', GENERIC],
-  ['an owner text with controls over 200 chars', `return { refuse: "\\u0007No" + "!".repeat(300) };`, { code: 'refused', message: 'No' + '!'.repeat(198) }],
-  ['a replacement over the doc cap', 'return { value: "x".repeat(20000) };', { code: 'too_large', message: 'This is too big to save in one entry. Make it shorter.' }],
+  ['a throw', 'throw new Error("boom");', GENERIC, { outcome: 'threw', error: 'Error: boom' }],
+  ['an endless loop', 'while (true) {}', GENERIC, { outcome: 'cpu', error: `LimitError: ${fill(TEXTS.limit.cpu, LIMITS.trigger.before_write)}` }],
+  ['a bad return', 'return { ok: false };', GENERIC, { outcome: 'threw', error: 'TypeError: beforeWrite must return nothing, { refuse: "text" } or { value: json }; the save was refused.' }],
+  ['an owner text with controls over 200 chars', `return { refuse: "\\u0007\\u200eNo" + "!".repeat(300) + " " };`, { code: 'refused', message: 'No' + '!'.repeat(198) }, { outcome: 'ok', error: null }],
+  ['an owner text of only controls and spaces', 'return { refuse: " \\u202e\\t " };', GENERIC, { outcome: 'ok', error: null }],
+  ['a replacement over the doc cap', 'return { value: "x".repeat(20000) };', { code: 'too_large', message: TOO_LARGE }, { outcome: 'threw', error: `TypeError: beforeWrite returned a value this list cannot save: ${TOO_LARGE}` }],
 ];
 
-for (const [name, body, expected] of BEFORE_WRITE_ROWS) {
-  test(`GIVEN beforeWrite with ${name} WHEN a visitor saves THEN the save is refused as on the server (A7)`, async (t) => {
+for (const [name, body, expected, run] of BEFORE_WRITE_ROWS) {
+  test(`GIVEN beforeWrite with ${name} WHEN a visitor saves THEN the save and the run record are as on the server (A7, B5)`, async (t) => {
     const dev = await open(t, { source: `export function beforeWrite(event) { ${body} }` });
-    assert.deepEqual({ save: await failure(dev.entry('notes', { text: 'hi' })), notes: dev.data.list('notes') }, { save: expected, notes: [] }, name);
+    const save = await failure(dev.entry('notes', { text: 'hi' }));
+    const [r] = dev.runs();
+    assert.deepEqual({ save, notes: dev.data.list('notes'), run: { outcome: r.outcome, error: r.error && `${r.error.name}: ${r.error.message}` } }, { save: expected, notes: [], run }, name);
   });
 }
+
+test('GIVEN beforeWrite WHEN a visitor adds and sets entries THEN event.op is "set" for both, as the server cannot tell them apart (B5)', async (t) => {
+  const dev = await open(t, { source: 'export function beforeWrite(event) { console.log(event.op, event.type, event.collection); }' });
+  await dev.entry('notes', { text: 'a' });
+  await dev.entry('notes', { text: 'b' }, { key: 'k1' });
+  assert.deepEqual(dev.logs().map((l) => l.text), ['set write notes', 'set write notes'], 'event.op');
+});
 
 // Outcome rows: the stored run error must be the synced core's text (the server's runner returns the same bytes).
 const ep = LIMITS.trigger.endpoint;
 const limitText = (outcome) => ({ name: 'LimitError', message: fill(TEXTS.limit[outcome], { ...ep, ...LIMITS.run, memoryMiB: LIMITS.run.memoryBytes / 1048576 }) });
 const OUTCOME_ROWS = [
-  ['cpu', 'while (true) {}', {}, limitText('cpu'), FAILED],
+  ['cpu', 'while (true) {}', {}, limitText('cpu'), TIMEOUT],
   ['memory', 'const a = []; for (;;) a.push(new Array(1e6).fill(1));', {}, limitText('memory'), FAILED],
   ['stack', 'function f() { f(); } f();', {}, limitText('stack'), FAILED],
   ['host_calls', "for (let i = 0; i < 40; i++) await bp.data.get('l', 'k');", {}, limitText('host_calls'), FAILED],
   ['threw', 'throw new RangeError("boom");', {}, { name: 'RangeError', message: 'boom' }, FAILED],
   ['output', 'return 10n;', {}, { name: 'TypeError', message: fill(TEXTS.outputNotJson, { reason: 'BigInt are forbidden in JSON.stringify' }) }, FAILED],
-  ['wall', "await fetch('https://api.example.com/slow');", { fetch: { 'https://api.example.com/slow': () => new Promise((r) => setTimeout(() => r({ body: 'late' }), ep.wallMs + 100)) } }, limitText('wall'), { code: 'timeout', message: "The page's server code took too long to answer. Please try again." }],
+  ['wall', "await fetch('https://api.example.com/slow');", { fetch: { 'https://api.example.com/slow': () => new Promise((r) => setTimeout(() => r({ body: 'late' }), ep.wallMs + 100)) } }, limitText('wall'), TIMEOUT],
 ];
 
 for (const [outcome, body, options, error, page] of OUTCOME_ROWS) {
@@ -287,10 +313,10 @@ for (const [outcome, body, options, error, page] of OUTCOME_ROWS) {
 test('GIVEN a lambda.js that does not pass the publish check WHEN createDev starts THEN it rejects with the check text', async () => {
   const rows = await Promise.all(['export const x = 1;', 'export function onEntry( {', 'export const endpoints = { a() {}, b() {}, c() {} };'].map((source) => failure(createDev({ source, dir: NO_DIR }))));
   assert.deepEqual(rows, [
-    { code: 'invalid_argument', message: `TypeError: ${TEXTS.exportsNone}` },
-    { code: 'invalid_argument', message: 'SyntaxError: invalid property name (lambda.js:1:27)' },
-    { code: 'invalid_argument', message: `TypeError: ${fill(TEXTS.exportsEndpointCount, { count: 3, max: 2 })}` },
-  ], 'publish check messages');
+    { code: 'invalid_argument', message: `lambda.js was not accepted: ${TEXTS.exportsNone}` },
+    { code: 'invalid_argument', message: 'lambda.js line 1, column 27 has a syntax error: invalid property name' },
+    { code: 'invalid_argument', message: `lambda.js was not accepted: ${fill(TEXTS.exportsEndpointCount, { count: 3, max: 2 })}` },
+  ], 'publish check messages (brewpage-app LambdaErrors.syntax/refused)');
 });
 
 const TZ_ANSWER = [0, 0, 'Wed Jul 01 2026 00:00:00 GMT+0000', '2026-07-01T00:00:00.000Z'];
