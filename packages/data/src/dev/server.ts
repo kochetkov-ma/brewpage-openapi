@@ -150,7 +150,6 @@ async function handle(project: Project, req: IncomingMessage, res: ServerRespons
     res.end(VIEWER_HTML);
     return;
   }
-  if (path === "/_bp/dev/signin") return signIn(req, res, url);
   if (path.startsWith("/_bp/dev/api/")) return devApi(project, req, res, path.slice("/_bp/dev/api/".length));
   if (path === "/_bp/state/v1" || path.startsWith("/_bp/state/v1/")) return visitorApi(project, req, res, url);
   if (path.startsWith("/_bp/lambda/")) return lambdaCall(project, req, res, path);
@@ -221,7 +220,8 @@ async function visitorApi(project: Project, req: IncomingMessage, res: ServerRes
     if (caller?.owner !== true) return fail(res, refusal("STATE_OWNER_REQUIRED", STATE_TEXTS.ownerRequired));
     return json(res, 200, JSON.stringify({ role: "owner", expiresIn: 3600 }));
   }
-  if (rest === "_account/start" || rest === "_account" || rest === "_account/claim") return account(req, res, rest, caller);
+  // No sign-in in dev (state.js keeps account UI off locally): a signed-in visitor comes from the viewer's switch.
+  if (rest === "_account" || rest.startsWith("_account/")) return fail(res, unavailable());
   const segments = rest.split("/");
   if (segments.some((s) => s.includes("%"))) return fail(res, invalid("request", "the path holds a percent sign"));
   const list = segments[0];
@@ -334,41 +334,6 @@ function stats(project: Project, res: ServerResponse, url: URL, list: string, ca
   }
   counts.other = other;
   json(res, 200, JSON.stringify({ count: entries.length, scope: "all", countBy: { field, counts } }));
-}
-
-// Sign-in emulation: start -> the viewer's sign-in page -> back with #bp-account=dev -> exchange as a signed-in visitor.
-function account(req: IncomingMessage, res: ServerResponse, rest: string, caller: Who | null): void {
-  const method = req.method;
-  if (rest === "_account/start" && method === "POST") {
-    if (caller === null) return fail(res, refusal("STATE_COOKIE_REQUIRED", STATE_TEXTS.unavailable));
-    const back = String(req.headers["x-bp-return"] ?? "/");
-    const target = /^\/(?!\/)/.test(back) && back.length <= 1024 ? back : "/";
-    return json(res, 200, JSON.stringify({ url: `http://${req.headers.host}/_bp/dev/signin?return=${encodeURIComponent(target)}`, expiresIn: 1800 }));
-  }
-  if (rest === "_account" && method === "POST") {
-    if (caller === null || !caller.signedIn || req.headers["x-bp-code"] !== "dev") return fail(res, refusal("STATE_ACCOUNT_REQUIRED", STATE_TEXTS.accountRequired));
-    return json(res, 200, JSON.stringify({ identity: "account", moved: 0 }));
-  }
-  if (rest === "_account" && method === "DELETE") {
-    if (caller === null) return fail(res, refusal("STATE_COOKIE_REQUIRED", STATE_TEXTS.unavailable));
-    setCookie(res, DEFAULT_VISITOR);
-    res.writeHead(204, { "Cross-Origin-Resource-Policy": "same-origin" });
-    res.end();
-    return;
-  }
-  if (rest === "_account/claim" && method === "POST") {
-    if (caller === null || !caller.signedIn) return fail(res, refusal("STATE_ACCOUNT_REQUIRED", STATE_TEXTS.accountRequired));
-    return json(res, 200, JSON.stringify({ moved: 0 }));
-  }
-  fail(res, unavailable());
-}
-
-function signIn(_req: IncomingMessage, res: ServerResponse, url: URL): void {
-  const back = url.searchParams.get("return") ?? "/";
-  const target = /^\/(?!\/)/.test(back) ? back : "/";
-  setCookie(res, "m:member-1");
-  res.writeHead(302, { Location: `${target}#bp-account=dev` });
-  res.end();
 }
 
 async function lambdaCall(project: Project, req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {

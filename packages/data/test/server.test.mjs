@@ -148,17 +148,33 @@ test('GIVEN the viewer JSON API WHEN an assistant saves, comments, calls, switch
   }, 'viewer API');
 });
 
-test('GIVEN the sign-in emulation WHEN the page starts, follows and exchanges the code THEN it acts as a signed-in visitor', async (t) => {
+// state.js keeps sign-in off on ?bp-local=dev: no sign-in route answers; only the viewer switch sets who the page is.
+const SWITCH_ROWS = [
+  ['the page starts a sign-in', { method: 'POST', path: '/_bp/state/v1/_account/start', cookie: V, headers: { 'X-BP-Return': '/' } }, { status: 404, code: 'STATE_UNAVAILABLE' }],
+  ['the page exchanges a sign-in code', { method: 'POST', path: '/_bp/state/v1/_account', cookie: V, headers: { 'X-BP-Code': 'x'.repeat(43) } }, { status: 404, code: 'STATE_UNAVAILABLE' }],
+  ['the page claims progress', { method: 'POST', path: '/_bp/state/v1/_account/claim', cookie: V }, { status: 404, code: 'STATE_UNAVAILABLE' }],
+  ['a browser opens the old sign-in page', { path: '/_bp/dev/signin?return=%2F', page: false }, { status: 404, code: 'STATE_UNAVAILABLE' }],
+];
+for (const [name, request, expected] of SWITCH_ROWS) {
+  test(`GIVEN the dev server WHEN ${name} THEN it is unavailable and sets no identity`, async (t) => {
+    const { base } = await serve(t);
+    const r = await send(base, request);
+    assert.deepEqual({ status: r.status, code: r.body.code, cookie: r.cookie, location: r.location }, { ...expected, cookie: null, location: null }, name);
+  });
+}
+
+test('GIVEN the viewer visitor switch WHEN it picks a signed-in visitor, then the owner THEN the page ping reports each', async (t) => {
   const { base } = await serve(t);
-  const start = await send(base, { method: 'POST', path: '/_bp/state/v1/_account/start', cookie: V, headers: { 'X-BP-Return': '/shop' } });
-  const back = await send(base, { path: new URL(start.body.url).pathname + new URL(start.body.url).search, page: false });
-  const member = back.cookie.split(';')[0].slice('bp-dev-v='.length);
-  const exchange = await send(base, { method: 'POST', path: '/_bp/state/v1/_account', cookie: member, headers: { 'X-BP-Code': 'dev' } });
-  const ping = await send(base, { path: '/_bp/state/v1', cookie: member });
+  const as = async (visitor) => {
+    const r = await send(base, { method: 'POST', path: '/_bp/dev/api/as', body: JSON.stringify({ visitor }), page: false, headers: { 'Content-Type': 'application/json' } });
+    const cookie = r.cookie.split(';')[0].slice('bp-dev-v='.length);
+    const ping = (await send(base, { path: '/_bp/state/v1', cookie })).body;
+    return { cookie, role: ping.role, identity: ping.identity };
+  };
   assert.deepEqual(
-    { start: { ...start.body, url: start.body.url.replace(base, '<base>') }, back: back.location, member, exchange: exchange.body, identity: ping.body.identity },
-    { start: { url: '<base>/_bp/dev/signin?return=%2Fshop', expiresIn: 1800 }, back: '/shop#bp-account=dev', member: 'm:member-1', exchange: { identity: 'account', moved: 0 }, identity: 'account' },
-    'sign-in flow',
+    { member: await as({ name: 'member-1', signedIn: true }), owner: await as('owner') },
+    { member: { cookie: 'm:member-1', role: 'visitor', identity: 'account' }, owner: { cookie: 'owner', role: 'owner', identity: 'anonymous' } },
+    'switch -> ping',
   );
 });
 
