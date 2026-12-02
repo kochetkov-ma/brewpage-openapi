@@ -66,7 +66,13 @@ interface CreateOptions {
   state?: StateConfig;
   domain?: string;
   linkName?: string;
+  /** Text of lambda.js (html and site); null removes the server code on update. */
+  lambda?: string | null;
 }
+/** Owner switches of server code (REST `PATCH /api/{ns}/{id}/lambda`); null on the bridge reports them. */
+export interface LambdaSwitches { enabled?: boolean; accountRead?: boolean }
+/** Update holding only server code (and optionally Page data settings): the page or site content stays. */
+interface CodeOnlyUpdate { kind: "html" | "site"; namespace: string; id: string; lambda: string | null; state?: StateConfig }
 type Artifact =
   | { kind: "html"; content: string; format?: string; template?: string; filename?: string; showTopBar?: boolean; verbatim?: boolean }
   | { kind: "site"; files: Array<{ path: string; content: string }>; entry?: string }
@@ -85,6 +91,7 @@ interface PublicationChanges {
   tags?: string[];
   state?: StateConfig;
   comments?: CommentMode | null;
+  lambda?: LambdaSwitches | null;
 }
 /** Who may comment (app `CommentOwnerService.parseMode`); null on the bridge reports the mode. */
 export type CommentMode = "off" | "signed_in" | "everyone";
@@ -101,9 +108,9 @@ export interface BridgeInputs {
   publish_file: CreateOptions & { kind: "file"; namespace?: string; filename?: string };
   list_publications: { kind?: PublicationKind | "secret"; scope?: "mine"; status?: string; tag?: string; q?: string; expiring?: boolean; cursor?: string;
     limit?: number; ended?: boolean };
-  read_publication: (Target & { view?: "content" | "source" | "settings" | "stats"; key?: string; path?: string; offset?: number; range?: number; tz?: string;
+  read_publication: (Target & { view?: "content" | "source" | "settings" | "stats" | "lambda"; key?: string; path?: string; offset?: number; range?: number; tz?: string;
     password?: string }) | SecretTarget;
-  update_publication: Artifact & CreateOptions & { namespace: string; id: string };
+  update_publication: (Artifact & CreateOptions & { namespace: string; id: string }) | CodeOnlyUpdate;
   update_file: Target & { kind: "file"; filename?: string };
   publication_settings: (Target & Omit<PublicationChanges, "badgeHidden" | "title"> & { badgeHidden?: boolean | null; title?: string | null })
     | (SecretTarget & { title?: string; note?: string; tags?: string[] });
@@ -133,7 +140,7 @@ export interface CompactContext {
   accountOrigin: string;
   accountActionUrl(input: string): string | undefined;
   resolveNamespace(namespace?: string): string;
-  siteForm(files: Array<{ path: string; content: string }>, stateText?: string): FormData;
+  siteForm(files: Array<{ path: string; content: string }>, stateText?: string, lambdaText?: string): FormData;
   readPart(value: string, offset?: number): { header: string[]; part: string } | { refusal: Refusal };
   api(method: string, path: string, body?: unknown, headers?: Record<string, string>, responseType?: "json" | "text"): Promise<ApiAnswer>;
   raw(path: string, options: RequestInit): Promise<Response>;

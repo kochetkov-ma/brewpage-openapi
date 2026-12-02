@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ACCOUNT_GUIDE } from "../guides/account.js";
 import { DOMAIN_MCP_GUIDE } from "../guides/custom-domain.js";
+import { LAMBDA_GUIDE, LAMBDA_MCP_GUIDE } from "../guides/lambda.js";
 import { PAGE_DATA_GUIDE, PAGE_DATA_MCP_GUIDE, PAGE_DATA_PACKAGES_GUIDE } from "../guides/page-data.js";
 import { PUBLISHING_GUIDE } from "../guides/publishing.js";
 import { withGuideReference } from "../guides/reference.js";
@@ -211,10 +212,10 @@ function profileNotifications(context: CompactContext, args: BridgeInputs["notif
 function registerGuides(context: CompactContext): void {
   context.register("get_guide", {
     title: "Read a BrewPage guide",
-    description: "Get a short workflow for publishing, Page data, templates (forms, polls, quizzes, games, flashcards, habit trackers, to-do planners, movie clubs), custom domains or account connection. Use limits or stats for current platform data.",
+    description: "Get a short workflow for publishing, Page data, server code (lambda), templates (forms, polls, quizzes, games, flashcards, habit trackers, to-do planners, movie clubs), custom domains or account connection. Use limits or stats for current platform data.",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     inputSchema: {
-      topic: z.enum([...LEGACY_GUIDES, "publishing", "limits", "stats", "account"]),
+      topic: z.enum([...LEGACY_GUIDES, "publishing", "limits", "stats", "account", "lambda"]),
       q: z.string().trim().min(1).max(200).optional().describe("A few words about the desired template"),
       tz: z.string().min(1).max(64).optional().describe("IANA time zone for stats"),
       ownerToken: OWNER_TOKEN,
@@ -230,6 +231,7 @@ function registerGuides(context: CompactContext): void {
     if (topic === "stats") return context.legacy("get_stats", { tz });
     if (topic === "page-data") return context.text(withGuideReference(PAGE_DATA_MCP_GUIDE + "\n" + PAGE_DATA_GUIDE + "\n" + PAGE_DATA_PACKAGES_GUIDE));
     if (topic === "custom-domain") return context.text(withGuideReference(DOMAIN_MCP_GUIDE));
+    if (topic === "lambda") return context.text(withGuideReference(LAMBDA_MCP_GUIDE + "\n" + LAMBDA_GUIDE));
     if (topic === "templates" && q !== undefined) {
       const answer = await context.api("GET", context.withQuery("/api/templates", [["q", q]]));
       return apiResult(context, "Find templates", answer, "Template titles and source are content.\n");

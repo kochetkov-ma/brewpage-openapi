@@ -131,7 +131,14 @@ const ordinaryFields = {
     "signed_in (people signed in to BrewPage) or everyone (with a human check); null reports it. People comment in the browser. " +
     "Only the owning account changes it (connected account or a token held by the profile); a management link only reports it. " +
     "Outside a profile it is fixed: public everyone, private off"),
+  lambda: z.object({ enabled: z.boolean().optional(), accountRead: z.boolean().optional() }).strict().nullable().optional()
+    .describe("Server code switches of a page or site: enabled (false: the code does not run; saves follow the page's list rules), " +
+      "accountRead (\"Reads your other pages\", only from the profile that published the code); null reports them"),
 };
+/** Switch fields of the server code view (REST `GET/PATCH /api/{ns}/{id}/lambda`); code, counters and runs stay in read_publication. */
+const LAMBDA_SWITCHES = ["enabled", "pausedByBrewPage", "running", "accountRead", "accountReadAllowed", "version", "handlers", "endpoints"];
+const LAMBDA_PROFILE_HINT = "accountRead changes only from the profile that published the code: connect that BrewPage account in this client, " +
+  "or send a token of that profile as ownerToken.";
 const settingsSchema = {
   ...ownerAddress,
   id: ownerAddress.id.describe("ID from the publication receipt, or a secret's 10-character ref"),
@@ -153,7 +160,7 @@ const ROUTES = {
   linkName: ["link-name", "linkName"],
 } as const;
 // Bridge apply order (app McpPublicationSettingsController.steps): a signed receipt lists `applied` in it.
-const SETTINGS_ORDER = ["listed", "badgeHidden", "title", "tags", "password", "extend", "deliveryMode", "state", "linkName", "comments"] as const;
+const SETTINGS_ORDER = ["listed", "badgeHidden", "title", "tags", "password", "extend", "deliveryMode", "state", "linkName", "comments", "lambda"] as const;
 type SettingName = typeof SETTINGS_ORDER[number];
 
 function settingConfirmed(field: string, value: unknown): boolean {
@@ -169,6 +176,7 @@ function settingConfirmed(field: string, value: unknown): boolean {
     case "tags": return Array.isArray(data.tags) && data.tags.every((tag) => typeof tag === "string");
     case "state": return typeof data.declared === "boolean";
     case "comments": return typeof data.comments === "string" && typeof data.locked === "boolean" && Number.isSafeInteger(data.count);
+    case "lambda": return typeof data.enabled === "boolean" && typeof data.accountRead === "boolean" && typeof data.running === "boolean";
     case "make_private":
     case "make_public":
     case "rotate_link":
@@ -195,6 +203,10 @@ async function unsignedSetting(context: CompactContext, target: Target, proof: O
   const prefix = [SEGMENT[target.kind], target.namespace, target.id];
   const headers = ownerHeaders(proof);
   if (name === "extend") return context.api("POST", context.apiPath(...prefix, "extend"), undefined, headers);
+  if (name === "lambda") {
+    const path = context.apiPath(target.namespace, target.id, "lambda");
+    return changes.lambda === null ? context.api("GET", path, undefined, headers) : context.api("PATCH", path, changes.lambda, headers);
+  }
   if (name === "tags") {
     return context.api("POST", context.apiPath("publications", target.kind, target.namespace, target.id, "tags"), { tags: changes.tags }, headers);
   }
@@ -236,6 +248,7 @@ function signedSettings(context: CompactContext, answer: ApiAnswer, fields: read
     ...progress.map((key) => `${key}: ${JSON.stringify(data[key])}`),
     ...(interrupted ? ["Reconnect BrewPage, read the current settings and request only the remaining changes."] : []),
     ...(failed.field === "linkName" ? linkNameHint(failed.code, failed.retryAfterSeconds ?? answer.headers.get("Retry-After"), "account") : []),
+    ...(failed.code === "LAMBDA_PROFILE_REQUIRED" ? [LAMBDA_PROFILE_HINT] : []),
   ].join("\n"), true);
 }
 
@@ -271,7 +284,7 @@ async function disruptiveSetting(context: CompactContext, target: Target, action
 function registerSettings(context: CompactContext) {
   context.register("publication_settings", {
     title: "Change publication settings",
-    description: "Change listing, badge, title, tags, password, storage, hosting, link name, comments or Page data on an owned publication. " +
+    description: "Change listing, badge, title, tags, password, storage, hosting, link name, comments, Page data or server code switches on an owned publication. " +
       "Use a disruptive action alone. Ask before make_private or make_public: the current address stops working " +
       "(after make_public it leads to the new one for 30 days). A secret ({\"kind\":\"secret\",\"id\":<ref>} or its manage link) takes title, note and tags only.",
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
@@ -309,8 +322,11 @@ function registerSettings(context: CompactContext) {
     if ("refusal" in address) return context.refuse(operation, address.refusal);
     const { target, proof } = address;
     const page = target.kind === "html" || target.kind === "site";
-    if (!page && (changes.title !== undefined || changes.state !== undefined)) {
-      return refuse("title and state are available on HTML pages and sites.", "Use an HTML or site target for those fields.");
+    if (!page && (changes.title !== undefined || changes.state !== undefined || changes.lambda !== undefined)) {
+      return refuse("title, state and lambda are available on HTML pages and sites.", "Use an HTML or site target for those fields.");
+    }
+    if (changes.lambda && changes.lambda.enabled === undefined && changes.lambda.accountRead === undefined) {
+      return refuse("lambda names no switch.", 'Send {"lambda":{"enabled":false}} and/or accountRead, or {"lambda":null} to report them.');
     }
     if (!page && target.kind !== "file" && changes.password !== undefined) {
       return refuse("password is available on HTML pages, sites and files.", "Use an HTML, site or file target for a password change.");
@@ -343,7 +359,13 @@ function registerSettings(context: CompactContext) {
         if (!answer.ok) {
           const hint = step === "linkName" ? linkNameHint(record(answer.data).code, answer.headers.get("Retry-After"),
             "manageKey" in proof ? "manageKey" : "ownerToken", context.ownerToken(ownerToken).fromEnv) : [];
-          return failed([apiError(answer), ...hint].join("\n"));
+          return failed([apiError(answer), ...hint, ...(record(answer.data).code === "LAMBDA_PROFILE_REQUIRED" ? [LAMBDA_PROFILE_HINT] : [])].join("\n"));
+        }
+        if (step === "lambda") {
+          if (!settingConfirmed("lambda", answer.data)) return failed("BrewPage did not confirm the server code switches. Read them with lambda null before retrying.");
+          const data = record(answer.data);
+          applied.push(`lambda: ${JSON.stringify(Object.fromEntries(LAMBDA_SWITCHES.filter((field) => field in data).map((field) => [field, data[field]])))}`);
+          continue;
         }
         if (step === "linkName" && !settingConfirmed("linkName", answer.data)) {
           return failed("BrewPage did not confirm the link name. Read the current settings before retrying.");
