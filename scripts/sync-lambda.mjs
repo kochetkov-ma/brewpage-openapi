@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // Copies the Brew Lambda runner core and engine of brewpage-app into packages/data/lambda byte-exact; --check fails on drift.
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -13,6 +14,9 @@ const USAGE = 'Usage: node scripts/sync-lambda.mjs [--check] [<brewpage-app chec
 const TREES = ['runner/core', 'engine/dist'];
 const FILES = ['engine/variant.mjs'];
 const ENGINE_PIN = 'quickjs-emscripten-core';
+// brewpage-app commit the copy came from; packages.yml checks that commit out for --check before a release.
+const SOURCE_PIN = resolve(TARGET, 'SOURCE');
+const SHA_RE = /^[0-9a-f]{40}$/;
 
 const args = process.argv.slice(2);
 const check = args.includes('--check');
@@ -73,7 +77,16 @@ const changed = wanted.filter((p) => {
   }
 });
 
+const git = (...argv) => execFileSync('git', ['-C', app, ...argv], { encoding: 'utf8' }).trim();
+let pinned = '';
+try {
+  pinned = readFileSync(SOURCE_PIN, 'utf8').trim();
+} catch (error) {
+  if (error.code !== 'ENOENT') throw error;
+}
+
 if (check) {
+  if (!SHA_RE.test(pinned)) problems.push(`packages/data/lambda/SOURCE must hold the 40-hex brewpage-app commit, found "${pinned}"`);
   // The copied wasm must also match its copied engine.sha256 (the identity row of design D21).
   for (const line of present.includes('engine/dist/engine.sha256') ? readFileSync(join(TARGET, 'engine/dist/engine.sha256'), 'utf8').split('\n').filter(Boolean) : []) {
     const [hash, name] = line.split(/\s+/);
@@ -92,6 +105,7 @@ if (check) {
   }
   console.log(`Brew Lambda core and engine in sync (${wanted.length} files)`);
 } else {
+  if (git('status', '--porcelain', '--', 'lambda') !== '') problems.push(`${app}/lambda has uncommitted changes: commit them so SOURCE names the copied bytes`);
   if (problems.length > 0) {
     for (const p of problems) console.error(`Brew Lambda: ${p}`);
     process.exit(1);
@@ -101,5 +115,7 @@ if (check) {
     writeFileSync(join(TARGET, p), readFileSync(join(source, p)));
   }
   for (const p of stale) rmSync(join(TARGET, p));
+  const head = git('rev-parse', 'HEAD');
+  if (head !== pinned) writeFileSync(SOURCE_PIN, `${head}\n`);
   console.log(changed.length + stale.length === 0 ? 'Brew Lambda core and engine unchanged' : `Brew Lambda synced: ${changed.length} written, ${stale.length} removed`);
 }

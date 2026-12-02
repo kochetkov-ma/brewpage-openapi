@@ -7,6 +7,7 @@ on:
     paths:
       - 'packages/data/**'
       - 'scripts/verify-data-package.mjs'
+      - 'scripts/sync-lambda.mjs'
       - '.github/workflows/packages.yml'
   workflow_dispatch:
 
@@ -34,6 +35,36 @@ jobs:
         env:
           RELEASE_REF: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: node scripts/verify-data-package.mjs packages/data "" "$RELEASE_REF"
+
+      # Release only: brewpage-app is private, so a read-only token checks out the commit that
+      # scripts/sync-lambda.mjs pinned in packages/data/lambda/SOURCE, then --check compares bytes.
+      - name: Read the pinned brewpage-app commit
+        if: github.ref_type == 'tag'
+        id: lambda-pin
+        env:
+          HAS_TOKEN: ${{ secrets.BREWPAGE_APP_READ_TOKEN != '' }}
+        run: |
+          set -euo pipefail
+          if [[ "$HAS_TOKEN" != true ]]; then
+            echo '::error::secret BREWPAGE_APP_READ_TOKEN is missing: add a fine-grained token with Contents read on kochetkov-ma/brewpage-app'
+            exit 1
+          fi
+          echo "sha=$(tr -d '[:space:]' < packages/data/lambda/SOURCE)" >> "$GITHUB_OUTPUT"
+
+      - name: Check out brewpage-app at the pinned commit
+        if: github.ref_type == 'tag'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: kochetkov-ma/brewpage-app
+          ref: ${{ steps.lambda-pin.outputs.sha }}
+          token: ${{ secrets.BREWPAGE_APP_READ_TOKEN }}
+          path: brewpage-app
+          sparse-checkout: lambda
+          persist-credentials: false
+
+      - name: Brew Lambda core matches brewpage-app
+        if: github.ref_type == 'tag'
+        run: node scripts/sync-lambda.mjs --check brewpage-app
 
       - name: Install, build and test brewpage-data
         working-directory: packages/data
