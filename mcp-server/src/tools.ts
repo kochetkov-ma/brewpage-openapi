@@ -64,7 +64,7 @@ const COMPACT_INSTRUCTIONS = [
   "Supplied material/authority and verified private owner-only host/recovery context are enough for ordinary publish: no ownership/publishing guide. Resolve missing material/authority/private tool boundary/recovery before writing; read guides for actual gaps.",
   "Save newly issued ownerToken and manageUrl in verified private storage. If storage is unavailable and the conversation is verified owner-only, give the owner both exact issued values, label each private and tell them to save them now. Keep credentials out of shared output.",
   "Visitor input: read get_guide topic=page-data first. New HTML titles go in <title>. Bind handlers synchronously; await bp.state() and config inside them so the first click saves. Use the guide SDK and requested collection/key/value; publish HTML and state in one call. Own hostname: domain or domains.",
-  "Server code (lambda.js) of a page or site: read get_guide topic=lambda first.",
+  "Server code (lambda.js): read get_guide topic=lambda first.",
   "For account ownership, use the BrewPage HTTP connection and set requireAccount=true.",
 ].join("\n");
 const NEW_GUIDE_TOPICS = new Set(["publishing", "limits", "stats", "account", "lambda"]);
