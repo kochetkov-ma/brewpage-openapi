@@ -66,6 +66,7 @@ const COMMANDS = [
   ['dev on a folder without lambda.js', (dir) => ({ args: ['dev', dir, '--port', '0'] }), { code: 3, stdout: '', stderr: (dir) => `No lambda.js in ${dir}.\n` }],
   ['publish of lambda.js with a syntax error', (dir) => (writeFileSync(join(dir, 'lambda.js'), 'export function onEntry( {'), { args: ['publish', dir], env: { BREWPAGE_OWNER_TOKEN: TOKEN } }), { code: 3, stdout: '', stderr: () => 'lambda.js line 1, column 27 has a syntax error: invalid property name\n' }],
   ['publish of lambda.js without a profile token', (dir) => (writeFileSync(join(dir, 'lambda.js'), LAMBDA), { args: ['publish', dir] }), { code: 2, stdout: '', stderr: () => 'Server code needs your free BrewPage profile: set BREWPAGE_OWNER_TOKEN to a token of the profile that publishes this page. Nothing was sent.\n' }],
+  ['a re-publish with no token and no saved receipt', (dir) => (mkdirSync(join(dir, '.brewpage')), writeFileSync(join(dir, '.brewpage/publish.json'), JSON.stringify({ type: 'html', namespace: 'ns1', id: 'abcdefghij', link: 'https://abc.brewpage.app/', lambda: false })), { args: ['publish', dir] }), { code: 2, stdout: '', stderr: (dir) => `Updating https://abc.brewpage.app/ needs its owner proof: set BREWPAGE_OWNER_TOKEN, or keep the receipt of the first publish in ${join(dir, '.state/receipts.jsonl')}. Nothing was sent.\n` }],
 ];
 
 for (const [name, make, expected] of COMMANDS) {
@@ -92,13 +93,16 @@ const PUBLISH_ROWS = [
   ['a site with a binary file', { 'index.html': '<h1>Hi</h1>', 'logo.png': PNG, 'state.json': '{}' }, [], [
     { method: 'POST', url: '/api/sites', token: TOKEN, type: 'multipart/form-data', body: [['files', `index.html:text/html:${Buffer.from('<h1>Hi</h1>').toString('base64')}`], ['paths', 'index.html'], ['files', `logo.png:image/png:${PNG.toString('base64')}`], ['paths', 'logo.png'], ['state', '{}']] },
   ]],
+  ['an anonymous HTML page with state, no BREWPAGE_OWNER_TOKEN (the PUT reuses the receipt token)', { 'index.html': '<h1>Hi</h1>', 'state.json': '{}' }, [], [
+    { method: 'POST', url: '/api/html', token: null, type: 'application/json', body: { content: '<h1>Hi</h1>', state: {} } },
+  ], {}],
 ];
 
-for (const [name, files, flags, requests] of PUBLISH_ROWS) {
-  test(`GIVEN ${name} WHEN published twice THEN one create, one PUT to the same address, notices verbatim, receipt private`, async (t) => {
+for (const [name, files, flags, requests, tokenEnv = { BREWPAGE_OWNER_TOKEN: TOKEN }] of PUBLISH_ROWS) {
+  test(`GIVEN ${name} WHEN published twice THEN one create, one PUT to the same address with owner proof, notices verbatim, receipt private`, async (t) => {
     const api = await stub(t, (method) => [method === 'POST' ? 201 : 200, method === 'POST' ? CREATED : { ...CREATED, ownerToken: undefined, manageUrl: undefined, notices: [] }]);
     const dir = folder(files);
-    const env = { BREWPAGE_URL: api.base, BREWPAGE_STATE_DIR: join(dir, '.state'), BREWPAGE_OWNER_TOKEN: TOKEN };
+    const env = { BREWPAGE_URL: api.base, BREWPAGE_STATE_DIR: join(dir, '.state'), ...tokenEnv };
     const first = await run(['publish', dir, ...flags], { env });
     const second = await run(['publish', dir], { env });
     const kind = requests[0].url.startsWith('/api/html') ? 'html' : 'sites';
@@ -107,7 +111,7 @@ for (const [name, files, flags, requests] of PUBLISH_ROWS) {
       {
         first: { code: 0, stderr: '', stdout: `notice lambda-off: Server code is saved but switched off.\nManagement link and owner token saved to ${join(dir, '.state/receipts.jsonl')} (private: never share them).\nPublished: https://abc.brewpage.app/\nRun history: the manage page, or MCP read_publication view lambda.\n` },
         second: { code: 0, stderr: '', stdout: 'Updated: https://abc.brewpage.app/\nRun history: the manage page, or MCP read_publication view lambda.\n' },
-        seen: [...requests, { ...requests[0], method: 'PUT', url: `/api/${kind}/ns1/abcdefghij` }],
+        seen: [...requests, { ...requests[0], method: 'PUT', url: `/api/${kind}/ns1/abcdefghij`, token: TOKEN }],
         receipts: `${JSON.stringify({ link: CREATED.link, manageUrl: CREATED.manageUrl, ownerToken: TOKEN, expiresAt: CREATED.expiresAt, namespace: 'ns1', id: 'abcdefghij' })}\n`,
         published: { type: kind === 'html' ? 'html' : 'site', namespace: 'ns1', id: 'abcdefghij', link: CREATED.link, lambda: 'lambda.js' in files },
       },

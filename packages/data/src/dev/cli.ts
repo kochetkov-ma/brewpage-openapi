@@ -18,7 +18,8 @@ const USAGE = `brewpage-data ${VERSION}: Brew Lambda local SDK
 
   brewpage-data publish [dir] [--public] [--token-file <path>]
       One request: the page files, state.json as "state", lambda.js as "lambda". lambda.js needs a token of your
-      free BrewPage profile in BREWPAGE_OWNER_TOKEN. First run creates, later runs update the same address.
+      free BrewPage profile in BREWPAGE_OWNER_TOKEN. First run creates, later runs update the same address
+      (owner proof: BREWPAGE_OWNER_TOKEN or the token the first run saved in the receipts file).
 
 Environment: BREWPAGE_OWNER_TOKEN (never printed), BREWPAGE_URL (default https://brewpage.app),
 BREWPAGE_STATE_DIR (receipts: \${BREWPAGE_STATE_DIR:-\${XDG_STATE_HOME:-~/.local/state}/brewpage}/receipts.jsonl).`;
