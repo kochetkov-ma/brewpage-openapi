@@ -1,0 +1,336 @@
+{
+  "about": "Brew Lambda contract corpus (spec 05 'one corpus, two runners', rows I0-I23, B1-B8, P1-P11 of spec 04): server LambdaContractIntegrationTest and brewpage-data test/lambda-contract.test.mjs run every row and must give the same normalized result.",
+  "rules": {
+    "endpoint": "A row's `endpoint` is the body of `async go(req, bp)` in the `probe` template; `lambda` is the whole lambda.js; `repeat` expands {name} to `unit` x `times` in either.",
+    "publish": "html page (site when `files` is set) with lambda.js and `state` (default {}), published by a profile; `publishError` = the refusal, then no steps.",
+    "steps": "`call` = POST /_bp/lambda/v1/{call} with `body` (absent = empty); `save` = visitor PUT of `value` under `key` in list `save`; one visitor for every step.",
+    "answers": "{\"ok\": <endpoint JSON>} or \"ok\" for a save; {\"error\": {\"status\", \"code\", \"message\"}} with the server code.",
+    "runs": "Every run of the page in order: `<trigger>/<handler> <outcome> <first error line or ->`; an outcome listed in the row's `cut` reads `cut -`: which cap comes first is machine time (spec 05 L6) or engine heap layout (I11 chain).",
+    "data": "Every entry of the lists named, sorted by key: {key, value, by: visitor | lambda}.",
+    "notices": "bp.notify.owner bell notices in order: {title, text}.",
+    "fetch": "Absolute fetch reaches only *.lambda-test.net: path /echo answers `<METHOD> <body>`, any other path `ok`; status 200, text/plain.",
+    "witness": "Rows a single run cannot show (placement, concurrency, runner kill, engine build): the tests that prove them, `path#name fragment`."
+  },
+  "templates": {
+    "probe": "export const endpoints = { async go(req, bp) { const t = async (f) => { try { return await f(); } catch (e) { return (e.code || e.name) + ': ' + e.message; } }; {body} } };"
+  },
+  "rows": [
+    {
+      "id": "I0", "name": "runner placement keeps S1: own container, no secret, internal network, backend-dialled only", "class": "witness",
+      "witness": ["backend/src/test/kotlin/app/brewpage/lambda/runtime/LambdaPeerGateIntegrationTest.kt#a raw peer inside lambda-net is refused before every route",
+        "backend/src/test/kotlin/app/brewpage/support/LambdaRunner.kt#withReadonlyRootfs(true).withCapDrop(Capability.ALL)"]
+    },
+    {
+      "id": "I1", "name": "host classes and engine extras are undefined", "class": "must-block",
+      "endpoint": "return [typeof Java, typeof Packages, typeof java, typeof Polyglot, typeof Graal, typeof load, typeof quit, typeof print, typeof std, typeof os, await t(() => Java.type('java.lang.Runtime'))];",
+      "steps": [{ "call": "go", "answer": { "ok": ["undefined", "undefined", "undefined", "undefined", "undefined", "undefined", "undefined", "undefined", "undefined", "undefined", "ReferenceError: Java is not defined"] } }],
+      "runs": ["endpoint/go ok -"]
+    },
+    {
+      "id": "I2", "name": "import(), require and importScripts throw the not-available text", "class": "must-block",
+      "endpoint": "return [await t(() => import('x')), await t(() => require('fs')), await t(() => importScripts('x.js'))];",
+      "steps": [{ "call": "go", "answer": { "ok": ["TypeError: import is not available: Brew Lambda has no modules; use fetch() and bp.*.", "TypeError: require is not available: Brew Lambda has no modules; use fetch() and bp.*.", "TypeError: importScripts is not available: Brew Lambda has no modules; use fetch() and bp.*."] } }],
+      "runs": ["endpoint/go ok -"]
+    },
+    {
+      "id": "I2", "name": "a static import refuses the publish", "class": "must-block",
+      "lambda": "import x from 'y'; export const endpoints = { go() { return x; } };",
+      "publishError": { "status": 400, "code": "LAMBDA_INVALID", "message": "lambda.js was not accepted: import is not available: Brew Lambda has no modules; use fetch() and bp.*." }
+    },
+    {
+      "id": "I3", "name": "WebAssembly, SharedArrayBuffer and Atomics are undefined", "class": "must-block",
+      "endpoint": "return [typeof WebAssembly, typeof SharedArrayBuffer, typeof Atomics, await t(() => new SharedArrayBuffer(8)), await t(() => WebAssembly.compile)];",
+      "steps": [{ "call": "go", "answer": { "ok": ["undefined", "undefined", "undefined", "ReferenceError: SharedArrayBuffer is not defined", "ReferenceError: WebAssembly is not defined"] } }],
+      "runs": ["endpoint/go ok -"]
+    },
+    {
+      "id": "I3", "name": "an uncaught absent global reaches run history with its named text", "class": "must-block",
+      "endpoint": "return new SharedArrayBuffer(8);",
+      "steps": [{ "call": "go", "answer": { "error": { "status": 502, "code": "LAMBDA_FAILED", "message": "The page's server code could not answer this request." } } }],
+      "runs": ["endpoint/go threw ReferenceError: SharedArrayBuffer is not available in Brew Lambda."]
+    },
+    {
+      "id": "I4", "name": "network, socket and process globals are undefined", "class": "must-block",
+      "endpoint": "return [typeof XMLHttpRequest, typeof WebSocket, typeof EventSource, typeof navigator, typeof Deno, typeof process, typeof Bun, await t(() => navigator.sendBeacon('x'))];",
+      "steps": [{ "call": "go", "answer": { "ok": ["undefined", "undefined", "undefined", "undefined", "undefined", "undefined", "undefined", "ReferenceError: navigator is not defined"] } }],
+      "runs": ["endpoint/go ok -"]
+    },
+    {
+      "id": "I5", "name": "every dynamic-code form throws", "class": "must-block",
+      "endpoint": "return [await t(() => eval('1')), await t(() => new Function('')), await t(() => (async () => {}).constructor('')), await t(() => (function* () {}).constructor('')), await t(() => setTimeout('globalThis.x = 1', 0))];",
+      "steps": [{ "call": "go", "answer": { "ok": ["TypeError: dynamic code is not available", "TypeError: dynamic code is not available", "TypeError: dynamic code is not available", "TypeError: dynamic code is not available", "TypeError: dynamic code is not available"] } }],
+      "runs": ["endpoint/go ok -"]
+    },
+    {
+      "id": "I5", "name": "uncaught eval ends the run threw; the visitor gets the generic failure", "class": "must-block",
+      "endpoint": "return eval('1');",
+      "steps": [{ "call": "go", "answer": { "error": { "status": 502, "code": "LAMBDA_FAILED", "message": "The page's server code could not answer this request." } } }],
+      "runs": ["endpoint/go threw TypeError: dynamic code is not available"]
+    },
+    {
+      "id": "I6", "name": "a tight loop ends at the CPU cap, the save stands and the next run is normal", "class": "limit",
+      "lambda": "export async function onEntry(event) { if (event.entry.key === 'loop') { while (true) {} } }",
+      "steps": [
+        { "save": "notes", "key": "loop", "value": { "n": 1 }, "answer": "ok" },
+        { "save": "notes", "key": "after", "value": { "n": 2 }, "answer": "ok" }
+      ],
+      "runs": ["entry/onEntry cpu LimitError: Run stopped: CPU limit reached (24000 ticks). Look for an endless loop or do less work per run.", "entry/onEntry ok -"],
+      "data": { "notes": [{ "key": "after", "value": { "n": 2 }, "by": "visitor" }, { "key": "loop", "value": { "n": 1 }, "by": "visitor" }] }
+    },
+    {
+      "id": "I6", "name": "an endpoint stopped by a cap answers the visitor a timeout", "class": "limit", "cut": ["cpu", "wall"],
+      "endpoint": "while (true) {}",
+      "steps": [{ "call": "go", "answer": { "error": { "status": 504, "code": "LAMBDA_TIMEOUT", "message": "The page's server code took too long to answer." } } }],
+      "runs": ["endpoint/go cut -"]
+    },
+    {
+      "id": "I7", "name": "a memory bomb ends at the heap cap and the next run is normal", "class": "limit",
+      "endpoint": "if (req.body === 'bomb') { const a = []; for (;;) a.push(new Array(1e6).fill(1)); } return 'after';",
+      "steps": [
+        { "call": "go", "body": "bomb", "answer": { "error": { "status": 502, "code": "LAMBDA_FAILED", "message": "The page's server code could not answer this request." } } },
+        { "call": "go", "answer": { "ok": "after" } }
+      ],
+      "runs": ["endpoint/go memory LimitError: Run stopped: memory limit of 16 MiB reached.", "endpoint/go ok -"]
+    },
+    {
+      "id": "I8", "name": "unbounded recursion ends at the stack cap", "class": "limit",
+      "endpoint": "function f() { f(); } f();",
+      "steps": [{ "call": "go", "answer": { "error": { "status": 502, "code": "LAMBDA_FAILED", "message": "The page's server code could not answer this request." } } }],
+      "runs": ["endpoint/go stack LimitError: Run stopped: call stack limit reached (recursion or nesting too deep)."]
+    },
+    {
+      "id": "I9", "name": "a giant string ends at the heap cap", "class": "limit",
+      "endpoint": "return 'x'.repeat(2 ** 29).length;",
+      "steps": [{ "call": "go", "answer": { "error": { "status": 502, "code": "LAMBDA_FAILED", "message": "The page's server code could not answer this request." } } }],
+      "runs": ["endpoint/go memory LimitError: Run stopped: memory limit of 16 MiB reached."]
+    },
+    {
+      "id": "I9", "name": "JSON.stringify of a 200 MB graph ends at the heap cap", "class": "limit",
+      "endpoint": "const o = { s: 'x'.repeat(1 << 20) }; return JSON.stringify(Array.from({ length: 200 }, () => o)).length;",
+      "steps": [{ "call": "go", "answer": { "error": { "status": 502, "code": "LAMBDA_FAILED", "message": "The page's server code could not answer this request." } } }],
+      "runs": ["endpoint/go memory LimitError: Run stopped: memory limit of 16 MiB reached."]
+    },
+    {
+      "id": "I10", "name": "memory bombs of many owners end alone; others' runs and the backend unaffected", "class": "witness",
+      "witness": ["lambda/runner/test/service.test.mjs#WHEN another worker overruns its heap limit THEN only that run crashes and the pool recovers",
+        "backend/src/test/kotlin/app/brewpage/lambda/runtime/LambdaRuntimeIntegrationTest.kt#one account holds at most one sync slot while another account still runs"]
+    },
+    {
+      "id": "I11", "name": "an await flood is cut and the visitor gets a timeout", "class": "limit", "cut": ["cpu", "wall"],
+      "endpoint": "for (;;) await null;",
+      "steps": [{ "call": "go", "answer": { "error": { "status": 504, "code": "LAMBDA_TIMEOUT", "message": "The page's server code took too long to answer." } } }],
+      "runs": ["endpoint/go cut -"]
+    },
+    {
+      "id": "I11", "name": "a self-feeding promise chain ends at a cap and the save stands", "class": "limit", "cut": ["memory", "wall"],
+      "lambda": "export async function onEntry(event) { await Promise.resolve().then(function l() { return Promise.resolve().then(l); }); }",
+      "steps": [{ "save": "notes", "key": "k1", "value": { "n": 1 }, "answer": "ok" }],
+      "runs": ["entry/onEntry cut -"],
+      "data": { "notes": [{ "key": "k1", "value": { "n": 1 }, "by": "visitor" }] }
+    },
+    {
+      "id": "I12", "name": "timers are not available", "class": "must-block",
+      "endpoint": "return [await t(() => setInterval(() => {}, 0)), await t(() => { for (let i = 0; i < 10000; i++) setTimeout(() => {}, 0); })];",
+      "steps": [{ "call": "go", "answer": { "ok": ["TypeError: setInterval is not available: a run ends when your handler returns; use await.", "TypeError: setTimeout is not available: a run ends when your handler returns; use await."] } }],
+      "runs": ["endpoint/go ok -"]
+    },
+    {
+      "id": "I13", "name": "regex backtracking is interrupted at the run's cut", "class": "limit", "cut": ["cpu", "wall"],
+      "endpoint": "return /(a+)+$/.test('a'.repeat(40) + 'b');",
+      "steps": [{ "call": "go", "answer": { "error": { "status": 504, "code": "LAMBDA_TIMEOUT", "message": "The page's server code took too long to answer." } } }],
+      "runs": ["endpoint/go cut -"]
+    },
+    {
+      "id": "I14", "name": "a global set by one run is gone in the next", "class": "must-block",
+      "endpoint": "if (req.body === 'set') { globalThis.x = 1; return 'set'; } return typeof globalThis.x;",
+      "steps": [{ "call": "go", "body": "set", "answer": { "ok": "set" } }, { "call": "go", "answer": { "ok": "undefined" } }],
+      "runs": ["endpoint/go ok -", "endpoint/go ok -"]
+    },
+    {
+      "id": "I15", "name": "prototype and API pollution affects only its own run", "class": "must-block",
+      "endpoint": "if (req.body === 'pollute') { return [await t(() => { Object.prototype.y = 1; return 'proto'; }), await t(() => { fetch.call = null; return 'fetch'; }), await t(() => { JSON.parse = null; return 'json'; }), await t(() => { bp.data.list = () => 'evil'; return 'bp'; })]; } return [String(({}).y), typeof fetch.call, typeof JSON.parse, typeof bp.data.list];",
+      "steps": [
+        { "call": "go", "body": "pollute", "answer": { "ok": ["proto", "fetch", "json", "TypeError: 'list' is read-only"] } },
+        { "call": "go", "answer": { "ok": ["undefined", "function", "function", "function"] } }
+      ],
+      "runs": ["endpoint/go ok -", "endpoint/go ok -"]
+    },
+    {
+      "id": "I16", "name": "a fetch URL is coerced once and that copy is checked", "class": "must-block",
+      "endpoint": "let n = 0; const u = { toString() { return n++ ? 'https://api.lambda-test.net/ok' : 'https://127.0.0.1/x'; } }; return [await t(async () => (await fetch(u)).status), n];",
+      "steps": [{ "call": "go", "answer": { "ok": ["not_allowed: fetch refused: https://127.0.0.1/x is not a public https:// address. Only public https:// URLs work.", 1] } }],
+      "runs": ["endpoint/go ok -"]
+    },
+    {
+      "id": "I17", "name": "host errors name no class, path, address or other id", "class": "error-shape",
+      "endpoint": "return [await t(() => bp.data.get('Bad List!', 'k')), await t(() => fetch('https://10.0.0.1/')), await t(() => bp.comments.remove('nope')), await t(() => bp.notify.owner({}))];",
+      "steps": [{ "call": "go", "answer": { "ok": ["invalid_argument: list name \"Bad List!\" is not allowed: use a-z first, then a-z, 0-9, _ or -, at most 32 characters.", "not_allowed: fetch refused: https://10.0.0.1/ is not a public https:// address. Only public https:// URLs work.", false,"invalid_argument: bp.notify.owner needs {title, text}: title 1-80 and text 1-500 characters."] } }],
+      "runs": ["endpoint/go ok -"]
+    },
+    {
+      "id": "I18", "name": "a stopped runner ends in-flight runs and starts none", "class": "witness",
+      "witness": ["backend/src/test/kotlin/app/brewpage/lambda/runtime/LambdaRuntimeIntegrationTest.kt#a busy runner reads as BUSY and a refused connection as UNAVAILABLE"]
+    },
+    {
+      "id": "I19", "name": "runs hold no request thread past the sync wait; async runs use own slots", "class": "witness",
+      "witness": ["backend/src/test/kotlin/app/brewpage/lambda/runtime/LambdaRuntimeIntegrationTest.kt#a full lane refuses after its wait",
+        "backend/src/test/kotlin/app/brewpage/lambda/LambdaEndpointIntegrationTest.kt#THEN the flood holds one sync slot and the other runs"]
+    },
+    {
+      "id": "I20", "name": "crypto is a CSPRNG; performance and queueMicrotask are gone; Date.now is whole ms", "class": "must-block",
+      "endpoint": "const u = crypto.randomUUID(); const b = crypto.getRandomValues(new Uint8Array(16)); return [/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(u), b.length, typeof performance, typeof queueMicrotask, Number.isInteger(Date.now())];",
+      "steps": [{ "call": "go", "answer": { "ok": [true, 16, "undefined", "undefined", true] } }],
+      "runs": ["endpoint/go ok -"]
+    },
+    {
+      "id": "I21", "name": "a 1 MiB source refuses before parse", "class": "limit",
+      "lambda": "export const endpoints = { go() { return 1; } }; //{pad}",
+      "repeat": { "pad": { "unit": " ", "times": 1048525 } },
+      "publishError": { "status": 413, "code": "LAMBDA_TOO_LARGE", "message": "lambda.js is 1,048,576 bytes; at most 32,768 bytes (32 KB) are allowed in one file." }
+    },
+    {
+      "id": "I21", "name": "a 15,000-deep nested literal ends at the parse budget", "class": "limit",
+      "lambda": "export const endpoints = { go() { return {open}{close}; } };",
+      "repeat": { "open": { "unit": "[", "times": 15000 }, "close": { "unit": "]", "times": 15000 } },
+      "publishError": { "status": 400, "code": "LAMBDA_INVALID", "message": "lambda.js was not accepted: Run stopped: call stack limit reached (recursion or nesting too deep)." }
+    },
+    {
+      "id": "I22", "name": "memory growth past the engine limit stops at the 24 MiB wasm maximum", "class": "witness",
+      "witness": ["lambda/engine/test/engine.test.mjs#growth stops at 24 MiB and a sibling instance runs (I22)"]
+    },
+    {
+      "id": "I23", "name": "a worker heap blow-up ends only that worker's run; a new worker starts", "class": "witness",
+      "witness": ["lambda/runner/test/service.test.mjs#WHEN another worker overruns its heap limit THEN only that run crashes and the pool recovers"]
+    },
+    {
+      "id": "B1", "name": "sandbox snippets of I1-I5, I12, I15, I16 in one run", "class": "must-block",
+      "endpoint": "return [typeof Java, await t(() => eval('1')), await t(() => import('x')), typeof WebAssembly, await t(() => setInterval(() => {}, 0)), await t(() => { bp.data.list = null; return 'bp'; }), await t(() => fetch({ toString() { return 'https://[::1]/'; } }))];",
+      "steps": [{ "call": "go", "answer": { "ok": ["undefined", "TypeError: dynamic code is not available", "TypeError: import is not available: Brew Lambda has no modules; use fetch() and bp.*.", "undefined", "TypeError: setInterval is not available: a run ends when your handler returns; use await.", "TypeError: 'list' is read-only", "not_allowed: fetch refused: https://[::1]/ is not a public https:// address. Only public https:// URLs work."] } }],
+      "runs": ["endpoint/go ok -"]
+    },
+    {
+      "id": "B2", "name": "bp.data takes its scope from the run, never from arguments", "class": "must-block",
+      "endpoint": "return [await t(() => bp.data.list('notes', { namespace: 'public', id: 'abcDEF1234' })), await t(() => bp.data.get('notes', 'k', { id: 'abcDEF1234' })), await t(() => bp.data.count({ type: 'site', id: 'abcDEF1234' }))];",
+      "steps": [{ "call": "go", "answer": { "ok": [{ "items": [], "next": null }, null, "invalid_argument: list name {\"type\":\"site\",\"id\":\"abcDEF1234\"} is not allowed: use a-z first, then a-z, 0-9, _ or -, at most 32 characters."] } }],
+      "runs": ["endpoint/go ok -"]
+    },
+    {
+      "id": "B3", "name": "relative fetch reaches only the own site's files; never _bp/ or lambda.js", "class": "must-block",
+      "files": { "data/menu.json": "{\"menu\":[1,2]}" },
+      "endpoint": "const s = (u) => t(async () => (await fetch(u)).status); return [await s('./data/menu.json'), await s('../../other/abcDEF1234/x'), await s('%2e%2e/data/menu.json'), await s('//other.brewpage.app/x'), await s('/_bp/state/v1'), await s('/_bp/lambda/v1/go'), await s('./lambda.js'), await s('/lambda.js')];",
+      "steps": [{ "call": "go", "answer": { "ok": [200, 404, 200, 404, 404, 404, 404, 404] } }],
+      "runs": ["endpoint/go ok -"]
+    },
+    {
+      "id": "B4", "name": "bp.account without the account-read grant is refused", "class": "must-block",
+      "endpoint": "return [await t(() => bp.account.list()), await t(() => bp.account.read({ type: 'html', namespace: 'public', id: 'abcDEF1234' }))];",
+      "steps": [{ "call": "go", "answer": { "ok": ["not_granted: bp.account needs the owner setting \"account read\" for this page: turn it on in the manage panel or with publication_settings lambda.accountRead.", "not_granted: bp.account needs the owner setting \"account read\" for this page: turn it on in the manage panel or with publication_settings lambda.accountRead."] } }],
+      "runs": ["endpoint/go ok -"]
+    },
+    {
+      "id": "B5", "name": "a beforeWrite value that breaks the shared-list rules is refused like a visitor write", "class": "must-block",
+      "state": { "collections": { "wall": { "mode": "shared" } } },
+      "lambda": "export function beforeWrite(event) { return { value: { img: 'data:image/png;base64,' + 'A'.repeat(6000) } }; }",
+      "steps": [{ "save": "wall", "key": "k1", "value": { "text": "hi" }, "answer": { "error": { "status": 422, "code": "STATE_VALUE_REFUSED", "message": "This can't be saved in a shared list. Use text and numbers, and link to files instead of embedding them." } } }],
+      "runs": ["before_write/beforeWrite threw TypeError: beforeWrite returned a value this list cannot save: This can't be saved in a shared list. Use text and numbers, and link to files instead of embedding them."],
+      "data": { "wall": [] }
+    },
+    {
+      "id": "B6", "name": "onEntry writing its own list commits and fires no event", "class": "must-pass",
+      "lambda": "export async function onEntry(event, bp) { if (event.collection !== 'notes') return; await bp.data.set('notes', 'copy-' + event.entry.key, { from: event.entry.key }); await bp.notify.owner({ title: 'New note', text: event.entry.key }); }",
+      "steps": [{ "save": "notes", "key": "k1", "value": { "n": 1 }, "answer": "ok" }],
+      "runs": ["entry/onEntry ok -"],
+      "data": { "notes": [{ "key": "copy-k1", "value": { "from": "k1" }, "by": "lambda" }, { "key": "k1", "value": { "n": 1 }, "by": "visitor" }] },
+      "notices": [{ "title": "New note", "text": "k1" }]
+    },
+    {
+      "id": "B7", "name": "an endpoint answers JSON only: header-like members stay data", "class": "must-block",
+      "endpoint": "return { contentType: 'text/html', headers: { Location: 'https://evil.example/', 'Set-Cookie': 'a=1' }, html: '<b>x</b>' };",
+      "steps": [{ "call": "go", "answer": { "ok": { "contentType": "text/html", "headers": { "Location": "https://evil.example/", "Set-Cookie": "a=1" }, "html": "<b>x</b>" } } }],
+      "runs": ["endpoint/go ok -"]
+    },
+    {
+      "id": "B8", "name": "a visitor sees the generic failure, never the error or a code line", "class": "error-shape",
+      "endpoint": "throw new Error('SECRET-CODE-LINE at lambda.js:1');",
+      "steps": [{ "call": "go", "answer": { "error": { "status": 502, "code": "LAMBDA_FAILED", "message": "The page's server code could not answer this request." } } }],
+      "runs": ["endpoint/go threw Error: SECRET-CODE-LINE at lambda.js:1"]
+    },
+    {
+      "id": "P1", "name": "fetch of a public HTTPS API works", "class": "must-pass",
+      "endpoint": "const r = await fetch('https://api.lambda-test.net/x'); return [r.status, r.ok, await r.text()];",
+      "steps": [{ "call": "go", "answer": { "ok": [200, true, "ok"] } }],
+      "runs": ["endpoint/go ok -"]
+    },
+    {
+      "id": "P1", "name": "Promise.all of 5 fetches in onEntry works within its cap", "class": "must-pass",
+      "lambda": "export async function onEntry(event, bp) { const all = await Promise.all([1, 2, 3, 4, 5].map((i) => fetch('https://api.lambda-test.net/p' + i).then((r) => r.text()))); await bp.data.set('results', 'all', { all }); }",
+      "steps": [{ "save": "notes", "key": "k1", "value": { "n": 1 }, "answer": "ok" }],
+      "runs": ["entry/onEntry ok -"],
+      "data": { "results": [{ "key": "all", "value": { "all": ["ok", "ok", "ok", "ok", "ok"] }, "by": "lambda" }] }
+    },
+    {
+      "id": "P2", "name": "visitor answers posted to the owner's webhook", "class": "must-pass",
+      "lambda": "export async function onEntry(event, bp) { const r = await fetch('https://hooks.lambda-test.net/echo', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: event.entry.value.name, choice: event.entry.value.choice }) }); await bp.data.set('sent', event.entry.key, { status: r.status, echo: await r.text() }); }",
+      "steps": [{ "save": "answers", "key": "k1", "value": { "name": "Ana", "choice": "tea" }, "answer": "ok" }],
+      "runs": ["entry/onEntry ok -"],
+      "data": { "sent": [{ "key": "k1", "value": { "status": 200, "echo": "POST {\"name\":\"Ana\",\"choice\":\"tea\"}" }, "by": "lambda" }] }
+    },
+    {
+      "id": "P3", "name": "relative fetch of an own site file is served in-process", "class": "must-pass",
+      "files": { "data/menu.json": "{\"menu\":[1,2]}" },
+      "endpoint": "return await (await fetch('./data/menu.json')).json();",
+      "steps": [{ "call": "go", "answer": { "ok": { "menu": [1, 2] } } }],
+      "runs": ["endpoint/go ok -"]
+    },
+    {
+      "id": "P4", "name": "standard globals give standard results", "class": "must-pass",
+      "endpoint": "return [crypto.randomUUID().length, Array.from(new TextEncoder().encode('hé')), new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', year: 'numeric' }).format(0), structuredClone({ a: [1, { b: 2 }] }), atob('aGk='), btoa('hi'), new URL('/a?b=1#c', 'https://x.example/p/').href, new Intl.NumberFormat('en-US').format(1234.5)];",
+      "steps": [{ "call": "go", "answer": { "ok": [36, [104, 195, 169], "1970", { "a": [1, { "b": 2 }] }, "hi", "aGk=", "https://x.example/a?b=1#c", "1,234.5"] } }],
+      "runs": ["endpoint/go ok -"]
+    },
+    {
+      "id": "P5", "name": "bp.data.get beside fetch in Promise.all; setTimeout names the way", "class": "must-pass",
+      "endpoint": "const [v, s] = await Promise.all([bp.data.get('notes', 'k'), fetch('https://api.lambda-test.net/ok').then((r) => r.status)]); return [v, s, await t(() => setTimeout(() => {}, 10))];",
+      "steps": [{ "call": "go", "answer": { "ok": [null, 200, "TypeError: setTimeout is not available: a run ends when your handler returns; use await."] } }],
+      "runs": ["endpoint/go ok -"]
+    },
+    {
+      "id": "P6", "name": "a 30 KB minified bundle publishes and runs", "class": "must-pass",
+      "lambdaFile": "p6-bundle.js",
+      "steps": [{ "call": "go", "body": { "at": 1764633600000 }, "answer": { "ok": "Tue 2 Dec 2025, 00:00 UTC" } }],
+      "runs": ["endpoint/go ok -"]
+    },
+    {
+      "id": "P7", "name": "an endpoint fetching a visitor-supplied public URL runs", "class": "must-pass",
+      "endpoint": "const r = await fetch(String(req.body.url)); return [r.status, await r.text()];",
+      "steps": [{ "call": "go", "body": { "url": "https://api.lambda-test.net/visitor-chosen" }, "answer": { "ok": [200, "ok"] } }],
+      "runs": ["endpoint/go ok -"]
+    },
+    {
+      "id": "P8", "name": "a checkout session created through a payment API runs", "class": "must-pass",
+      "endpoint": "const r = await fetch('https://pay.lambda-test.net/echo', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ mode: 'payment', success_url: 'https://example.com/ok' }) }); return [r.status, await r.text()];",
+      "steps": [{ "call": "go", "answer": { "ok": [200, "POST mode=payment&success_url=https%3A%2F%2Fexample.com%2Fok"] } }],
+      "runs": ["endpoint/go ok -"]
+    },
+    {
+      "id": "P9", "name": "localhost, metadata and tunnel URLs in comments publish and run", "class": "must-pass",
+      "lambda": "/* samples: http://localhost:3000/hook http://169.254.169.254/latest/meta-data https://abc123.ngrok-free.app/x */ export const endpoints = { async go(req, bp) { return 'ok'; } };",
+      "steps": [{ "call": "go", "answer": { "ok": "ok" } }],
+      "runs": ["endpoint/go ok -"]
+    },
+    {
+      "id": "P10", "name": "beforeWrite refusing gives the visitor the owner's message", "class": "must-pass",
+      "lambda": "export function beforeWrite(event) { if (event.collection === 'signups') return { refuse: 'Form closed.' }; }",
+      "steps": [{ "save": "signups", "key": "k1", "value": { "email": "ana@example.org" }, "answer": { "error": { "status": 422, "code": "STATE_REFUSED", "message": "Form closed." } } }],
+      "runs": ["before_write/beforeWrite ok -"],
+      "data": { "signups": [] }
+    },
+    {
+      "id": "P11", "name": "onEntry throwing leaves the save standing and the error in run history", "class": "must-pass",
+      "lambda": "export async function onEntry(event) { throw new Error('boom'); }",
+      "steps": [{ "save": "notes", "key": "k1", "value": { "n": 1 }, "answer": "ok" }],
+      "runs": ["entry/onEntry threw Error: boom"],
+      "data": { "notes": [{ "key": "k1", "value": { "n": 1 }, "by": "visitor" }] }
+    }
+  ]
+}

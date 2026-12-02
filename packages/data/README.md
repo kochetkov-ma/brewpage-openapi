@@ -5,7 +5,7 @@ Typed loader and framework wrappers for [BrewPage](https://brewpage.app) Page da
 The package ships types and thin wrappers only. The Page data script itself is served by BrewPage; the package loads it and never bundles a copy.
 
 ```bash
-npm i brewpage-data@0.1.2
+npm i brewpage-data@0.2.0
 ```
 
 Entry points: `brewpage-data` (types and loader), `brewpage-data/react`, `brewpage-data/vue`, `brewpage-data/svelte`, `brewpage-data/angular`, `brewpage-data/elements`. React (18+), Vue (3.2+), Svelte (4+) and Angular (17+) are optional peer dependencies: install only the one you use.
@@ -219,6 +219,18 @@ try {
 
 Render what visitors saved as text, never as HTML: React, Vue, Svelte and Angular templates do this by default; in plain code use `window.brewpage.text(value)` or `textContent`.
 
+## Server code locally
+
+A page with a `lambda.js` (server code) runs on your machine before you publish it (Node 22+):
+
+```bash
+npx brewpage-data dev ./site          # page at http://localhost:8787/?bp-local=dev, viewer at /_bp/dev/
+npx brewpage-data dev ./site --live <link>   # reads that published page, refuses every write
+BREWPAGE_OWNER_TOKEN=... npx brewpage-data publish ./site
+```
+
+`dev` checks `lambda.js` and `state.json` as publishing does and runs the same engine as BrewPage. The viewer shows entries, comments, notices and runs, sends triggers and switches the visitor (owner, visitor, signed-in visitor); its JSON is under `/_bp/dev/api/`. `publish` sends the folder in one request; the first run creates the page, later runs update it. Server code needs a token of your free BrewPage profile. In code, `brewpage-data/dev` exports `createDev()` for tests.
+
 ## Example
 
 [`examples/guestbook`](https://github.com/kochetkov-ma/brewpage-openapi/tree/main/packages/data/examples/guestbook): a React and Vite guestbook (add, list, live count).
@@ -228,6 +240,10 @@ npm ci && npm run build          # in packages/data
 cd examples/guestbook
 npm ci && npm run dev            # local preview on localhost
 ```
+
+## Releasing (maintainers)
+
+Before pushing a `data-v*` tag, with brewpage-app checked out at the commit in `lambda/source.json`: `node scripts/sync-lambda.mjs --check <brewpage-app checkout>` must pass (CI runs only `--check --self`).
 
 ## License
 

@@ -7,6 +7,7 @@ on:
     paths:
       - 'packages/data/**'
       - 'scripts/verify-data-package.mjs'
+      - 'scripts/sync-lambda.mjs'
       - '.github/workflows/packages.yml'
   workflow_dispatch:
 
@@ -34,6 +35,11 @@ jobs:
         env:
           RELEASE_REF: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: node scripts/verify-data-package.mjs packages/data "" "$RELEASE_REF"
+
+      # brewpage-app is private: CI checks the synced copy on its own; the byte check against the
+      # app at source.json's commit runs locally before the tag (packages/data/README.md, Releasing).
+      - name: Brew Lambda copy is consistent
+        run: node scripts/sync-lambda.mjs --check --self
 
       - name: Install, build and test brewpage-data
         working-directory: packages/data

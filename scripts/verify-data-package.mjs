@@ -21,11 +21,19 @@ if (tag && tag !== `data-v${manifest.version}`) fail(`tag ${tag} does not match 
 if (tarball) {
   const listed = new Set(execFileSync('tar', ['-tzf', tarball], { encoding: 'utf8' }).split('\n').filter(Boolean));
   const wanted = new Set(['package/package.json', 'package/README.md', 'package/LICENSE', 'package/dist/types.js', 'package/dist/types.d.ts']);
+  // ./dev runs the synced Brew Lambda core and engine (scripts/sync-lambda.mjs): every synced runtime file ships.
+  const lambda = resolve(dir, 'lambda');
+  for (const file of execFileSync('git', ['-C', lambda, 'ls-files', 'runner/core', 'engine/variant.mjs', 'engine/dist'], { encoding: 'utf8' }).split('\n').filter(Boolean)) {
+    if (!file.startsWith('runner/core/test/')) wanted.add(`package/lambda/${file}`);
+  }
   const entries = Object.entries(manifest.exports).filter(([key]) => key !== './package.json');
-  if (entries.length !== 6) fail(`expected 6 exported entries, found ${entries.length}`);
+  if (entries.length !== 7) fail(`expected 7 exported entries, found ${entries.length}`);
   for (const [, target] of entries) {
     for (const file of Object.values(target)) wanted.add(`package/${file.replace(/^\.\//, '')}`);
   }
+  // The `brewpage-data` CLI (dev, publish) ships as its bin target.
+  for (const file of Object.values(manifest.bin ?? {})) wanted.add(`package/${file.replace(/^\.\//, '')}`);
+  if (manifest.bin?.['brewpage-data'] === undefined) fail('bin brewpage-data is missing');
   const missing = [...wanted].filter((file) => !listed.has(file));
   if (missing.length > 0) fail(`tarball misses: ${missing.join(', ')}`);
   const stray = [...listed].filter((file) => !file.startsWith('package/dist/') && !wanted.has(file));

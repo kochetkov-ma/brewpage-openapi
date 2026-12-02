@@ -1,8 +1,14 @@
 {
   "name": "brewpage-data",
-  "version": "0.1.2",
-  "description": "Typed loader and React, Vue, Svelte, Angular and custom-element wrappers for BrewPage Page data: pages that save what visitors enter",
+  "version": "0.2.0",
+  "description": "Typed loader and React, Vue, Svelte, Angular and custom-element wrappers for BrewPage Page data, plus the Brew Lambda local SDK: dev server, viewer and publish",
   "type": "module",
+  "bin": {
+    "brewpage-data": "dist/dev/cli.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
   "sideEffects": [
     "./dist/elements.js"
   ],
@@ -33,18 +39,28 @@
       "types": "./dist/elements.d.ts",
       "default": "./dist/elements.js"
     },
+    "./dev": {
+      "types": "./dist/dev/index.d.ts",
+      "default": "./dist/dev/index.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [
     "dist",
+    "lambda/runner/core/*.*",
+    "lambda/engine/variant.mjs",
+    "lambda/engine/dist",
     "README.md",
     "LICENSE"
   ],
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit",
-    "test": "npm run build && node --test test/surface.test.mjs",
+    "test": "npm run build && node --test test/surface.test.mjs test/dev.test.mjs test/server.test.mjs test/cli.test.mjs test/lambda-contract.test.mjs 'lambda/runner/core/test/*.test.mjs'",
     "prepublishOnly": "npm run build"
+  },
+  "dependencies": {
+    "quickjs-emscripten-core": "0.32.0"
   },
   "keywords": [
     "brewpage",
@@ -96,6 +112,7 @@
   },
   "devDependencies": {
     "@angular/core": "22.2.6",
+    "@types/node": "22.20.7",
     "@types/react": "19.3.0",
     "react": "19.3.1",
     "rxjs": "7.8.2",
