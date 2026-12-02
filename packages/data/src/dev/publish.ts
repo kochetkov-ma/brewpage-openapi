@@ -80,14 +80,15 @@ export function publishRequest(input: {
     const files = [...members].map(([p, b]) => ({ path: p, content: b.toString("utf8") }));
     return { method, path, headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({ files, ...extra }), type };
   }
-  // Binary members: multipart `files` parts named by path with matching `paths`, then the `state` and `lambda` text parts.
+  // Binary members: multipart `files` parts named by path with matching `paths`, then the `state` text and `lambda` file parts.
   const form = new FormData();
   for (const [p, b] of members) {
     form.append("files", new Blob([new Uint8Array(b)], { type: contentTypeOf(p) }), p);
     form.append("paths", p);
   }
   if (input.state !== null) form.append("state", input.state);
-  if (input.lambda !== null) form.append("lambda", input.lambda);
+  // A file part keeps the code byte-exact: FormData turns every line break of a text field into CRLF.
+  if (input.lambda !== null) form.append("lambda", new Blob([input.lambda], { type: "text/javascript" }), "lambda.js");
   return { method, path, headers, body: form, type };
 }
 

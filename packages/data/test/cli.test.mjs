@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { publishRequest } from '../dist/dev/publish.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CLI = join(ROOT, 'dist/dev/cli.js');
@@ -117,6 +118,32 @@ for (const [name, files, flags, requests, tokenEnv = { BREWPAGE_OWNER_TOKEN: TOK
       },
       name,
     );
+  });
+}
+
+// Named part of a multipart body as sent on the wire: its header lines and its exact bytes.
+async function sentPart(body, name) {
+  const response = new Response(body);
+  const boundary = response.headers.get('content-type').split('boundary=')[1];
+  const raw = Buffer.from(await response.arrayBuffer()).toString('latin1');
+  const parts = raw.split(`--${boundary}`).slice(1, -1).map((chunk) => chunk.slice(2, -2)).map((chunk) => {
+    const at = chunk.indexOf('\r\n\r\n');
+    return { headers: chunk.slice(0, at).split('\r\n'), bytes: Buffer.from(chunk.slice(at + 4), 'latin1') };
+  });
+  return parts.filter((part) => part.headers[0].includes(`name="${name}"`)).map(({ headers, bytes }) => ({ headers, text: bytes.toString('utf8'), size: bytes.length }));
+}
+
+const MULTIPART_CODE_ROWS = [
+  ['LF line breaks', 'export function onEntry() {\n  return 1;\n}'],
+  ['CRLF line breaks', 'export function onEntry() {\r\n  return 1;\r\n}'],
+  ['a trailing newline and UTF-8 text', '// café\nexport function onEntry() {}\n'],
+];
+
+for (const [name, code] of MULTIPART_CODE_ROWS) {
+  test(`GIVEN lambda.js with ${name} beside a binary file WHEN the multipart publish is built THEN the lambda part holds exactly its bytes`, async () => {
+    const request = publishRequest({ members: new Map([['index.html', Buffer.from('<h1>Hi</h1>')], ['logo.png', PNG]]), state: null, lambda: code, removeLambda: false, previous: null, public: false, token: TOKEN });
+    assert.deepEqual(await sentPart(request.body, 'lambda'), [{ headers: ['Content-Disposition: form-data; name="lambda"; filename="lambda.js"', 'Content-Type: text/javascript'], text: code, size: Buffer.byteLength(code) }],
+      'FormData text fields turn line breaks into CRLF; the code must arrive as sent');
   });
 }
 
