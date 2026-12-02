@@ -80,7 +80,8 @@ const expected = (row) => (row.publishError !== undefined ? { publishError: row.
   answers: row.steps.map((s) => s.answer), runs: row.runs ?? [], data: row.data ?? {}, notices: row.notices ?? [],
 });
 
-test('GIVEN the contract corpus WHEN its ids are read THEN it holds every row I0-I23, B1-B8, P1-P11 and each witness names a test', () => {
+// Witness names are checked against the test files by brewpage-app LambdaContractIntegrationTest; this package has no app checkout.
+test('GIVEN the contract corpus WHEN its ids are read THEN it holds every row I0-I23, B1-B8, P1-P11 and each witness has a path#name shape', () => {
   const ids = [...new Set(CORPUS.rows.map((r) => r.id))];
   const witnesses = CORPUS.rows.filter((r) => r.class === 'witness').map((r) => [r.id, r.witness.every((w) => /^[a-z].*#.+/.test(w))]);
   assert.deepEqual({ ids: ids.sort(), witnesses }, {
