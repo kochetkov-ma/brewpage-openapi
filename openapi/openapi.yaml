@@ -10099,6 +10099,20 @@ paths:
             type: string
       requestBody:
         content:
+          application/json:
+            schema:
+              properties:
+                lambda:
+                  description: >-
+                    Code-only site update as a JSON body, the site's files stay: the text of lambda.js replaces the code
+                    (notice lambda-stored), null removes it (notice lambda-removed). Needs X-Owner-Token = a token of
+                    the profile that published the code (else notice lambda-needs-profile).
+                  type:
+                    - string
+                    - 'null'
+              required:
+                - lambda
+              type: object
           multipart/form-data:
             schema:
               anyOf:
@@ -10130,7 +10144,7 @@ paths:
                     lambda-needs-profile, lambda-needs-html, lambda-unavailable, lambda-off. Over the size 413
                     LAMBDA_TOO_LARGE, code that does not load 400 LAMBDA_INVALID, 503 LAMBDA_UNAVAILABLE: try again;
                     nothing is published then. Sent as a text field or a file; an update with only lambda changes only
-                    the code. Omit to keep the stored code.
+                    the code. Omit to keep the stored code; to remove it send the JSON body {"lambda": null}.
                   type: string
                 paths:
                   description: Optional paths aligned with files; omitted paths use original filenames.

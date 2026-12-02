@@ -357,6 +357,10 @@ function lambdaContract(spec) {
     (schemas.HtmlUploadRequest.required ?? []).includes('lambda'), Object.keys(schemas.LambdaSwitchRequest.properties).sort()],
   ['string', ['string', 'null'], false, ['accountRead', 'enabled']],
   'An HTML publish takes the optional lambda.js text (null on update removes it); the switches are enabled and accountRead');
+  const codeOnly = spec.paths['/api/sites/{ns}/{id}'].put.requestBody.content['application/json']?.schema;
+  assert.deepEqual([codeOnly?.properties?.lambda?.type, codeOnly?.required, Object.keys(spec.paths['/api/sites'].post.requestBody.content)],
+    [['string', 'null'], ['lambda'], ['multipart/form-data']],
+    'A site update takes the code-only JSON body {"lambda": string|null} (null removes the code); a site create stays multipart');
   for (const [path, method] of [['/api/html', 'post'], ['/api/html/{ns}/{id}', 'put'], ['/api/sites', 'post'], ['/api/sites/{ns}/{id}', 'put']]) {
     const responses = spec.paths[path][method].responses;
     assert.deepEqual([responses['400']?.description.includes('LAMBDA_INVALID'), responses['413']?.description.includes('LAMBDA_TOO_LARGE'),
