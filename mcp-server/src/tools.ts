@@ -67,7 +67,7 @@ const COMPACT_INSTRUCTIONS = [
   "Server code (lambda.js) of a page or site: read get_guide topic=lambda first.",
   "For account ownership, use the BrewPage HTTP connection and set requireAccount=true.",
 ].join("\n");
-const NEW_GUIDE_TOPICS = new Set(["publishing", "limits", "stats", "account"]);
+const NEW_GUIDE_TOPICS = new Set(["publishing", "limits", "stats", "account", "lambda"]);
 const MANAGED_HTML_TOOL = "publish_html";
 
 /** Closed class of a failed tool call; the only thing a failure reports outside its answer. */

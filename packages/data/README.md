@@ -2,7 +2,7 @@
 
 Typed loader and framework wrappers for [BrewPage](https://brewpage.app) Page data: pages published on BrewPage can save what visitors enter (guestbooks, sign-ups, polls, votes, uploads) with no backend of their own.
 
-The package ships types and thin wrappers only. The Page data script itself is served by BrewPage; the package loads it and never bundles a copy.
+The wrappers ship types only: the Page data script itself is served by BrewPage, and they load it, never bundle a copy. The `brewpage-data` CLI and `brewpage-data/dev` add the local Brew Lambda runtime (the server-code engine, a dev server and `publish`; Node 22+).
 
 ```bash
 npm i brewpage-data@0.2.0
@@ -229,7 +229,7 @@ npx brewpage-data dev ./site --live <link>   # reads that published page, refuse
 BREWPAGE_OWNER_TOKEN=... npx brewpage-data publish ./site
 ```
 
-`dev` checks `lambda.js` and `state.json` as publishing does and runs the same engine as BrewPage. The viewer shows entries, comments, notices and runs, sends triggers and switches the visitor (owner, visitor, signed-in visitor); its JSON is under `/_bp/dev/api/`. `publish` sends the folder in one request; the first run creates the page, later runs update it. Server code needs a token of your free BrewPage profile. In code, `brewpage-data/dev` exports `createDev()` for tests.
+`dev` checks `lambda.js` and `state.json` as publishing does and runs the same engine as BrewPage. The viewer shows entries, comments, notices and runs, sends triggers and switches the visitor (owner, visitor, signed-in visitor); its JSON is under `/_bp/dev/api/`. `publish` sends the folder in one request; the first run creates the page and saves its owner token and management link to the private receipts file, later runs update it with that token (or `BREWPAGE_OWNER_TOKEN`). Server code needs a token of your free BrewPage profile. In code, `brewpage-data/dev` exports `createDev()` for tests.
 
 ## Example
 

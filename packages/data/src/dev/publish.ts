@@ -2,7 +2,7 @@
 // `brewpage-data publish`: one request with the members (L7), `state` and `lambda`; first run creates, later runs PUT the same address.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { baseUrl, clean, CliError, EXIT, ownerToken, receiptsPath, refused, saveReceipt, send } from "./api.js";
+import { baseUrl, clean, CliError, EXIT, ownerToken, readReceipts, receiptsPath, refused, saveReceipt, send } from "./api.js";
 import { createProject } from "./project.js";
 import { contentTypeOf, readMembers } from "./store.js";
 
@@ -108,11 +108,19 @@ export async function publish(options: PublishOptions = {}): Promise<{ link: str
     });
     project.close();
   }
-  const token = await ownerToken(env, options.tokenFile);
-  if (lambda !== null && token === null) {
+  const given = await ownerToken(env, options.tokenFile);
+  if (lambda !== null && given === null) {
     throw new CliError(EXIT.USAGE, "Server code needs your free BrewPage profile: set BREWPAGE_OWNER_TOKEN to a token of the profile that publishes this page. Nothing was sent.");
   }
   const previous = readPublished(dir);
+  // A later run proves ownership with the token the first run saved, as `dev --live` does.
+  const saved = given === null && previous !== null
+    ? (await readReceipts(receiptsPath(env))).filter((r) => r.namespace === previous.namespace && r.id === previous.id && r.ownerToken).at(-1)?.ownerToken ?? null
+    : null;
+  const token = given ?? saved;
+  if (previous !== null && token === null) {
+    throw new CliError(EXIT.USAGE, `Updating ${clean(previous.link)} needs its owner proof: set BREWPAGE_OWNER_TOKEN, or keep the receipt of the first publish in ${receiptsPath(env)}. Nothing was sent.`);
+  }
   const request = publishRequest({ members, state, lambda, removeLambda: lambda === null && previous?.lambda === true, previous, public: options.public === true, token });
   if (lambda === null && previous?.lambda === true && request.body instanceof FormData) {
     out("lambda.js is gone, but a site with binary files cannot clear the server code here: turn it off on the manage page.");
