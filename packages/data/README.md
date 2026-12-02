@@ -5,7 +5,7 @@ Typed loader and framework wrappers for [BrewPage](https://brewpage.app) Page da
 The wrappers ship types only: the Page data script itself is served by BrewPage, and they load it, never bundle a copy. The `brewpage-data` CLI and `brewpage-data/dev` add the local Brew Lambda runtime (the server-code engine, a dev server and `publish`; Node 22+).
 
 ```bash
-npm i brewpage-data@0.2.0
+npm i brewpage-data@0.2.1
 ```
 
 Entry points: `brewpage-data` (types and loader), `brewpage-data/react`, `brewpage-data/vue`, `brewpage-data/svelte`, `brewpage-data/angular`, `brewpage-data/elements`. React (18+), Vue (3.2+), Svelte (4+) and Angular (17+) are optional peer dependencies: install only the one you use.

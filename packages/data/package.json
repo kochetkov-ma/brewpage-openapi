@@ -1,6 +1,6 @@
 {
   "name": "brewpage-data",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Typed loader and React, Vue, Svelte, Angular and custom-element wrappers for BrewPage Page data, plus the Brew Lambda local SDK: dev server, viewer and publish",
   "type": "module",
   "bin": {

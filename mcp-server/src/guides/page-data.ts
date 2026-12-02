@@ -27,7 +27,7 @@ export const PAGE_DATA_GUIDE = [
   "  \"photos\":{\"files\":true} -> f=await c.upload(file) {id,url}; img.src=f.url; keep f.url in an entry; shared needs a profile",
   "  List names a-z0-9_- (letter first, <=32 chars), <=32 lists. A private list never turns shared: new name.",
   "  Beyond list rules (check/fix a save, act after it, take a slot once): server code lambda.js",
-  "  (Brew Lambda, needs a profile; npx brewpage-data@0.2.0 dev): get_guide topic=lambda",
+  "  (Brew Lambda, needs a profile; npx brewpage-data@0.2.1 dev): get_guide topic=lambda",
   "3) Owner view: s.role = \"owner\" where the owner gear shows, else \"visitor\"; s.onRole(fn) runs now and on change.",
   "  Owner: c.list({all: true}) = all entries (paged) + d.visitor, not unique; c.removeById(d.id).",
   "  Who saved what: ask a name once, keep it (\"me\"), put it in every value; self-declared.",
@@ -58,7 +58,7 @@ export const PAGE_DATA_MCP_GUIDE = [
 export const PAGE_DATA_PACKAGES_GUIDE = [
   "### Framework packages",
   "",
-  "`npm i brewpage-data@0.2.0`: wrappers over state.js, same calls and rules. Put the state.js tag in the app's",
+  "`npm i brewpage-data@0.2.1`: wrappers over state.js, same calls and rules. Put the state.js tag in the app's",
   "`index.html` before the bundle (the owner view needs it at load); `loadPageData()` adds it when missing.",
   "A dev server on `localhost` runs the local preview. Publish the build with `POST /api/sites` and `state`.",
   "`Stats` = `{count, scope, by}` (`by` only with `countBy`); hooks give null until ready.",

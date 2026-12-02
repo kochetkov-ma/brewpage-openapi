@@ -6,6 +6,10 @@ order: 5
 
 # Changelog
 
+## MCP 3.5.1 — server code arrives exactly as written
+
+Site uploads send `lambda` as its own file part, so the stored `lambda.js` equals the text sent (LF, CRLF and a trailing newline kept). When code needs a free profile, the next step names `update_publication` with `kind`, `namespace`, `id` and `lambda`, never a repeat `publish`. 13 tools; names and arguments unchanged.
+
 ## MCP 3.5.0 — server code for pages
 
 HTML pages and sites can carry server code (`lambda.js`, at most 32 KiB, with a free BrewPage profile). `publish` and `update_publication` take `lambda` (an update with only `lambda` changes only the code; `null` removes it); `read_publication` view `lambda` returns the code, switches, counters and the newest runs with logs, older runs by `offset`; `publication_settings` `lambda` sets `enabled` and `accountRead` (`null` reports them); `get_guide` topic `lambda` is the recipe. Signed-in clients need `page-data:read` beside the write scopes to send code or read the view. 13 tools; names and existing arguments unchanged.

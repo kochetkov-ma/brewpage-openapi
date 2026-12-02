@@ -15,7 +15,7 @@ export const LAMBDA_GUIDE = [
   "No lambda.js for pages that only save and show entries (guestbook, poll, sign-up list): Page data list rules do that alone.",
   "1) Folder: index.html (page, with the state.js tag), lambda.js (server code), state.json (Page data rules, {} = all private).",
   "   Code-only lists (slots): {\"collections\":{\"bookings\":{\"mode\":\"shared\",\"write\":\"author\"}}}, else visitors save there too.",
-  "2) Run locally, Node 22+: npx brewpage-data@0.2.0 dev -> open http://localhost:8787/ (not file://). Viewer: http://localhost:8787/_bp/dev/",
+  "2) Run locally, Node 22+: npx brewpage-data@0.2.1 dev -> open http://localhost:8787/ (not file://). Viewer: http://localhost:8787/_bp/dev/",
   "   Test: save on the page or the viewer's Controls tab; runs, logs, notices show there and in the terminal.",
   "   Nothing reaches BrewPage (notices are printed); internet fetch only with --network (else unavailable).",
   "3) lambda.js, plain JavaScript (step 6) plus bp:",
@@ -50,5 +50,5 @@ export const LAMBDA_GUIDE = [
   "   Not available: setTimeout/setInterval, import/require, eval/new Function, process, Buffer, file system, XMLHttpRequest, WebSocket, WebAssembly.",
   "7) Limits per run: endpoint 2 s, beforeWrite 300 ms, events 10 s; 30 bp/fetch calls (beforeWrite 5); fetch 5 per event run, 3 per endpoint run, none in beforeWrite; 10 data writes, 3 notices; memory 16 MiB; answers <= 64 KiB; endpoint body <= 16 KiB; values <= 16 KiB (state maxDocBytes <= 64 KiB).",
   "8) Errors: run errors, logs, limit hits: viewer's Runs tab (published: manage page or read_publication view lambda); a failed event run never undoes the visitor's save.",
-  "9) Publish (needs a free BrewPage profile): npx brewpage-data@0.2.0 publish with a profile token in BREWPAGE_OWNER_TOKEN, or MCP publish with content or files, state and lambda (the text of lambda.js); give the link and the manageUrl (private), CLI: its receipts file.",
+  "9) Publish (needs a free BrewPage profile): npx brewpage-data@0.2.1 publish with a profile token in BREWPAGE_OWNER_TOKEN, or MCP publish with content or files, state and lambda (the text of lambda.js); give the link and the manageUrl (private), CLI: its receipts file.",
 ].join("\n") + "\n";

@@ -369,7 +369,7 @@ for (const catalog of ["compact", "legacy"] as const) {
     const lambda = await client.callTool({ name: "get_guide", arguments: { topic: "lambda" } }) as ToolAnswer;
     assert.deepEqual({ pointer: pageData.split("\n").filter((line) => line.includes("topic=lambda")), deadLinks: pageData.includes("llms-lambda"),
       error: lambda.isError, text: lambda.content[0].text },
-    { pointer: ["  (Brew Lambda, needs a profile; npx brewpage-data@0.2.0 dev): get_guide topic=lambda"], deadLinks: false,
+    { pointer: ["  (Brew Lambda, needs a profile; npx brewpage-data@0.2.1 dev): get_guide topic=lambda"], deadLinks: false,
       error: undefined, text: withGuideReference(LAMBDA_MCP_GUIDE + "\n" + LAMBDA_GUIDE) },
     "MCP 3.5.0 ships before llms-lambda*.txt are served: the Page data cross-block must point at a topic every catalog answers");
   });

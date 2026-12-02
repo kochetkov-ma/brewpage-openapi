@@ -1,5 +1,13 @@
 # Release Notes
 
+## MCP 3.5.1 — Server code arrives exactly as written
+
+- Server code sent with a site now arrives byte for byte, line endings included, and when code needs a free profile the next step is one `update_publication` with `lambda`, never a second publish.
+
+## Page data packages 0.2.1 — 2026-12-02
+
+- `npx brewpage-data publish` now keeps your `lambda.js` byte for byte, and `dev` warns about settings BrewPage would ignore.
+
 ## MCP 3.5.0 — Server code for pages
 
 - Assistants can now add server code to your pages and sites: a small `lambda.js` that runs on BrewPage, for example to confirm a booking. It needs your free BrewPage profile.
