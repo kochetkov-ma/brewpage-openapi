@@ -284,8 +284,8 @@ test("The lambda guide topic and server instructions point agents to it", async 
   // WHEN the agent reads the instructions and the lambda topic
   const guide = await client.callTool({ name: "get_guide", arguments: { topic: "lambda" } }) as ToolAnswer;
   const text = guide.content[0].text;
-  // THEN the topic is the MCP steps plus the recipe within the guide sync cap, and the instructions name it
-  assert.deepEqual({ error: guide.isError, text, withinSyncCap: [...LAMBDA_MCP_GUIDE + "\n" + LAMBDA_GUIDE].length <= 4096,
+  // THEN the topic is the MCP steps plus the recipe, each within its sync-guide.mjs cap, and the instructions name it
+  assert.deepEqual({ error: guide.isError, text, withinSyncCap: [...LAMBDA_MCP_GUIDE].length < 4224 && [...LAMBDA_GUIDE].length <= 6144,
     cue: client.getInstructions()?.split("\n").filter((line) => line.includes("topic=lambda")) },
   { error: undefined, text: withGuideReference(LAMBDA_MCP_GUIDE + "\n" + LAMBDA_GUIDE), withinSyncCap: true,
     cue: ["Server code (lambda.js) of a page or site: read get_guide topic=lambda first."] },

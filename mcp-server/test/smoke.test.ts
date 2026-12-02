@@ -2214,7 +2214,8 @@ test("get_guide returns the generated Page data guide plus the author-side tail 
   const result = await f.call("get_guide", { topic: "page-data" });
   // THEN the text is the generated file byte for byte plus the tail, inside its size limits, with the two-links sentence once.
   const text = result.content[0].text;
-  assert.deepEqual({ isError: result.isError, text, withinLimit: [...text].length <= 4400, tailWithinLimit: GUIDE_TAIL.length <= 300,
+  // 4,400 until the Page data block took its Brew Lambda cross-block (brewpage-app design D35).
+  assert.deepEqual({ isError: result.isError, text, withinLimit: [...text].length <= 4600, tailWithinLimit: GUIDE_TAIL.length <= 300,
     linksSentence: text.split(GUIDE_LINKS_SENTENCE).length - 1, requests: f.requests.length },
   { isError: undefined, text: PAGE_DATA_GUIDE + GUIDE_TAIL + GUIDE_SUPPORT_REFERENCE, withinLimit: true, tailWithinLimit: true, linksSentence: 1, requests: 0 },
   "guide text, size limits and the management-link sentence");
