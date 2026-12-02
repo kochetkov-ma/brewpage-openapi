@@ -10,7 +10,7 @@ npm i brewpage-data@0.2.0
 
 Entry points: `brewpage-data` (types and loader), `brewpage-data/react`, `brewpage-data/vue`, `brewpage-data/svelte`, `brewpage-data/angular`, `brewpage-data/elements`. React (18+), Vue (3.2+), Svelte (4+) and Angular (17+) are optional peer dependencies: install only the one you use.
 
-Guide and full reference: [brewpage.app/page-data](https://brewpage.app/page-data).
+Guide and full reference: [brewpage.app/page-data](https://brewpage.app/page-data). Server code where list rules end (check or fix a save, act after it, take a slot once): [Brew Lambda](https://brewpage.app/lambda), below in [Server code locally](#server-code-locally).
 
 ## Setup
 
@@ -229,7 +229,7 @@ npx brewpage-data dev ./site --live <link>   # reads that published page, refuse
 BREWPAGE_OWNER_TOKEN=... npx brewpage-data publish ./site
 ```
 
-`dev` checks `lambda.js` and `state.json` as publishing does and runs the same engine as BrewPage. The viewer shows entries, comments, notices and runs, sends triggers and switches the visitor (owner, visitor, signed-in visitor); its JSON is under `/_bp/dev/api/`. `publish` sends the folder in one request; the first run creates the page and saves its owner token and management link to the private receipts file, later runs update it with that token (or `BREWPAGE_OWNER_TOKEN`). Server code needs a token of your free BrewPage profile. In code, `brewpage-data/dev` exports `createDev()` for tests.
+`dev` checks `lambda.js` and `state.json` as publishing does and runs the same engine as BrewPage; it writes nothing to BrewPage, and `fetch()` to the internet works only with `--network`. The viewer shows entries, comments, notices and runs, sends triggers and switches the visitor (owner, visitor, signed-in visitor); its JSON is under `/_bp/dev/api/`. `publish` sends the folder in one request; the first run creates the page and saves its owner token and management link to the private receipts file, later runs update it with that token (or `BREWPAGE_OWNER_TOKEN`). Server code needs a token of your free BrewPage profile. In code, `brewpage-data/dev` exports `createDev()` for tests. Handlers, `bp` calls and limits: [brewpage.app/lambda](https://brewpage.app/lambda) ([llms-lambda.txt](https://brewpage.app/llms-lambda.txt) for agents).
 
 ## Example
 
