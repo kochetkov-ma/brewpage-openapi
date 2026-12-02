@@ -205,23 +205,33 @@ export function toolAuthority(name: string | undefined, sent: Record<string, unk
   const accountOnly = (name === "publish" || (name === "account" && (args.action === undefined || args.action === "status")))
     && args.requireAccount === true;
   const selected = (scopes: readonly Scope[]) => ({ accountOnly, explicitProof, scopes });
+  // Server code reads the page's entries and writes run logs: page-data:read beside write (app McpPublishController).
+  const code = typeof args.lambda === "string";
+  const codeChange = code || (name === "update_publication" && args.lambda === null);
+  const lambdaSwitches = Object.hasOwn(args, "lambda") && name === "publication_settings";
+  const accountRead = lambdaSwitches && (args.lambda as { accountRead?: unknown } | null)?.accountRead === true;
   switch (name) {
     case "publish":
     case "update_publication":
-      return selected(["publications:write", ...(Object.hasOwn(args, "state") ? ["page-data:write" as const] : []),
-        ...(Object.hasOwn(args, "domain") ? ["domains:write" as const] : [])]);
+      return selected(["publications:write", ...(Object.hasOwn(args, "state") || codeChange ? ["page-data:write" as const] : []),
+        ...(code ? ["page-data:read" as const] : []), ...(Object.hasOwn(args, "domain") ? ["domains:write" as const] : [])]);
     case "list_publications":
       return selected(args.scope === "gallery" ? [] : ["publications:read"]);
     case "read_publication":
+      // Run logs and counters are visitor data, as read_page_data.
+      if (args.view === "lambda") return selected(["publications:read", "page-data:read"]);
       return selected(args.view === "source" || args.view === "settings" || args.view === "stats"
         || (typeof args.namespace === "string" && args.namespace !== "public") || args.kind === "secret" || linked !== undefined
         || (args.kind === "site" && args.path === undefined) ? ["publications:read"] : []);
     case "publication_settings": {
-      // comments null only reads the mode (app McpSetting.Comments scope).
+      // comments or lambda null only reads (app McpSetting scopes); accountRead on also needs the profile-wide read scopes.
       const reads = Object.hasOwn(args, "comments") && args.comments === null;
-      const changes = Object.keys(args).some((key) => SETTINGS_FIELDS.has(key)) || (Object.hasOwn(args, "comments") && !reads);
-      return selected([...(reads ? ["publications:read" as const] : []), ...(changes ? ["publications:write" as const] : []),
-        ...(Object.hasOwn(args, "state") ? ["page-data:write" as const] : [])]);
+      const lambdaReads = lambdaSwitches && args.lambda === null;
+      const changes = Object.keys(args).some((key) => SETTINGS_FIELDS.has(key)) || (Object.hasOwn(args, "comments") && !reads)
+        || (lambdaSwitches && !lambdaReads);
+      return selected([...(reads || lambdaReads || accountRead ? ["publications:read" as const] : []),
+        ...(changes ? ["publications:write" as const] : []), ...(Object.hasOwn(args, "state") ? ["page-data:write" as const] : []),
+        ...(accountRead ? ["page-data:read" as const] : [])]);
     }
     case "delete_publication":
       return selected(["publications:write"]);

@@ -5,6 +5,7 @@ import { createServer, type ServerOptions } from "../src/tools.js";
 import type { ApiAnswer, ToolAnswer } from "../src/compact/context.js";
 import { LAMBDA_GUIDE, LAMBDA_MCP_GUIDE } from "../src/guides/lambda.js";
 import { withGuideReference } from "../src/guides/reference.js";
+import { toolAuthority } from "../src/compact/auth.js";
 
 const origin = "https://brewpage.app";
 const accountOrigin = "https://account.example.org";
@@ -255,6 +256,21 @@ test("Every address and offset a lambda answer returns replays into the tools th
     { effects: row.effects, errors: [undefined, undefined, undefined, undefined, undefined], removed: ["Server code: removed."] },
     "Every returned address and offset should round-trip into the lambda view, setting and code-only update");
   });
+});
+
+test("Signed server code calls select the account with the scopes their data needs", () => {
+  const rows: Array<[string, string, Record<string, unknown>, string[]]> = [
+    ["code on publish", "publish", { content: "<h1>Book</h1>", lambda: SOURCE }, ["publications:write", "page-data:write", "page-data:read"]],
+    ["code on update", "update_publication", { ...html, lambda: SOURCE }, ["publications:write", "page-data:write", "page-data:read"]],
+    ["code removal", "update_publication", { ...html, lambda: null }, ["publications:write", "page-data:write"]],
+    ["lambda view of a public page", "read_publication", { ...html, view: "lambda" }, ["publications:read", "page-data:read"]],
+    ["switch report", "publication_settings", { ...html, lambda: null }, ["publications:read"]],
+    ["switch off", "publication_settings", { ...html, lambda: { enabled: false, accountRead: false } }, ["publications:write"]],
+    ["account read on", "publication_settings", { ...html, lambda: { accountRead: true } }, ["publications:read", "publications:write", "page-data:read"]],
+  ];
+  // GIVEN each signed call; WHEN the HTTP connection selects its scopes; THEN code, logs and accountRead ask for the read scopes
+  assert.deepEqual(rows.map(([label, name, args]) => [label, toolAuthority(name, args).scopes]), rows.map(([label, , , scopes]) => [label, scopes]),
+    "Code and run logs reach visitor entries and accountRead the profile's pages: never on write-only scopes, never as an anonymous call");
 });
 
 test("The lambda guide topic and server instructions point agents to it", async (t) => {

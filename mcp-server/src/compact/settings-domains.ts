@@ -289,7 +289,7 @@ function registerSettings(context: CompactContext) {
       "(after make_public it leads to the new one for 30 days). A secret ({\"kind\":\"secret\",\"id\":<ref>} or its manage link) takes title, note and tags only.",
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
     inputSchema: settingsSchema,
-    oauthScopes: ["publications:read", "publications:write", "page-data:write"],
+    oauthScopes: ["publications:read", "publications:write", "page-data:read", "page-data:write"],
   }, async ({ kind, namespace, id, manageUrl, ownerToken, note, ...changes }) => {
     const secret = selectSecret(context, { kind, namespace, id, manageUrl, ownerToken });
     if (secret && "refusal" in secret) return context.refuse("change secret", secret.refusal);

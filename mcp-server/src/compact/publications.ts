@@ -426,7 +426,7 @@ export function registerPublications(ctx: CompactContext): void {
         "6-20 of a-z, 0-9 and hyphens, with a letter"),
       template: z.string().min(1).optional().describe("Template slug for an HTML copy"),
     },
-    oauthScopes: ["publications:write", "page-data:write", "domains:write"],
+    oauthScopes: ["publications:write", "page-data:read", "page-data:write", "domains:write"],
   }, async (args) => {
     if (args.kind === "secret") {
       const extra = Object.entries(args).find(([field, value]) => value !== undefined && !SECRET_FIELDS.includes(field));
@@ -570,7 +570,7 @@ function registerRead(ctx: CompactContext): void {
       range: z.union([z.literal(7), z.literal(30), z.literal(90)]).optional().describe("Stats only. Days, default 30"),
       tz: z.string().min(1).optional().describe("Stats only. IANA time zone, default UTC"),
     },
-    oauthScopes: ["publications:read"],
+    oauthScopes: ["publications:read", "page-data:read"],
   }, async (args) => {
     const { view = "content", key, path, password, offset, range, tz, manageUrl } = args;
     const secret = selectSecret(ctx, args);
@@ -703,7 +703,7 @@ function registerUpdates(ctx: CompactContext): void {
     inputSchema: { ...targetFields, ...materialFields,
       entry: materialFields.entry.describe("Required for sites. Keep the existing entryFile unless changing it."),
       format: materialFields.format.describe("Omit to keep the saved format. Send html when replacing with HTML.") },
-    oauthScopes: ["publications:write", "page-data:write"],
+    oauthScopes: ["publications:write", "page-data:read", "page-data:write"],
   }, async (args, cachedCall) => {
     if (selectSecret(ctx, args)) {
       return ctx.refuse("update publication", { why: "A secret's content can't be replaced.", next: "Change title, note or tags with publication_settings, or create a new secret." });
