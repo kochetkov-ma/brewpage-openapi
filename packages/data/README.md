@@ -241,6 +241,10 @@ cd examples/guestbook
 npm ci && npm run dev            # local preview on localhost
 ```
 
+## Releasing (maintainers)
+
+Before pushing a `data-v*` tag, with brewpage-app checked out at the commit in `lambda/source.json`: `node scripts/sync-lambda.mjs --check <brewpage-app checkout>` must pass (CI runs only `--check --self`).
+
 ## License
 
 MIT

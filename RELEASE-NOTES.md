@@ -1,5 +1,13 @@
 # Release Notes
 
+## Page data packages 0.2.0 — 2026-12-02
+
+- Run a page's server code (`lambda.js`) on your own machine before publishing: `npx brewpage-data dev ./site` opens the page locally, and a viewer shows saved entries, comments, owner notices and each run.
+- The viewer lets you act as a visitor, a signed-in visitor or the owner, and send test calls to your endpoints.
+- `dev --live <link>` reads a published page's real data without changing it.
+- `npx brewpage-data publish ./site` publishes the folder in one step; the next run updates the same page. Server code needs your free BrewPage profile.
+- Needs Node 22 or newer.
+
 ## MCP 3.4.1 — Sign-in recommended, one consent
 
 - BrewPage still works without signing in. Signing in is now recommended, so the pages you publish land in your BrewPage account: open them on any device and in every signed-in client. Steps for each client: https://brewpage.app/integrations#mcp-sign-in
