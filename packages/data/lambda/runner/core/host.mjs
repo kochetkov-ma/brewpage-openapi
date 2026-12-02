@@ -144,7 +144,7 @@ const URL_PARTS = ["href", "origin", "protocol", "username", "password", "host",
 const URL_SETTABLE = new Set(URL_PARTS.filter((p) => p !== "origin"));
 const urlParts = (u) => JSON.stringify(Object.fromEntries(URL_PARTS.map((p) => [p, u[p]])));
 
-// Guest-callable primitives; `run` supplies log, op and ready (index.mjs).
+// Guest-callable primitives; `run` supplies log, op, ready and refused (index.mjs).
 export function installHost(ctx, run, limits) {
   const str = (h) => ctx.getString(h);
   const jstr = (h) => JSON.parse(ctx.getString(h));
@@ -192,5 +192,6 @@ export function installHost(ctx, run, limits) {
   fn("log", (level, text) => run.log(jstr(level), jstr(text)));
   fn("op", (name, args) => run.op(str(name), str(args)));
   fn("ready", () => run.ready());
+  fn("refused", (api) => run.refused(str(api)));
   ctx.setProp(ctx.global, "__bp_host", host);
 }

@@ -21,6 +21,23 @@ const WASM_EXHAUSTED_SLACK = 2 * 1048576;
 // Full per-run limits for a trigger (backend config `app.lambda.run.*`, `app.lambda.runs.*`).
 export const limitsFor = (trigger) => ({ ...LIMITS.run, ...LIMITS.trigger[trigger] });
 
+// Sandbox refusals counted per api in `usage.refusals` (D11 `_sandbox_refusal_total{api}`).
+export const REFUSAL_APIS = Object.freeze(["dynamic_code", "timer", "require", "import", "crypto_subtle", "intl"]);
+
+// Op arguments the backend wire can carry: a plain object, nesting and member names capped (Jackson reads 500 levels, 50,000-char names).
+function argsShapeOk(args) {
+  if (args === null || typeof args !== "object" || Array.isArray(args)) return false;
+  const stack = [[args, 1]];
+  while (stack.length > 0) {
+    const [v, depth] = stack.pop();
+    if (depth > LIMITS.opArgsMaxDepth) return false;
+    const names = Array.isArray(v) ? null : Object.keys(v);
+    if (names !== null && names.some((k) => k.length > LIMITS.opArgsMaxNameChars)) return false;
+    for (const x of names === null ? v : names.map((k) => v[k])) if (x !== null && typeof x === "object") stack.push([x, depth + 1]);
+  }
+  return true;
+}
+
 // Once per worker: the variant and the compiled wasm; every run gets its own memory and instance.
 export async function loadEngine(variantUrl = DEFAULT_VARIANT) {
   const mod = await import(variantUrl.href);
@@ -111,7 +128,9 @@ class Run {
   #calls = 0;
   #nextId = 1;
   #unsent = [];
+  #unsentBytes = 0;
   #waiting = new Map();
+  #refusals = {};
   #phase = "load";
   #log;
   #memory = null;
@@ -148,7 +167,10 @@ class Run {
       const rt = quickjs.newRuntime();
       rt.setMemoryLimit(this.#limits.memoryBytes);
       rt.setMaxStackSize(this.#limits.stackBytes);
-      rt.setModuleLoader(() => ({ error: new TypeError(TEXTS.import) }));
+      rt.setModuleLoader(() => {
+        this.refused("import");
+        return { error: new TypeError(TEXTS.import) };
+      });
       rt.setInterruptHandler(() => this.#interrupt());
       const ctx = rt.newContext();
       this.#rt = rt;
@@ -238,6 +260,11 @@ class Run {
     this.#phase = "handler";
   }
 
+  // Host side of a prelude stub that refused a sandbox api.
+  refused(api) {
+    if (REFUSAL_APIS.includes(api)) this.#refusals[api] = (this.#refusals[api] ?? 0) + 1;
+  }
+
   // One bp.* or fetch call: refused while the module loads, capped in flight and per run, else queued for the next answer.
   op(name, argsJson) {
     if (!Object.hasOwn(OPS, name)) throw new TypeError("unknown op");
@@ -255,10 +282,20 @@ class Run {
       this.#stop ??= "host_calls";
       throw new TypeError(fill(TEXTS.limit.host_calls, this.#limits));
     }
-    if (utf8Bytes(argsJson) > this.#limits.opMaxBytes) return refuse("too_large", fill(TEXTS.argsTooLarge, { bytes: this.#limits.opMaxBytes }));
+    const bytes = utf8Bytes(argsJson);
+    if (bytes > this.#limits.opMaxBytes) return refuse("too_large", fill(TEXTS.argsTooLarge, { bytes: this.#limits.opMaxBytes }));
+    let args;
+    try {
+      args = JSON.parse(argsJson);
+    } catch {
+      args = null;
+    }
+    if (!argsShapeOk(args)) return refuse("invalid_argument", fill(TEXTS.argsShape, { depth: LIMITS.opArgsMaxDepth, chars: LIMITS.opArgsMaxNameChars }));
+    if (this.#unsentBytes + bytes > LIMITS.pendingArgsMaxBytes) return refuse("too_large", fill(TEXTS.pendingArgs, { bytes: LIMITS.pendingArgsMaxBytes }));
+    this.#unsentBytes += bytes;
     const deferred = this.#ctx.newPromise();
     const id = this.#nextId++;
-    this.#unsent.push({ id, op: name, args: JSON.parse(argsJson) });
+    this.#unsent.push({ id, op: name, args });
     this.#waiting.set(id, deferred);
     return deferred.handle;
   }
@@ -273,6 +310,7 @@ class Run {
     if (this.#unsent.length > 0) {
       const calls = this.#unsent;
       this.#unsent = [];
+      this.#unsentBytes = 0;
       return { calls };
     }
     return this.#finish("threw", { name: "Error", message: TEXTS.neverSettled, stack: "" });
@@ -345,6 +383,7 @@ class Run {
         ticks: this.#ticks,
         peakMemBytes: this.#memory === null ? 0 : this.#memory.buffer.byteLength,
         hostCalls: this.#calls,
+        refusals: { ...this.#refusals },
       },
     };
     this.#ctx = null;

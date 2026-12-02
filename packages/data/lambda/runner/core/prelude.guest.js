@@ -35,9 +35,20 @@
     return (...args) => f(...args.map((a) => (typeof a === "string" ? stringify(a) : a)));
   };
 
+  // Counted refusal (D11 `_sandbox_refusal_total{api}`): the host tallies, the guest gets the named TypeError.
+  const countRefusal = host(H.refused);
+  const refuse = (api, text) => {
+    countRefusal(api);
+    return new TypeError(text);
+  };
+
+  // I15/I16: V8 stack API. Its CallSite.getFunction hands out prelude closures and host natives; the engine reads the hook
+  // only through this accessor, so deleting it before the module loads leaves no way to set it (captureStackTrace stays: strings only).
+  delete Error.prepareStackTrace;
+
   // I5: dynamic code. The engine compiles the module itself through C, so stubs go in before the module loads.
   const dynamic = function () {
-    throw new TypeError(T.dynamicCode);
+    throw refuse("dynamic_code", T.dynamicCode);
   };
   const FunctionPrototype = getPrototypeOf(function () {});
   defineProperty(dynamic, "prototype", { value: FunctionPrototype, writable: false, enumerable: false, configurable: false });
@@ -53,15 +64,15 @@
 
   for (const name of ["setTimeout", "setInterval", "setImmediate", "clearTimeout", "clearInterval", "clearImmediate"]) {
     const stub = function (handler) {
-      if (typeof handler === "string") throw new TypeError(T.dynamicCode);
-      throw new TypeError(fill(T.timer, { name }));
+      if (typeof handler === "string") throw refuse("dynamic_code", T.dynamicCode);
+      throw refuse("timer", fill(T.timer, { name }));
     };
     defineProperty(stub, "name", { value: name });
     install(name, stub);
   }
   for (const name of ["require", "importScripts"]) {
     const stub = function () {
-      throw new TypeError(fill(T.require, { name }));
+      throw refuse("require", fill(T.require, { name }));
     };
     defineProperty(stub, "name", { value: name });
     install(name, stub);
@@ -86,7 +97,7 @@
       return view;
     },
     get subtle() {
-      throw new TypeError(T.cryptoSubtle);
+      throw refuse("crypto_subtle", T.cryptoSubtle);
     },
   };
   install("crypto", freeze(crypto));
@@ -341,7 +352,7 @@
   for (const name of ["Collator", "DisplayNames", "DurationFormat", "ListFormat", "Locale", "PluralRules", "RelativeTimeFormat", "Segmenter", "getCanonicalLocales", "supportedValuesOf"]) {
     defineProperty(Intl, name, {
       get() {
-        throw new TypeError(fill(T.intl, { name }));
+        throw refuse("intl", fill(T.intl, { name }));
       },
       enumerable: false,
       configurable: true,
