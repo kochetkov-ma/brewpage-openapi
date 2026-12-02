@@ -1167,11 +1167,12 @@ export function createServer(options: ServerOptions = {}): McpServer {
   }
 
   type SiteFile = { path: string; content: string };
-  /** Multipart body of a site upload: `state` as JSON text and `lambda` as the lambda.js text when sent, then every file under its path. */
+  /** Multipart body of a site upload: `state` as JSON text and `lambda` as the lambda.js file part when sent, then every file under its path. */
   function siteForm(files: SiteFile[], stateText?: string, lambdaText?: string): FormData {
     const form = new FormData();
     if (stateText !== undefined) form.append("state", stateText);
-    if (lambdaText !== undefined) form.append("lambda", lambdaText);
+    // A file part keeps the code byte-exact: FormData turns every line break of a text field into CRLF.
+    if (lambdaText !== undefined) form.append("lambda", new Blob([lambdaText], { type: "text/javascript" }), "lambda.js");
     for (const file of files) {
       form.append("files", new Blob([file.content], { type: "text/html" }), file.path);
       form.append("paths", file.path);
