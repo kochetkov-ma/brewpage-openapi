@@ -17,6 +17,8 @@ const accountLink = `${accountOrigin}/p/html/public/${id}`;
 const SOURCE = "export const endpoints = { async ping() { return {ok: true}; } };";
 const html = { kind: "html", namespace: "public", id };
 const site = { kind: "site", namespace: "public", id };
+const SITE_FILES = [{ path: "index.html", content: "<h1>Book</h1>" }];
+const siteManageUrl = `${origin}/manage/sites/public/${id}#k=${manageKey}`;
 const page = { namespace: "public", id, link };
 const owner = ["X-Owner-Token", ownerToken];
 const managed = ["X-Manage-Key", manageKey];
@@ -94,6 +96,13 @@ test("Server code travels on publish and update and each receipt states its outc
     { name: "account page create", tool: "publish", args: { content: "<h1>Book</h1>", namespace: "public", lambda: SOURCE },
       stub: account({ ...page, kind: "html", notices: [notice("lambda-stored")] }),
       effects: [["publish", { kind: "html", content: "<h1>Book</h1>", verbatim: true, namespace: "public", lambda: SOURCE }]],
+      lines: ["Server code: on, 65 bytes."] },
+    { name: "account site create", tool: "publish", args: { kind: "site", namespace: "public", files: SITE_FILES, lambda: SOURCE },
+      stub: account({ ...page, kind: "site", notices: [notice("lambda-stored")] }),
+      effects: [["publish", { kind: "site", files: SITE_FILES, namespace: "public", lambda: SOURCE }]], lines: ["Server code: on, 65 bytes."] },
+    { name: "account site bundle replace with code", tool: "update_publication", args: { ...site, entry: "index.html", files: SITE_FILES, lambda: SOURCE },
+      stub: account({ sites: { allowedExtensions: ["html"] } }, { ...page, kind: "site", notices: [notice("lambda-stored")] }),
+      effects: [["limits", {}], ["update_publication", { kind: "site", files: SITE_FILES, entry: "index.html", namespace: "public", id, lambda: SOURCE }]],
       lines: ["Server code: on, 65 bytes."] },
     { name: "account site code-only change unconfirmed", tool: "update_publication", args: { ...site, lambda: SOURCE },
       stub: account({ ...page, kind: "site" }), effects: [["update_publication", { ...site, lambda: SOURCE }]], lines: [NOT_CONFIRMED] },
@@ -209,6 +218,16 @@ test("Every address and offset a lambda answer returns replays into the tools th
         { method: "GET", url: `/api/public/${id}/lambda/runs?offset=20`, proof: managed },
         { method: "PATCH", url: `/api/public/${id}/lambda`, body: { enabled: true }, proof: managed },
         { method: "PUT", url: `/api/html/public/${id}`, body: { lambda: null }, proof: managed },
+      ] },
+    { name: "unsigned site management link", publish: { kind: "site", namespace: "public", files: SITE_FILES, lambda: SOURCE }, proofKey: "manageUrl",
+      stub: rest(Response.json({ ...page, kind: "site", ownerToken, manageUrl: siteManageUrl, notices: [notice("lambda-stored")] }, { status: 201 }),
+        Response.json(VIEW), Response.json({ runs: [RUN], nextOffset: null }), Response.json(VIEW), Response.json({ ...removed, kind: "site" })),
+      effects: [
+        { method: "POST", url: "/api/sites?ns=public", body: { lambda: SOURCE, files: "file:index.html", paths: "index.html" }, proof: [] },
+        { method: "GET", url: `/api/public/${id}/lambda`, proof: managed },
+        { method: "GET", url: `/api/public/${id}/lambda/runs?offset=20`, proof: managed },
+        { method: "PATCH", url: `/api/public/${id}/lambda`, body: { enabled: true }, proof: managed },
+        { method: "PUT", url: `/api/sites/public/${id}`, body: { lambda: null }, proof: managed },
       ] },
     { name: "account management link", publish: { content: "<h1>Book</h1>", namespace: "public", lambda: SOURCE }, proofKey: "accountManagementUrl",
       stub: account({ ...page, kind: "html", manageUrl: accountLink, notices: [notice("lambda-stored")] }, VIEW, { runs: [RUN], nextOffset: null },
