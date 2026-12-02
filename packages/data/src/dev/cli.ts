@@ -67,6 +67,7 @@ async function dev(argv: string[]): Promise<void> {
   say(`Page:   ${server.url}?bp-local=dev`);
   say(`Viewer: ${server.url}_bp/dev/`);
   say(`Server code: ${[...instance.handlers, ...instance.endpoints.map((e) => `endpoints.${e}`)].join(", ")}`);
+  instance.warnings.forEach(say);
   say(live !== null ? `Live: reads ${values.live}; writes are refused. Notices are printed, never sent.` : "Nothing reaches BrewPage; notices are printed, never sent.");
   await new Promise<void>((done) => {
     const stop = (): void => {

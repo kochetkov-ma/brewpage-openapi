@@ -14,6 +14,8 @@ export interface CollectionRule {
 export interface StateConfig {
   rules: Map<string, CollectionRule>;
   maxDocBytes: number;
+  /** Publish notices for unknown keys BrewPage ignores (`state-config-ignored`). */
+  ignored: string[];
 }
 
 /** A `state` refusal: STATE_INVALID with part "data settings". */
@@ -25,6 +27,10 @@ const LIST = /^[a-z][a-z0-9_-]{0,31}$/;
 const FIELD = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 const MAX_COLLECTIONS = 32;
 const DEFAULT_DOC_BYTES = 16384;
+// brewpage-app ConfigKey, RuleKey and MAX_IGNORED_NOTICES.
+const TOP_KEYS = new Set(["collections", "captcha", "maxDocBytes", "maxDocsPerVisitor", "maxBytesPerVisitor", "accountOffer"]);
+const RULE_KEYS = new Set(["mode", "write", "ownerView", "choices", "index", "maxDocsPerVisitor", "files"]);
+const MAX_IGNORED_NOTICES = 5;
 const isObject = (v: Json | undefined): v is { [key: string]: Json } => v !== null && typeof v === "object" && !Array.isArray(v);
 const invalid = (what: string): SettingsError => new SettingsError(fill(STATE_TEXTS.invalid, { part: "data settings", what }));
 
@@ -69,7 +75,7 @@ function choices(raw: Json, list: string): Record<string, string[]> {
   return out;
 }
 
-function rule(list: string, raw: Json): CollectionRule {
+function rule(list: string, raw: Json, ignored: string[]): CollectionRule {
   if (raw === null || raw === true) return { ...UNDECLARED, declared: true };
   if (typeof raw === "string") {
     const mode = pick(raw, ["private", "shared"] as const);
@@ -77,6 +83,7 @@ function rule(list: string, raw: Json): CollectionRule {
     return { ...UNDECLARED, mode, declared: true };
   }
   if (!isObject(raw)) throw invalid(`list ${list} must be an object`);
+  for (const key of Object.keys(raw)) if (!RULE_KEYS.has(key)) ignored.push(`${list}.${key}`);
   const r: CollectionRule = { ...UNDECLARED, declared: true };
   if (raw.mode !== undefined && raw.mode !== null) {
     r.mode = pick(raw.mode, ["private", "shared"] as const) ?? (() => { throw invalid(`mode of list ${list} must be "private" or "shared"`); })();
@@ -104,6 +111,7 @@ export function parseStateConfig(value: Json): StateConfig {
   if (cfg === null) cfg = {};
   if (!isObject(cfg)) throw invalid("they must be a JSON object");
   const rules = new Map<string, CollectionRule>();
+  const ignored = Object.keys(cfg).filter((key) => !TOP_KEYS.has(key));
   const cols = cfg.collections;
   if (Array.isArray(cols)) {
     for (const n of cols) {
@@ -111,7 +119,7 @@ export function parseStateConfig(value: Json): StateConfig {
       rules.set(listName(n), { ...UNDECLARED, declared: true });
     }
   } else if (isObject(cols)) {
-    for (const [name, raw] of Object.entries(cols)) rules.set(listName(name), rule(name, raw));
+    for (const [name, raw] of Object.entries(cols)) rules.set(listName(name), rule(name, raw, ignored));
   } else if (cols !== undefined && cols !== null) {
     throw invalid("collections must be an object of lists");
   }
@@ -121,5 +129,8 @@ export function parseStateConfig(value: Json): StateConfig {
     if (r.write === "author") r.files = false;
   }
   const max = typeof cfg.maxDocBytes === "number" ? Math.min(65536, Math.max(1024, Math.trunc(cfg.maxDocBytes))) : DEFAULT_DOC_BYTES;
-  return { rules, maxDocBytes: max };
+  const more = ignored.length - MAX_IGNORED_NOTICES;
+  const notices = ignored.slice(0, MAX_IGNORED_NOTICES).map((key) => `Unknown \`state\` key ${[...key].length > 64 ? `${[...key].slice(0, 64).join("")}…` : key} ignored.`);
+  if (more > 0) notices.push(`${more} more unknown \`state\` ${more === 1 ? "key" : "keys"} ignored.`);
+  return { rules, maxDocBytes: max, ignored: notices };
 }

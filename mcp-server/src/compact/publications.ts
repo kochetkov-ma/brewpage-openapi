@@ -230,7 +230,7 @@ function lambdaLine(ctx: CompactContext, sent: string | null, codes: string[], f
     ? `Server code: saved${size}, but it does not run now: the lambda-off notice says why.` : `Server code: on${size}.`;
   if (codes.includes("lambda-needs-profile")) return ctx.authority === "account"
     ? "Server code not saved: only the BrewPage profile that holds this page's owner token itself can attach or change it."
-    : `Server code not saved, it needs a free BrewPage profile: ${linkNameNeedsProfile(fromEnv, "repeat this write with lambda")}`;
+    : `Server code not saved, it needs a free BrewPage profile: ${linkNameNeedsProfile(fromEnv, "send the code with update_publication {kind, namespace, id, lambda} of this page (never publish it again)")}`;
   if (codes.some((code) => LAMBDA_BLOCKERS.has(code))) return "Server code not saved: the lambda notice above says why.";
   return "BrewPage did not confirm the server code change. Next: read_publication view lambda (LAMBDA_NOT_FOUND = no code); do not repeat the write blindly.";
 }

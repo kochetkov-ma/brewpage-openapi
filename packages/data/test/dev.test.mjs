@@ -176,7 +176,7 @@ const ENDPOINT_ROWS = [
     refused('https://169.254.169.254/'), refused('https://[::1]/'), refused('https://[::ffff:127.0.0.1]/'), refused('https://localhost/'), refused('https://postgres/'), refused('https://user:pw@example.com/'),
   ]],
   ['own host fetch', "await fetch('https://localdev.example/x');", { url: 'https://localdev.example/' }, "not_allowed: fetch refused: https://localdev.example/x is this page's own address; use a relative path such as ./data.json for your own site."],
-  ['unstubbed fetch without network', "await fetch('https://api.example.com/none');", {}, 'unavailable: fetch: https://api.example.com/none has no stub answer in createDev({ fetch }); add one, or pass network: true to call the real address.'],
+  ['unstubbed fetch without network', "await fetch('https://api.example.com/none');", {}, 'unavailable: fetch: https://api.example.com/none has no stub answer in createDev({ fetch }); add one, or pass network: true (CLI: --network) to call the real address.'],
   ['4th fetch in an endpoint', "const out = []; for (let i = 0; i < 4; i++) { try { out.push((await fetch('https://api.example.com/x')).status); } catch (e) { out.push(e.code + ': ' + e.message); } } return out;", { fetch: { 'https://api.example.com/x': { status: 204 } } }, [204, 204, 204, 'quota: fetch: at most 3 per run of go.']],
   ['4th owner notice', "const out = []; for (let i = 0; i < 4; i++) { try { out.push(await bp.notify.owner({ title: 't' + i, text: 'x' })); } catch (e) { out.push(e.code + ': ' + e.message); } } return out;", {}, [{ sent: true }, { sent: true }, { sent: true }, 'quota: bp.notify.owner: at most 3 per run of go.']],
   ['owner notices with only whitespace, controls or line breaks (B3)', "const out = []; for (const m of [{ title: ' \\t ', text: 'x' }, { title: 't', text: '\\u202e \\n' }, { title: ' Hi\\nthere ', text: '\\u0007ok' }]) { try { out.push(await bp.notify.owner(m)); } catch (e) { out.push(e.code + ': ' + e.message); } } return out;", {}, [
@@ -193,7 +193,7 @@ const ENDPOINT_ROWS = [
   ]],
   ['notify channels',"return await bp.notify.owner({ title: 't', text: 'x', channels: ['mail'] });", {}, 'invalid_argument: bp.notify.owner: channels are not available yet.'],
   ['site write on an HTML page', "return await bp.site.write('data/a.json', '{}');", {}, 'not_allowed: bp.site.write works only on sites; this page is one HTML page.'],
-  ['account read without the owner setting', 'return await bp.account.list();', {}, 'not_granted: bp.account needs the owner setting "account read" for this page: turn it on in the manage panel or with publication_settings lambda.accountRead.'],
+  ['account read without the owner setting', 'return await bp.account.list();', {}, 'not_granted: bp.account needs the owner switch "Reads your other pages" for this page: turn it on in the manage page or with publication_settings lambda.accountRead.'],
   ['account read with the owner setting', "const l = await bp.account.list(); return [l, await bp.account.read(l.items[0]), await bp.account.data(l.items[0]).get('votes', 'a')];", {
     accountRead: true, account: [{ type: 'html', namespace: 'cornfield', id: 'aB3dE5fG7h', title: 'Poll', createdAt: '2026-12-01T00:00:00Z', text: '<h1>Poll</h1>', data: { votes: { a: { n: 2 } } } }],
   }, [
@@ -319,6 +319,22 @@ test('GIVEN a lambda.js that does not pass the publish check WHEN createDev star
     { code: 'invalid_argument', message: `lambda.js was not accepted: ${fill(TEXTS.exportsEndpointCount, { count: 3, max: 2 })}` },
   ], 'publish check messages (brewpage-app LambdaErrors.syntax/refused)');
 });
+
+// brewpage-app StateConfigValidator: unknown keys -> `state-config-ignored`, first 5 named, then one summary.
+const IGNORED = (key) => `notice state-config-ignored: Unknown \`state\` key ${key} ignored.`;
+const COMMENTS = 'onComment: on BrewPage it runs only where visitors can comment (public pages, else turn comments on: manage page Comments or MCP publication_settings comments); here comments are always on.';
+const WARNING_ROWS = [
+  ['a bare list rule and a misspelt rule key', 'export function onEntry() {}', { bookings: { mode: 'shared' }, collections: { a: { mode: 'shared', wirte: 'author' } } }, [IGNORED('bookings'), IGNORED('a.wirte')]],
+  ['six unknown keys', 'export function onEntry() {}', { k1: 1, k2: 1, k3: 1, k4: 1, k5: 1, k6: 1 }, [...[1, 2, 3, 4, 5].map((n) => IGNORED(`k${n}`)), 'notice state-config-ignored: 1 more unknown `state` key ignored.']],
+  ['onComment', 'export function onComment() {}', { collections: { bookings: { mode: 'shared', write: 'author' } }, maxDocBytes: 2048 }, [COMMENTS]],
+  ['known keys only', 'export function onEntry() {}', { collections: { a: { mode: 'shared', write: 'author', index: 'n' } }, captcha: 'auto' }, []],
+];
+for (const [name, source, state, expected] of WARNING_ROWS) {
+  test(`GIVEN ${name} WHEN createDev starts THEN warnings name what BrewPage would ignore or skip`, async (t) => {
+    const dev = await open(t, { source, state });
+    assert.deepEqual(dev.warnings, expected, name);
+  });
+}
 
 const TZ_ANSWER = [0, 0, 'Wed Jul 01 2026 00:00:00 GMT+0000', '2026-07-01T00:00:00.000Z'];
 for (const [tz, host] of [['UTC', 0], ['Asia/Tokyo', 9], ['America/New_York', 20]]) {

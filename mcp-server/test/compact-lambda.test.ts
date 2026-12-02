@@ -32,7 +32,7 @@ const VIEW = { ...SWITCHES, file: "lambda.js", source: SOURCE, counters: {}, usa
   updatedAt: "2026-12-01T10:00:00Z" };
 const NOT_CONFIRMED = "BrewPage did not confirm the server code change. Next: read_publication view lambda (LAMBDA_NOT_FOUND = no code); do not repeat the write blindly.";
 const PROFILE_STEPS = 'give the user the owner token (it is theirs) and ask them to sign in at https://account.brewpage.app/tokens (free), ' +
-  'press "Add existing token" and paste it; then repeat this write with lambda. With an admin profile token, the account tool\'s bind_token action adds it instead.';
+  'press "Add existing token" and paste it; then send the code with update_publication {kind, namespace, id, lambda} of this page (never publish it again). With an admin profile token, the account tool\'s bind_token action adds it instead.';
 
 async function call(t: TestContext, name: string, args: Record<string, unknown>, options: ServerOptions): Promise<ToolAnswer> {
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();

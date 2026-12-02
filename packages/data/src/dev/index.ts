@@ -62,7 +62,12 @@ export interface Dev {
   close(): Promise<void>;
   readonly handlers: string[];
   readonly endpoints: string[];
+  /** What BrewPage would ignore or not run as here: unknown state.json keys, onComment without visitor comments. */
+  readonly warnings: string[];
 }
+
+const COMMENTS_NOTE = "onComment: on BrewPage it runs only where visitors can comment (public pages, else turn comments on: " +
+  "manage page Comments or MCP publication_settings comments); here comments are always on.";
 
 const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 const random62 = (n: number): string => Array.from(randomBytes(n), (b) => ALPHABET[b % 62]).join("");
@@ -76,6 +81,7 @@ export async function createDev(options: DevOptions = {}): Promise<Dev> {
   const dev: Dev = {
     handlers: project.handlers,
     endpoints: project.endpoints,
+    warnings: [...project.state.ignored.map((n) => `notice state-config-ignored: ${n}`), ...(project.handlers.includes("onComment") ? [COMMENTS_NOTE] : [])],
     async entry(list, value, opts = {}) {
       const text = JSON.stringify(value);
       if (text === undefined) throw new DevError("invalid_argument", "The request has a mistake: it is not valid JSON. Nothing was changed.", 400, "STATE_INVALID");

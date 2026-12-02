@@ -123,13 +123,18 @@ export async function publish(options: PublishOptions = {}): Promise<{ link: str
     throw new CliError(EXIT.USAGE, `Updating ${clean(previous.link)} needs its owner proof: set BREWPAGE_OWNER_TOKEN, or keep the receipt of the first publish in ${receiptsPath(env)}. Nothing was sent.`);
   }
   const request = publishRequest({ members, state, lambda, removeLambda: lambda === null && previous?.lambda === true, previous, public: options.public === true, token });
-  if (lambda === null && previous?.lambda === true && request.body instanceof FormData) {
-    out("lambda.js is gone, but a site with binary files cannot clear the server code here: turn it off on the manage page.");
-  }
   const res = await send(`${base}${request.path}`, { method: request.method, headers: request.headers, body: request.body });
   if (!res.ok) throw await refused(res);
-  const answer = (await res.json()) as { link: string; namespace: string; id: string; manageUrl?: string; managementLink?: string; ownerToken?: string; expiresAt?: string; notices?: { code: string; message: string }[] };
-  for (const n of answer.notices ?? []) out(`notice ${clean(n.code)}: ${clean(n.message)}`);
+  type Answer = { link: string; namespace: string; id: string; manageUrl?: string; managementLink?: string; ownerToken?: string; expiresAt?: string; notices?: { code: string; message: string }[] };
+  const answer = (await res.json()) as Answer;
+  const notices = [...(answer.notices ?? [])];
+  // A form part cannot be null: a binary site drops its code with the code-only JSON update (server SiteJsonBody lambdaOnly).
+  if (lambda === null && previous?.lambda === true && request.body instanceof FormData) {
+    const cleared = await send(`${base}${request.path}`, { method: "PUT", headers: { ...request.headers, "Content-Type": "application/json" }, body: JSON.stringify({ lambda: null }) });
+    if (!cleared.ok) throw await refused(cleared);
+    notices.push(...(((await cleared.json()) as Answer).notices ?? []));
+  }
+  for (const n of notices) out(`notice ${clean(n.code)}: ${clean(n.message)}`);
   mkdirSync(join(dir, ".brewpage"), { recursive: true });
   const published: Published = { type: request.type, namespace: answer.namespace ?? previous?.namespace, id: answer.id ?? previous?.id, link: answer.link, lambda: lambda !== null };
   writeFileSync(publishedPath(dir), `${JSON.stringify(published, null, 2)}\n`);
