@@ -3,7 +3,7 @@
   "maxEndpoints": 2,
   "opArgsMaxDepth": 64,
   "opArgsMaxNameChars": 10000,
-  "pendingArgsMaxBytes": 2097152,
+  "pendingArgsMaxBytes": 1048576,
   "trigger": {
     "entry": { "wallMs": 10000, "ticks": 24000, "hostCalls": 30, "pendingCalls": 8, "resultBytes": 0 },
     "comment": { "wallMs": 10000, "ticks": 24000, "hostCalls": 30, "pendingCalls": 8, "resultBytes": 0 },

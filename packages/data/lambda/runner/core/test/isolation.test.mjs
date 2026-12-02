@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { endpoint, run, summary } from "./support.mjs";
 
 const SHAPE = "invalid_argument The call's arguments must be plain JSON nested at most 64 levels deep, with member names of at most 10000 characters.";
-const PENDING = "too_large The calls waiting at once carry more than 2097152 bytes of arguments; await some before starting more.";
+const PENDING = "too_large The calls waiting at once carry more than 1048576 bytes of arguments; await some before starting more.";
 const nested = (levels) => `let v = []; for (let i = 0; i < ${levels}; i++) v = [v];`;
 const sendSet = "try { await bp.data.set('l', 'k', v); return 'sent'; } catch (e) { return e.code + ' ' + e.message; }";
 
@@ -23,8 +23,8 @@ for (const [name, body, result, sent] of ARGS) {
   });
 }
 
-test("GIVEN three 1 MiB argument calls at once WHEN the guest awaits them THEN calls past 2 MiB of pending arguments are refused too_large (a-arch-1)", async () => {
-  const body = `const k = 'k'.repeat(1048555);
+test("GIVEN three 512 KiB argument calls at once WHEN the guest awaits them THEN calls past 1 MiB of pending arguments are refused too_large (a-arch-1)", async () => {
+  const body = `const k = 'k'.repeat(524267);
     const r = await Promise.allSettled([0, 1, 2].map(() => bp.data.get('l', k)));
     return r.map((x) => (x.status === 'fulfilled' ? 'ok' : x.reason.code + ' ' + x.reason.message));`;
   const { done, ops } = await run(endpoint(body));
