@@ -49,6 +49,13 @@ const THROWS = [
   ["new TextDecoder('nope')", 'RangeError: The "nope" encoding is not supported'],
   ["new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array([0xff]))", "TypeError: The encoded data was not valid for encoding utf-8"],
   ["new Intl.NumberFormat('en', { style: 'currency' })", "TypeError: Currency code is required with currency style."],
+  ["bp.foo()", "TypeError: bp.foo is not available; bp has: data, comments, notify, site, account."],
+  ["await bp.data.col('x').list()", "TypeError: bp.data.col is not available; bp.data has: get, list, count, set, create, add, remove, removeById, files."],
+  ["await bp.comments.hide('c1')", "TypeError: bp.comments.hide is not available; bp.comments has: list, reply, remove."],
+  ["await bp.notify.user({ title: 't' })", "TypeError: bp.notify.user is not available; bp.notify has: owner."],
+  ["await bp.site.read('a.json')", "TypeError: bp.site.read is not available; bp.site has: list, write."],
+  ["await bp.account.write({})", "TypeError: bp.account.write is not available; bp.account has: list, read, data."],
+  ["await bp.account.data({ id: 'i' }).set('l', 'k', 1)", "TypeError: bp.account.data(ref).set is not available; bp.account.data(ref) has: list, get, count."],
   ["await fetch('https://a.example', { method: 'CONNECT' })", "TypeError: fetch method CONNECT is not allowed."],
   ["await fetch('https://a.example', { method: 'POST', body: { a: 1 } })", "TypeError: fetch body must be a string, URLSearchParams or omitted."],
 ];
@@ -97,6 +104,8 @@ const PASSES = [
   ["[Function.prototype.call.call(function () { return 7; }), (() => {}) instanceof Function, typeof Function.prototype.apply, Function.name]", [7, true, "function", "Function"]],
   ["[/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(crypto.randomUUID()), new Set(Array.from({ length: 50 }, () => crypto.randomUUID())).size]", [true, 50]],
   ["(() => { const u = new Uint32Array(8); return [crypto.getRandomValues(u) === u, new Set(Array.from({ length: 20 }, () => crypto.getRandomValues(new Uint8Array(32)).join())).size]; })()", [true, 20]],
+  ["[typeof bp.then, typeof bp.data.toString, JSON.stringify(bp.notify), String(bp.site), Object.keys(bp), 'list' in bp.data, (await Promise.resolve(bp.notify)) === bp.notify, [bp, bp.data, bp.account, bp.account.data({})].every(Object.isFrozen)]",
+    ["undefined", "function", "{}", "[object Object]", ["data", "comments", "notify", "site", "account"], true, true, true]],
   ["[Number.isInteger(Date.now()), typeof console.log, typeof fetch, typeof structuredClone, String(Intl)]", [true, "function", "function", "function", "[object Intl]"]],
 ];
 
@@ -133,7 +142,7 @@ test("GIVEN arguments that change on every read WHEN they reach an op THEN the h
 });
 
 test("GIVEN host-backed errors WHEN they reach the owner THEN no host path, module or prelude frame appears (I17)", async () => {
-  const codes = ["new URL('nope')", "new TextDecoder('nope')", "crypto.getRandomValues(new Uint8Array(70000))", "await fetch('https://x.example/')", "await bp.data.get('l', 'k')", "setTimeout(() => 1)"];
+  const codes = ["new URL('nope')", "new TextDecoder('nope')", "crypto.getRandomValues(new Uint8Array(70000))", "await fetch('https://x.example/')", "await bp.data.get('l', 'k')", "setTimeout(() => 1)", "await bp.data.col('x').list()", "bp.foo()"];
   const refused = { error: { code: "refused", message: "fetch refused: https://x.example/ is not a public https:// address. Only public https:// URLs work." } };
   const texts = [];
   for (const code of codes) {

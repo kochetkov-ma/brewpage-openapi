@@ -50,7 +50,7 @@ test("GIVEN three loop shapes WHEN each runs twice THEN ticks are deterministic 
   const shapes = ["while (true) {}", "for (let i = 0; ; i++) {}", "const f = () => 1; for (;;) f();"];
   const seen = [];
   for (const shape of shapes) {
-    for (let i = 0; i < 2; i++) seen.push((await run(endpoint(shape), { limits: { ticks: 500 } })).done.usage.ticks);
+    for (let i = 0; i < 2; i++) seen.push((await run(endpoint(shape), { limits: { ticks: 500, wallMs: 60000 } })).done.usage.ticks);
   }
   assert.deepEqual(seen, [501, 501, 501, 501, 501, 501], "the interrupt counts ticks, not time");
 });

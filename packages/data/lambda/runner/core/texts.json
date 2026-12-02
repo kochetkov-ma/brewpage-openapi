@@ -47,8 +47,41 @@
   "exportsEndpointCount": "endpoints has {count} keys; at most {max} are allowed.",
   "exportsEndpointName": "Endpoint name {name} is not allowed: use a letter a-z first, then letters, digits or _, at most 32 characters.",
   "exportsEndpointFunction": "endpoints.{name} must be a function.",
+  "bpMember": "{name} is not available; {owner} has: {members}.",
   "fetchBody": "fetch body must be a string, URLSearchParams or omitted.",
   "fetchMethod": "fetch method {method} is not allowed.",
   "lineCut": " [cut]",
-  "linesDropped": "[{count} lines dropped]"
+  "linesDropped": "[{count} lines dropped]",
+  "ops": {
+    "codes": ["invalid_argument", "not_allowed", "not_found", "not_granted", "quota", "refused", "timeout", "too_large", "unavailable"],
+    "texts": {
+      "beforeWrite": "{op} is not available in beforeWrite: it may only read with bp.data.get, bp.data.list and bp.data.count. Do it in onEntry, which runs after the save.",
+      "perRun": "{op}: at most {max} per run of {handler}.",
+      "fetchRefused": "fetch refused: {url} is not a public https:// address. Only public https:// URLs work.",
+      "fetchOwnHost": "fetch refused: {url} is this page's own address; use a relative path such as ./data.json for your own site.",
+      "fetchNoStub": "fetch: {url} has no stub answer in createDev({ fetch }); add one, or pass network: true to call the real address.",
+      "fetchNetwork": "fetch failed: {url} could not be reached ({reason}).",
+      "fetchTimeout": "fetch timed out: {url} did not answer within 5 s.",
+      "fetchRedirects": "fetch stopped: more than 3 redirects from {url}.",
+      "answerTooLarge": "The answer is larger than {bytes} bytes.",
+      "argsTooLarge": "The call's arguments are larger than {bytes} bytes.",
+      "listName": "list name {list} is not allowed: use a-z first, then a-z, 0-9, _ or -, at most 32 characters.",
+      "key": "entry name {key} is not allowed: use A-Z, a-z, 0-9, _, . and -, not starting with _ and not . or .., up to 128 characters.",
+      "option": "{call}: {what}.",
+      "notJson": "{call}: the value must be plain JSON.",
+      "siteOnly": "bp.site.write works only on sites; this page is one HTML page.",
+      "sitePath": "bp.site.write: {path} is not allowed; write only .json, .txt or .csv files, never lambda.js or under _bp/.",
+      "siteText": "bp.site.write: text must be a string of at most 1 MiB.",
+      "commentText": "Write 1-2000 characters.",
+      "commentParent": "Reply to a comment of this page.",
+      "commentThread": "Reply to the first comment of a thread.",
+      "commentsFull": "This page already has 500 comments; remove some before adding more.",
+      "commentId": "Comment {id} is not a comment of this page.",
+      "notifyFields": "bp.notify.owner needs {title, text}: title 1-80 and text 1-500 characters.",
+      "notifyLink": "bp.notify.owner: link must be an address on this page's own host.",
+      "notifyChannels": "bp.notify.owner: channels are not available yet.",
+      "accountGrant": "bp.account needs the owner setting \"account read\" for this page: turn it on in the manage panel or with publication_settings lambda.accountRead.",
+      "accountRef": "bp.account: ref must be {type, namespace, id} from bp.account.list() of your own profile."
+    }
+  }
 }

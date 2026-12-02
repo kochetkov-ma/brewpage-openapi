@@ -7,6 +7,12 @@
     "before_write": { "wallMs": 300, "ticks": 4800, "hostCalls": 5, "pendingCalls": 4, "resultBytes": 65536 },
     "endpoint": { "wallMs": 2000, "ticks": 9600, "hostCalls": 30, "pendingCalls": 8, "resultBytes": 65536 }
   },
+  "opCaps": {
+    "entry": { "fetch": 5, "data": 10, "notify": 3, "site": 2 },
+    "comment": { "fetch": 5, "data": 10, "notify": 3, "site": 2 },
+    "before_write": { "fetch": 0, "data": 0, "notify": 0, "site": 0 },
+    "endpoint": { "fetch": 3, "data": 10, "notify": 3, "site": 2 }
+  },
   "run": {
     "memoryBytes": 16777216,
     "stackBytes": 262144,

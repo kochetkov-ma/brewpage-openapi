@@ -130,7 +130,8 @@ const CHECKS = [
 
 for (const [source, expected] of CHECKS) {
   test(`GIVEN ${JSON.stringify(source.slice(0, 60))} WHEN checked at publish THEN the answer is exact`, async () => {
-    assert.deepEqual(await check(engine, { source }), expected, "publish check answer");
+    const limits = { ...limitsFor("endpoint"), wallMs: 60000 };
+    assert.deepEqual(await check(engine, { source, limits }), expected, "publish check answer (wall lifted so ticks decide on a loaded host)");
   });
 }
 

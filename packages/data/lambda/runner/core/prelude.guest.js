@@ -6,6 +6,8 @@
   const { defineProperty, freeze, getPrototypeOf, keys: objectKeys } = Object;
   const hasOwn = Object.hasOwn;
   const apply = Reflect.apply;
+  const reflectGet = Reflect.get;
+  const ObjectPrototype = Object.prototype;
   const stringify = JSON.stringify;
   const parse = JSON.parse;
   const ERRORS = { Error, TypeError, RangeError, SyntaxError, ReferenceError, URIError, EvalError };
@@ -452,10 +454,22 @@
       return call(name, args);
     };
   };
+  // Frozen bp objects behind a get trap: an unknown member throws a TypeError naming it and the allowed calls.
+  // Symbols, `then`, `toJSON` and Object.prototype members pass, so await, JSON and string use behave as usual.
+  const guard = (path, target) => {
+    freeze(target);
+    const members = objectKeys(target).join(", ");
+    return new Proxy(target, {
+      get(t, key, receiver) {
+        if (typeof key === "symbol" || hasOwn(t, key) || key in ObjectPrototype || key === "then" || key === "toJSON") return reflectGet(t, key, receiver);
+        throw new TypeError(fill(T.bpMember, { name: `${path}.${key}`, owner: path, members }));
+      },
+    });
+  };
   const group = (prefix, names) => {
     const g = {};
     for (const n of names) g[n] = method(`${prefix}.${n}`);
-    return freeze(g);
+    return guard(`bp.${prefix}`, g);
   };
   const accountData = (ref) => {
     const g = {};
@@ -467,14 +481,14 @@
         return call(`account.data.${n}`, args);
       };
     }
-    return freeze(g);
+    return guard("bp.account.data(ref)", g);
   };
-  const bp = freeze({
+  const bp = guard("bp", {
     data: group("data", ["get", "list", "count", "set", "create", "add", "remove", "removeById", "files"]),
     comments: group("comments", ["list", "reply", "remove"]),
     notify: group("notify", ["owner"]),
     site: group("site", ["list", "write"]),
-    account: freeze({ ...group("account", ["list", "read"]), data: accountData }),
+    account: guard("bp.account", { ...group("account", ["list", "read"]), data: accountData }),
   });
 
   // fetch, Headers, Request, Response (WHATWG shapes; the backend executes the request).
