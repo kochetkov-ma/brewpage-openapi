@@ -131,6 +131,15 @@ function publicContract(spec) {
     for (const status of ['302', '304', '429']) assert.equal(preview.responses[status].content, undefined,
       `Preview .${extension} ${status} has no response body`);
   }
+  const gallery = spec.paths['/api/gallery'].get;
+  const galleryType = gallery.parameters.find((parameter) => parameter.name === 'type');
+  assert.deepEqual({ in: galleryType?.in, required: galleryType?.required, type: galleryType?.schema.type,
+    count: galleryType?.schema.enum.length, families: galleryType?.schema.enum.slice(0, 14) },
+  { in: 'query', required: false, type: 'string', count: 38, families: ['html', 'markdown', 'image', 'pdf', 'office',
+    'video', 'audio', 'archive', 'font', 'table', 'log', '3d', 'site', 'file'] },
+  'Gallery takes an optional type query of 38 card keywords');
+  assert.equal(gallery.responses['400']?.content['application/json'].schema.$ref, '#/components/schemas/ErrorResponse',
+    'Gallery answers an unknown type with a 400 ErrorResponse');
   const limits = spec.paths['/api/limits']?.get;
   assert.equal(limits?.operationId, 'getLimits', 'Upload limits are published as GET /api/limits');
   assert.equal(limits.responses['200'].content['application/json'].schema.$ref, '#/components/schemas/LimitsResponse',

@@ -91,7 +91,8 @@ Unpassworded `public` HTML, sites and files are listed in the gallery and sitema
 
 ```bash
 curl https://brewpage.app/api/gallery
-curl "https://brewpage.app/api/gallery?search=tutorial"
+curl "https://brewpage.app/api/gallery?q=tutorial"
+curl "https://brewpage.app/api/gallery?q=tutorial&type=pdf"
 ```
 
 ---

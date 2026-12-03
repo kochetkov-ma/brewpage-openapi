@@ -5198,7 +5198,7 @@ info:
     url: https://www.apache.org/licenses/LICENSE-2.0
   termsOfService: https://brewpage.app/terms
   title: BrewPage API
-  version: 2.105.0
+  version: 2.109.0
 openapi: 3.1.0
 paths:
   /api/domains:
@@ -6058,11 +6058,12 @@ paths:
     get:
       description: >-
         Lists live public publications (pages, files, sites; public namespace, no password, not hidden by the owner)
-        with optional case-insensitive search by title (filename for files, id when untitled). When `mine=true` and
-        `X-Owner-Token` is supplied, returns all of the caller's live pages, files and sites in any namespace, including
-        password-protected ones (a token active in a profile lists the profile's rows; `scope` says which); each item
-        carries its real `namespace`, a `visibility` of my_public, my_public_password or my_private, and `listed`.
-        Key-value and JSON stores, JSON pages and files, and HTML files kept as source are never listed.
+        with optional case-insensitive search by title (filename for files, id when untitled) and an optional `type`
+        filter by the card's type; `q` and `type` together list only rows matching both, and `total` counts only those.
+        When `mine=true` and `X-Owner-Token` is supplied, returns all of the caller's live pages, files and sites in any
+        namespace, including password-protected ones (a token active in a profile lists the profile's rows; `scope` says
+        which); each item carries its real `namespace`, a `visibility` of my_public, my_public_password or my_private,
+        and `listed`. Key-value and JSON stores, JSON pages and files, and HTML files kept as source are never listed.
       operationId: getGallery
       parameters:
         - description: Case-insensitive substring search by title (filename for files, id when untitled)
@@ -6070,6 +6071,57 @@ paths:
           name: q
           required: false
           schema:
+            type: string
+        - description: >-
+            Card type filter, case-insensitive; blank = no filter, any other value -> 400. html (HTML pages), markdown
+            (Markdown pages), site (sites), file (every file); file families by filename extension: image, pdf, office,
+            video, audio, archive, font, table (csv, tsv), log, 3d; extension keywords match code pages of that
+            extension and files with it: txt, rst, css, sql, js, jsx, mjs, ts, tsx, json, xml, sh, bat, yaml, yml, toml,
+            ini, properties, conf, cfg, dockerfile, env, csv, tsv.
+          example: image
+          in: query
+          name: type
+          required: false
+          schema:
+            enum:
+              - html
+              - markdown
+              - image
+              - pdf
+              - office
+              - video
+              - audio
+              - archive
+              - font
+              - table
+              - log
+              - 3d
+              - site
+              - file
+              - txt
+              - rst
+              - css
+              - sql
+              - js
+              - jsx
+              - mjs
+              - ts
+              - tsx
+              - json
+              - xml
+              - sh
+              - bat
+              - yaml
+              - yml
+              - toml
+              - ini
+              - properties
+              - conf
+              - cfg
+              - dockerfile
+              - env
+              - csv
+              - tsv
             type: string
         - description: Page number (1-based)
           example: 1
@@ -6115,6 +6167,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/GalleryResponse'
           description: Paginated gallery items
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unknown `type` keyword
       security:
         - {}
         - OwnerToken: []

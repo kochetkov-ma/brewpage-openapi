@@ -4,6 +4,11 @@
 
 - Publishing without a namespace no longer makes up a new random private namespace for each page: BrewPage chooses it, and the result tells you which one. Such pages stay private: unlisted, opened only by their link.
 
+## API contract 2.109.0 — 2026-12-03
+
+- Synced from the integration-tested contract of brewpage-app release v2.109.0 (source `ef7ebc3d793df5318f19b5580ebcf4cee159436a`, the tag), clean tree. 85 paths and 116 operations, unchanged; Page data host 17 operations.
+- The public gallery can be filtered by card type: `GET /api/gallery?type=image` lists only images, and `type` works together with the `q` title search. An unknown type answers 400.
+
 ## API contract 2.105.0 — 2026-12-03
 
 - Synced from the integration-tested contract of brewpage-app release v2.105.0 (source `ff9953f325d9b584b5d3799207577d17645270b5`, the tag), clean tree. 85 paths and 116 operations, unchanged; Page data host 17 operations.

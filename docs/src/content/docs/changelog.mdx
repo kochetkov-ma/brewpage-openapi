@@ -10,6 +10,10 @@ order: 5
 
 A create without `namespace` (or with an empty one) sends no `ns`: BrewPage chooses the private namespace instead of a new random `priv-*` one per publication, and the result returns it. Still unlisted and opened only by its link. The 2.1.2 tools no longer print the `namespace-defaulted` notice beside their own `Private:` line. 13 tools; names and arguments unchanged.
 
+## API contract 2.109.0 — gallery type filter
+
+`GET /api/gallery` adds the optional query `type`, one of 38 case-insensitive card keywords: `html`, `markdown`, `site`, `file`; file families `image`, `pdf`, `office`, `video`, `audio`, `archive`, `font`, `table`, `log`, `3d`; extensions such as `css`, `js`, `json`, `yaml`, `csv`. With `q` it lists only rows matching both, and `total` counts only those; blank means no filter, an unknown keyword answers 400 `ErrorResponse`. 85 paths and 116 operations, unchanged; Page data host 17 operations.
+
 ## API contract 2.105.0 — private default without MCP note
 
 `info.description` drops "(MCP: a generated private namespace)": a create without `ns` is private and the answer names its namespace. 85 paths and 116 operations, unchanged; Page data host 17 operations.

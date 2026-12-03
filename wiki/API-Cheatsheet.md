@@ -91,7 +91,8 @@ Limits: **5 MiB/file**, **1,000 files/namespace**
 
 ```
 GET /api/gallery                   → Browse the public gallery
-GET /api/gallery?search=query      → Search
+GET /api/gallery?q=query           → Search titles
+GET /api/gallery?type=image        → Filter by card type (html, markdown, site, file, pdf, ...)
 GET /api/stats                      → Platform statistics
 GET /api/limits                     → Current upload limits (bytes)
 GET /api/templates?q=wedding%20rsvp → Find an official template; POST a copy to its publishUrl
