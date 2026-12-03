@@ -486,7 +486,7 @@ info:
   summary: What a published page's own script calls to save and read visitor entries and files.
   termsOfService: https://brewpage.app/terms
   title: BrewPage Page data host API
-  version: 2.100.1
+  version: 2.105.0
 openapi: 3.1.0
 paths:
   /_bp/lambda/v1/{name}:

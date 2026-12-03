@@ -10,6 +10,10 @@ order: 5
 
 A create without `namespace` (or with an empty one) sends no `ns`: BrewPage chooses the private namespace instead of a new random `priv-*` one per publication, and the result returns it. Still unlisted and opened only by its link. The 2.1.2 tools no longer print the `namespace-defaulted` notice beside their own `Private:` line. 13 tools; names and arguments unchanged.
 
+## API contract 2.105.0 — private default without MCP note
+
+`info.description` drops "(MCP: a generated private namespace)": a create without `ns` is private and the answer names its namespace. 85 paths and 116 operations, unchanged; Page data host 17 operations.
+
 ## API contract 2.100.1 — promo chip `lambda`
 
 `GalleryPromoItem` feature chips add `lambda`: the template runs Brew Lambda server code. The template catalogue (`GET /api/templates`) adds `riddle-lock` and `wedding-guestbook`. 85 paths and 116 operations, unchanged; Page data host 17 operations.

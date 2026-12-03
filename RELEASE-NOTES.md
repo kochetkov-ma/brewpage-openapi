@@ -4,6 +4,11 @@
 
 - Publishing without a namespace no longer makes up a new random private namespace for each page: BrewPage chooses it, and the result tells you which one. Such pages stay private: unlisted, opened only by their link.
 
+## API contract 2.105.0 — 2026-12-03
+
+- Synced from the integration-tested contract of brewpage-app release v2.105.0 (source `ff9953f325d9b584b5d3799207577d17645270b5`, the tag), clean tree. 85 paths and 116 operations, unchanged; Page data host 17 operations.
+- The API description no longer says the MCP server picks a generated private namespace: a create without `ns` stays private and the answer names its namespace.
+
 ## API contract 2.100.1 — 2026-12-02
 
 - Synced from the integration-tested contract of brewpage-app release v2.100.1 (source `c2c6e2aa6a35a4eac01556f38ff79ae535a74de1`, the tag), clean tree. 85 paths and 116 operations, unchanged; Page data host 17 operations.
