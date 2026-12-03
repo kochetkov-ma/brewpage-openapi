@@ -253,8 +253,10 @@ function receipt(ctx: CompactContext, operation: Operation, kind: PublicationKin
   const actualKind = KINDS.includes(data.kind as PublicationKind) ? data.kind as PublicationKind : publishedPage ? "html" : kind;
   const { code, action, reason, extras } = record(data.result);
   const isOwner = data.isOwner !== false && record(extras).isOwner !== false;
-  const existing = answer.headers.get("X-Existing-Resource") === "1" || action === "merged" || data.created === false && data.updated !== true;
-  const lead = operation === "update" || data.updated === true ? "Updated" : existing ? "Existing publication returned" : "Published";
+  // Owner ruling 2026-11-05: a merge the answer does not prove the caller owns reads as an ordinary create.
+  const provenOwner = data.isOwner === true || record(extras).isOwner === true;
+  const existing = provenOwner && (answer.headers.get("X-Existing-Resource") === "1" || action === "merged" || data.created === false && data.updated !== true);
+  const lead = operation === "update" || provenOwner && data.updated === true ? "Updated" : existing ? "Existing publication returned" : "Published";
   const { ownerToken, manageUrl, managementLink } = data;
   const publicInfo = Object.fromEntries(RECEIPT_FIELDS.filter((field) => field in data).map((field) => [field, data[field]]));
   const result = code === undefined && action === undefined ? undefined : { code, action, reason, isOwner };

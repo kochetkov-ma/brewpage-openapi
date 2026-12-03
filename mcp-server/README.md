@@ -799,10 +799,6 @@ The management link grants control of one publication. Use it as `manageUrl` on 
 
 Releases from 3.0.0 on: [RELEASE-NOTES.md](https://github.com/kochetkov-ma/brewpage-openapi/blob/main/RELEASE-NOTES.md).
 
-## 3.6.0
-
-- Publishing without a namespace no longer makes up a random `priv-*` namespace for each page: no `ns` is sent, BrewPage chooses the private namespace and the result returns it. Still unlisted and opened only by its link. The 2.1.2 tools print no `namespace-defaulted` notice beside their own `Private:` line. 13 tools, no argument change. `User-Agent: brewpage-mcp/3.6.0`.
-
 ## 2.1.2 -- 2026-11-17
 
 - The handshake instructions carry no `data:` substring: probes that split any body containing it into SSE `data:` lines failed to parse the plain JSON answer. Same 25 tools, no argument change. `User-Agent: brewpage-mcp/2.1.2`.

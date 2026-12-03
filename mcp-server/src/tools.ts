@@ -660,6 +660,8 @@ function resolveNamespace(namespace?: string): string | undefined {
   return namespace && namespace.length > 0 ? namespace : undefined;
 }
 
+const EXISTING_RETURNED_LEAD = "Existing publication returned: same content, no new publication.";
+const EXISTING_UPDATED_LEAD = "Existing publication updated; the link stays.";
 const UNLISTED_NOTICE = "Private: not listed. Anyone with the link can open it.";
 const LISTABLE_HINT = " To be found, send namespace=public: gallery + Google, Bing & AI search.";
 
@@ -1127,14 +1129,26 @@ export function createServer(options: ServerOptions = {}): McpServer {
     sentState?: Record<string, unknown> | null;
     /** A site's first line, its lines after the title and the purpose of its owner token. */
     site?: { lead: string; details: string[]; purpose: string };
+    /** Answer headers: `X-Existing-Resource` marks a returned existing publication. */
+    headers?: Headers;
+  }
+
+  /** First line of a create, as the compact receipt. Owner ruling 2026-11-05: a merge the answer does not prove
+   *  the caller owns (`result.extras.isOwner`) reads as an ordinary create. */
+  function publishLead(data: Record<string, unknown>, headers: Headers | undefined, fresh: string): string {
+    const { action, extras } = (data.result !== null && typeof data.result === "object" ? data.result : {}) as { action?: unknown; extras?: { isOwner?: unknown } };
+    if (data.isOwner !== true && extras?.isOwner !== true) return fresh;
+    if (data.updated === true) return EXISTING_UPDATED_LEAD;
+    const existing = headers?.get("X-Existing-Resource") === "1" || action === "merged" || data.created === false;
+    return existing ? EXISTING_RETURNED_LEAD : fresh;
   }
 
   /** The one answer of every create: share link, then the private management link with the hand-over sentence. */
   function formatPublishResponse(data: Record<string, unknown>, answer: PublishAnswer = {}): string {
-    const { effectiveNamespace, sentOwnerToken, listable = true, requestedDomain, sentState, site } = answer;
+    const { effectiveNamespace, sentOwnerToken, listable = true, requestedDomain, sentState, site, headers } = answer;
     const lines = [
       ...credentialAlertLines(data),
-      site?.lead ?? `Published successfully!`,
+      publishLead(data, headers, site?.lead ?? `Published successfully!`),
       ``,
       `URL: ${data.link || data.url || "N/A"}`,
     ];
@@ -1239,7 +1253,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
         const res = await bpFetch(url, { method: "POST", headers, body: form });
         const data = await res.json().catch(() => null) as Record<string, unknown> | null;
         if (!res.ok) return failure(operation, res.status, data, undefined, res.headers);
-        return textResult(formatPublishResponse(data!, { ...answer,
+        return textResult(formatPublishResponse(data!, { ...answer, headers: res.headers,
           site: { lead: `Site published successfully!`, details: siteDetailLines(data!), purpose: "view info or delete this site" } }));
       }
 
@@ -1252,7 +1266,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
       const { ok, status, data, headers: answerHeaders } = await apiRequest("POST", path, body, headers);
 
       if (!ok) return failure("publish", status, data, undefined, answerHeaders);
-      return textResult(formatPublishResponse(data as Record<string, unknown>, answer));
+      return textResult(formatPublishResponse(data as Record<string, unknown>, { ...answer, headers: answerHeaders }));
     }
   );
 
@@ -1304,7 +1318,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
       const data = await res.json().catch(() => null);
 
       if (!res.ok) return failure("upload file", res.status, data, undefined, res.headers);
-      return textResult(formatPublishResponse(data as Record<string, unknown>, { effectiveNamespace, sentOwnerToken: owner }));
+      return textResult(formatPublishResponse(data as Record<string, unknown>, { effectiveNamespace, sentOwnerToken: owner, headers: res.headers }));
     }
   );
 
@@ -1531,7 +1545,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
       const data = await res.json().catch(() => null);
 
       if (!res.ok) return failure("publish JSON", res.status, data, undefined, res.headers);
-      return textResult(formatPublishResponse(data as Record<string, unknown>, { effectiveNamespace, sentOwnerToken: owner, listable: false }));
+      return textResult(formatPublishResponse(data as Record<string, unknown>, { effectiveNamespace, sentOwnerToken: owner, listable: false, headers: res.headers }));
     }
   );
 
@@ -1616,7 +1630,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
       );
 
       if (!ok) return failure("publish KV", status, data, undefined, answerHeaders);
-      return textResult(formatPublishResponse(data as Record<string, unknown>, { effectiveNamespace, sentOwnerToken: owner, listable: false }));
+      return textResult(formatPublishResponse(data as Record<string, unknown>, { effectiveNamespace, sentOwnerToken: owner, listable: false, headers: answerHeaders }));
     }
   );
 

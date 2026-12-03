@@ -365,6 +365,33 @@ for (const scenario of [
   });
 }
 
+const OWN_PAGE = { id: "aBcDeFgHiJ", namespace: "fixture-word", link: "https://brewpage.app/fixture-word/aBcDeFgHiJ", ownerToken: "fixture-owner", access: "unlisted" };
+const OWN_MERGE = { code: "duplicate", action: "merged", extras: { isOwner: true } };
+const OWNER_TOKEN_BLOCK = ["", "===================================", "OWNER TOKEN: fixture-owner", "===================================", "",
+  "IMPORTANT: Save your owner token! You need it to update or delete this resource later. It cannot be recovered if lost. Pass it as ownerToken on later publishes and updates."];
+const NOT_OWNER_BLOCK = ["", "No owner token returned for this publication; it cannot be edited or deleted with this call."];
+for (const scenario of [
+  { label: "a fresh create", status: 201, headers: {} as Record<string, string>, response: OWN_PAGE, lead: "Published successfully!", owner: OWNER_TOKEN_BLOCK },
+  { label: "a merge into the same owner's page", status: 200, headers: { "X-Existing-Resource": "1" }, response: { ...OWN_PAGE, result: OWN_MERGE },
+    lead: "Existing publication returned: same content, no new publication.", owner: OWNER_TOKEN_BLOCK },
+  { label: "an owned repost that replaced the content", status: 200, headers: { "X-Existing-Resource": "1" }, response: { ...OWN_PAGE, updated: true, result: OWN_MERGE },
+    lead: "Existing publication updated; the link stays.", owner: OWNER_TOKEN_BLOCK },
+  { label: "a merge into another owner's page", status: 200, headers: { "X-Existing-Resource": "1" },
+    response: { ...OWN_PAGE, result: { ...OWN_MERGE, extras: { isOwner: false } } }, lead: "Published successfully!", owner: NOT_OWNER_BLOCK },
+]) {
+  test(`publish_html answer leads with what happened for ${scenario.label}`, { timeout: 10_000 }, async (t) => {
+    // GIVEN the backend answer of an ns-less create.
+    const f = await fixture(t);
+    f.respond(scenario.status, scenario.response, scenario.headers);
+    // WHEN the caller publishes without a namespace.
+    const result = await f.call("publish_html", { content: "<h1>Fixture</h1>", ownerToken: "fixture-owner" });
+    // THEN only a proven owner reads that the page existed; another owner's page reads as an ordinary create (owner ruling 2026-11-05).
+    assert.deepEqual({ isError: result.isError, text: result.content[0].text }, { isError: undefined, text: [scenario.lead, "",
+      "URL: https://brewpage.app/fixture-word/aBcDeFgHiJ", "Namespace: fixture-word", "ID: aBcDeFgHiJ", ...scenario.owner,
+      "", LISTABLE_PRIVATE_LINE].join("\n") }, "the lead follows X-Existing-Resource, updated and the proven owner, as the compact receipt does");
+  });
+}
+
 for (const scenario of [
   { label: "explicit public", args: { namespace: "public" }, expectedNamespace: "public", query: ["ns"], password: undefined },
   { label: "explicit unlisted", args: { namespace: "fixture-private" }, expectedNamespace: "fixture-private", query: ["ns"], password: undefined },
