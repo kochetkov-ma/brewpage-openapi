@@ -47,7 +47,7 @@ export function serverInstructions(profile: Profile = LOCAL): string {
   return [
     "BrewPage publishes HTML, Markdown, sites, files, JSON and KV and returns a share link plus an owner token. Give the user the page link and the management link from the result; the management link is private: whoever has it can edit or delete the page and read what visitors saved. " +
       `Keep the owner token: it cannot be recovered, and every later call for that publication takes it as ownerToken${envDefault}.`,
-    "Shared arguments. namespace: public = listed in the gallery and sitemap and indexed by Google, Bing and AI search, for anything meant to be found; omitted = private (a generated priv-* namespace, unlisted, opened only by its link); JSON and KV are never listed. " +
+    "Shared arguments. namespace: public = listed in the gallery and sitemap and indexed by Google, Bing and AI search, for anything meant to be found; omitted = private (unlisted, opened only by its link); JSON and KV are never listed. " +
       "ttlDays: up to 30 days without an account, up to 90 with a free profile (an ownerToken held in the profile); omitted = the default. password: readers must enter it. " +
       "deliveryMode: path = a brewpage.app link, subdomain = the publication's own subdomain; omitted = chosen by type. Owner tokens and management links never go into published content; other secrets fit a private namespace plus a password.",
     "A page that must save what its visitors enter (form answers, guestbook, votes, scores, game progress) needs Page data, so read get_guide topic page-data BEFORE writing the page, then publish with the state argument. " +
@@ -113,7 +113,7 @@ function toolMeta(title: string, hints: ToolAnnotations) {
 
 const NAMESPACE_FORMAT = "A custom name: 1-32 of a-z, 0-9, hyphen.";
 const NAMESPACE_PUBLIC_REACH = "`public` for anything meant to be found or shared: listed in the gallery and sitemap, indexed by Google, Bing and AI search";
-const NAMESPACE_PRIVATE_DEFAULT = "Omit (default): private, a generated priv-* namespace, unlisted; the link still opens it. ";
+const NAMESPACE_PRIVATE_DEFAULT = "Omit (default): private, unlisted; the link still opens it. ";
 const NAMESPACE_REMINDER = "`public` = listed and indexed; omitted = private";
 /** Texts of the shared arguments, two per name: `instructions` = empty or a short reminder, `inline` = the whole fact. */
 const SHARED_TEXTS = {
@@ -145,6 +145,8 @@ const RENAME_NEEDS_PROFILE = "Rename needs a profile";
 const WARNING_CODES = new Set(["secret-detected"]);
 /** Live BrewPage token or manage link in public content: printed first as a security alert, never listed. */
 const CREDENTIAL_CODE = "credential-published";
+/** Not printed: the create answer's own private line says it with this server's `namespace` argument (the notice says `ns`). */
+const RESTATED_CODES = new Set(["namespace-defaulted"]);
 const CREDENTIAL_ALERT_TAIL = "Tell the user now: anyone with this link can use that token; they must remove it and reset it.";
 /** MCP type name -> REST path segment. */
 const TYPE_SEGMENTS: Record<string, string> = { html: "html", site: "sites", file: "files", json: "json", kv: "kv" };
@@ -653,19 +655,9 @@ function pageDataNext(operation: string, status: number, data: unknown, viaManag
 
 const PUBLIC_NAMESPACE = "public";
 
-/** Private namespace slug `priv-<6 lowercase-alphanumeric chars>` sent when the caller omits `namespace`. */
-function defaultPrivateNamespace(): string {
-  const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
-  let slug = "";
-  for (let i = 0; i < 6; i++) {
-    slug += alphabet[Math.floor(Math.random() * alphabet.length)];
-  }
-  return `priv-${slug}`;
-}
-
-/** Namespace sent to the API: the caller's value verbatim (including `public`), else a generated private slug. */
-function resolveNamespace(namespace?: string): string {
-  return namespace && namespace.length > 0 ? namespace : defaultPrivateNamespace();
+/** `ns` sent to the API: the caller's value verbatim (including `public`); omitted or `""` -> none, the backend chooses. */
+function resolveNamespace(namespace?: string): string | undefined {
+  return namespace && namespace.length > 0 ? namespace : undefined;
 }
 
 const UNLISTED_NOTICE = "Private: not listed. Anyone with the link can open it.";
@@ -705,7 +697,7 @@ function notices(data: Record<string, unknown>): Array<{ code: string; message: 
 /** Each tolerated-input adjustment, verbatim; the credential alert prints separately, first.
  * A page-data notice with an agent-side fix is followed by its next step. */
 function noticeLines(data: Record<string, unknown>, viaManageUrl = false): string[] {
-  return notices(data).filter((n) => n.code !== CREDENTIAL_CODE).flatMap((n) => {
+  return notices(data).filter((n) => n.code !== CREDENTIAL_CODE && !RESTATED_CODES.has(n.code)).flatMap((n) => {
     const next = PAGE_DATA_NOTICE_NEXT.get(n.code);
     const tail = n.code === NEEDS_SUBDOMAIN_CODE && viaManageUrl ? NEEDS_SUBDOMAIN_KEY_TAIL : "";
     return [`${WARNING_CODES.has(n.code) ? "WARNING" : "Notice"} (${n.code}): ${n.message}`, ...(next ? [next + tail] : [])];

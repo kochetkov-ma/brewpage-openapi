@@ -338,7 +338,7 @@ for (const [transport, connect] of [["stdio", stdio], ["HTTP", http]] as const) 
 const serverInstructions = (envDefault: string) => [
   "BrewPage publishes HTML, Markdown, sites, files, JSON and KV and returns a share link plus an owner token. Give the user the page link and the management link from the result; the management link is private: whoever has it can edit or delete the page and read what visitors saved. " +
     `Keep the owner token: it cannot be recovered, and every later call for that publication takes it as ownerToken${envDefault}.`,
-  "Shared arguments. namespace: public = listed in the gallery and sitemap and indexed by Google, Bing and AI search, for anything meant to be found; omitted = private (a generated priv-* namespace, unlisted, opened only by its link); JSON and KV are never listed. " +
+  "Shared arguments. namespace: public = listed in the gallery and sitemap and indexed by Google, Bing and AI search, for anything meant to be found; omitted = private (unlisted, opened only by its link); JSON and KV are never listed. " +
     "ttlDays: up to 30 days without an account, up to 90 with a free profile (an ownerToken held in the profile); omitted = the default. password: readers must enter it. " +
     "deliveryMode: path = a brewpage.app link, subdomain = the publication's own subdomain; omitted = chosen by type. Owner tokens and management links never go into published content; other secrets fit a private namespace plus a password.",
   "A page that must save what its visitors enter (form answers, guestbook, votes, scores, game progress) needs Page data, so read get_guide topic page-data BEFORE writing the page, then publish with the state argument. " +

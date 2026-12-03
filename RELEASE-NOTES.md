@@ -1,5 +1,9 @@
 # Release Notes
 
+## MCP 3.6.0 — No more random private namespaces
+
+- Publishing without a namespace no longer makes up a new random private namespace for each page: BrewPage chooses it, and the result tells you which one. Such pages stay private: unlisted, opened only by their link.
+
 ## API contract 2.100.1 — 2026-12-02
 
 - Synced from the integration-tested contract of brewpage-app release v2.100.1 (source `c2c6e2aa6a35a4eac01556f38ff79ae535a74de1`, the tag), clean tree. 85 paths and 116 operations, unchanged; Page data host 17 operations.

@@ -139,7 +139,7 @@ export interface CompactContext {
   publicOrigin: string;
   accountOrigin: string;
   accountActionUrl(input: string): string | undefined;
-  resolveNamespace(namespace?: string): string;
+  resolveNamespace(namespace?: string): string | undefined;
   siteForm(files: Array<{ path: string; content: string }>, stateText?: string, lambdaText?: string): FormData;
   readPart(value: string, offset?: number): { header: string[]; part: string } | { refusal: Refusal };
   api(method: string, path: string, body?: unknown, headers?: Record<string, string>, responseType?: "json" | "text"): Promise<ApiAnswer>;

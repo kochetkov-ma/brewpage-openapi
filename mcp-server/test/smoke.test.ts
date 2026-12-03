@@ -329,26 +329,46 @@ for (const scenario of [
   });
 }
 
-test("omitted namespace stays generated private and omitted delivery stays absent", { timeout: 10_000 }, async (t) => {
-  // GIVEN no visibility or delivery choice.
-  const f = await fixture(t);
-  f.respond(201, { ...NEW_RESPONSE, namespace: "priv-synthetic", requestedDeliveryMode: null, deliveryModeMatched: null, modeLocked: true, access: "unlisted" });
-  // WHEN HTML is published.
-  const result = await f.call("publish_html", { content: "<p>Unlisted fixture</p>" });
-  // THEN established private default remains independent of hosting.
-  const requestUrl = new URL(f.requests[0].url, f.baseUrl);
-  assert.match(requestUrl.searchParams.get("ns") ?? "", /^priv-[a-z0-9]{6}$/, "query namespace remains a generated private slug");
-  assert.equal(requestUrl.searchParams.has("ttl"), false, "omitted TTL retains the backend default");
-  assert.deepEqual(JSON.parse(f.requests[0].body), { content: "<p>Unlisted fixture</p>" }, "JSON contains only the supported content field");
-  assert.equal(f.requests[0].headers["x-password"], undefined, "omitted password remains absent");
-  assert.equal(f.requests[0].headers["x-delivery-mode"], undefined, "omission invents no requested mode");
-  assert.match(result.content[0].text, /Private: not listed\./, "private result retains its private notice");
-});
+const DEFAULTED_PAGE_NOTICE = { code: "namespace-defaulted",
+  message: "Published privately (no ns): unlisted, not indexed. Meant to be found? Send ns=public: gallery + Google, Bing & AI search; anyone can read it." };
+const DEFAULTED_DATA_NOTICE = { code: "namespace-defaulted",
+  message: "Published privately (no ns). JSON and KV are never listed in the gallery or indexed, in any namespace; anyone who has the link can open it." };
+const PRIVATE_LINE = "Private: not listed. Anyone with the link can open it.";
+const LISTABLE_PRIVATE_LINE = `${PRIVATE_LINE} To be found, send namespace=public: gallery + Google, Bing & AI search.`;
+for (const scenario of [
+  { tool: "publish_html", args: { content: "<p>Unlisted fixture</p>" }, segment: "html", notice: DEFAULTED_PAGE_NOTICE, privateLine: LISTABLE_PRIVATE_LINE },
+  { tool: "publish_html", args: { content: "<p>Unlisted fixture</p>", namespace: "" }, segment: "html", notice: DEFAULTED_PAGE_NOTICE, privateLine: LISTABLE_PRIVATE_LINE },
+  { tool: "publish_html", args: { files: [{ path: "index.html", content: "<h1>Fixture</h1>" }] }, segment: "sites", notice: DEFAULTED_PAGE_NOTICE, privateLine: LISTABLE_PRIVATE_LINE },
+  { tool: "publish_site", args: { entryContent: "<h1>Fixture</h1>" }, segment: "sites", notice: DEFAULTED_PAGE_NOTICE, privateLine: LISTABLE_PRIVATE_LINE },
+  { tool: "publish_file", args: { url: "SOURCE" }, segment: "files", notice: DEFAULTED_PAGE_NOTICE, privateLine: LISTABLE_PRIVATE_LINE },
+  { tool: "publish_json", args: { json: { value: 7 } }, segment: "json", notice: DEFAULTED_DATA_NOTICE, privateLine: PRIVATE_LINE },
+  { tool: "publish_kv", args: { key: "fixture", value: "7" }, segment: "kv", notice: DEFAULTED_DATA_NOTICE, privateLine: PRIVATE_LINE },
+]) {
+  test(`${scenario.tool} ${JSON.stringify(Object.keys(scenario.args))} without namespace sends no ns and states privacy once in MCP words`, { timeout: 10_000 }, async (t) => {
+    // GIVEN no visibility or delivery choice, and a backend that picks the owner's namespace and says so in a notice.
+    const f = await fixture(t);
+    f.respond(201, { ...NEW_RESPONSE, namespace: "fixture-word", requestedDeliveryMode: null, deliveryModeMatched: null, modeLocked: true, access: "unlisted",
+      notices: [scenario.notice, { code: "ttl-clamped", message: "TTL clamped." }] });
+    // WHEN the legacy create runs.
+    const args = scenario.tool === "publish_file" ? { url: `${f.baseUrl}/source-file` } : scenario.args;
+    const result = await f.call(scenario.tool, args);
+    // THEN the backend picks the namespace, the answer names it and only its own private line speaks of it.
+    const request = f.requests.at(-1)!;
+    const requestUrl = new URL(request.url, f.baseUrl);
+    const lines = result.content[0].text.split("\n");
+    assert.deepEqual({ isError: result.isError, path: requestUrl.pathname, query: Object.fromEntries(requestUrl.searchParams), deliveryMode: request.headers["x-delivery-mode"],
+      namespace: lines.filter((line) => line.startsWith("Namespace: ")), notices: lines.filter((line) => /^(Notice|WARNING) \(/.test(line)),
+      privateLines: lines.filter((line) => line.startsWith("Private: ")) },
+    { isError: undefined, path: `/api/${scenario.segment}`, query: {}, deliveryMode: undefined, namespace: ["Namespace: fixture-word"],
+      notices: ["Notice (ttl-clamped): TTL clamped."], privateLines: [scenario.privateLine] },
+    "omitted namespace leaves ns to the backend; namespace-defaulted is restated by the private line, other notices stay");
+  });
+}
 
 for (const scenario of [
   { label: "explicit public", args: { namespace: "public" }, expectedNamespace: "public", query: ["ns"], password: undefined },
   { label: "explicit unlisted", args: { namespace: "fixture-private" }, expectedNamespace: "fixture-private", query: ["ns"], password: undefined },
-  { label: "generated unlisted default", args: {}, expectedNamespace: undefined, query: ["ns"], password: undefined },
+  { label: "omitted (backend default)", args: {}, expectedNamespace: null, query: [], password: undefined },
   { label: "protected and dated public", args: { namespace: "public", password: "fixture-password", ttlDays: 7 }, expectedNamespace: "public", query: ["ns", "ttl=7"], password: "fixture-password" },
 ]) {
   test(`publish_file transports ${scenario.label} namespace as ns query without changing multipart file`, { timeout: 10_000 }, async (t) => {
@@ -361,7 +381,7 @@ for (const scenario of [
     const request = f.requests[1];
     const requestUrl = new URL(request.url, f.baseUrl);
     const actualNamespace = requestUrl.searchParams.get("ns");
-    assert.match(actualNamespace ?? "", scenario.expectedNamespace === undefined ? /^priv-[a-z0-9]{6}$/ : new RegExp(`^${scenario.expectedNamespace}$`), "requested or generated namespace reaches the backend ns parameter");
+    assert.equal(actualNamespace, scenario.expectedNamespace, "a requested namespace reaches the backend ns parameter verbatim; an omitted one sends none");
     const query = [...requestUrl.searchParams].map(([key, value]) => key === "ns" ? key : `${key}=${value}`);
     assert.deepEqual({ method: request.method, path: requestUrl.pathname, query, password: request.headers["x-password"], deliveryMode: request.headers["x-delivery-mode"] },
       { method: "POST", path: "/api/files", query: scenario.query, password: scenario.password, deliveryMode: undefined }, "only the sent settings reach the upload, and no mode");
@@ -1799,7 +1819,7 @@ const PAGE_DATA_TOOL_CALLS = [
 ];
 
 for (const scenario of [
-  { label: "an html management link alone", env: {}, address: { manageUrl: MANAGE_LINK }, path: STATE_PATH, owner: null, key: MANAGE_KEY },
+  { label: "an html management link alone", env: {} as Record<string, string>, address: { manageUrl: MANAGE_LINK }, path: STATE_PATH, owner: null, key: MANAGE_KEY },
   { label: "a site management link next to equal namespace and id, an ownerToken argument and the env default", env: { BREWPAGE_OWNER_TOKEN: ENV_TOKEN },
     address: { manageUrl: MANAGE_LINK_SITE, namespace: "my ns", id: "aBcDeFgHiJ", ownerToken: PAGE_TOKEN }, path: "/api/my%20ns/aBcDeFgHiJ/state", owner: null, key: MANAGE_KEY },
   { label: "namespace and id with the env default token", env: { BREWPAGE_OWNER_TOKEN: ENV_TOKEN },

@@ -183,19 +183,19 @@ test("Issued private values reach structuredContent exactly when the text hands 
 });
 
 test("Only compact creation treats an empty namespace like the private default", async () => {
-  // GIVEN the exact requested HTML and a receipt that reflects the namespace sent on the wire.
+  // GIVEN the exact requested HTML and a backend that picks the owner's private word when no ns arrives.
   const content = "<h1>Meetup notes</h1>";
   const effects: unknown[] = [];
   const fetch: typeof globalThis.fetch = async (url, init) => {
     const target = new URL(String(url));
-    const namespace = target.searchParams.get("ns") ?? "";
-    const visibility = /^priv-[a-z0-9]{6}$/.test(namespace) ? "private" : namespace;
-    effects.push({ method: init?.method, route: target.pathname, visibility, body: parseBody(init?.body), verbatim: target.searchParams.get("verbatim") });
+    const sent = target.searchParams.get("ns");
+    const namespace = sent ?? "fixture-word";
+    effects.push({ method: init?.method, route: target.pathname, ns: sent, body: parseBody(init?.body), verbatim: target.searchParams.get("verbatim") });
     return Response.json({ namespace, id, kind: "html", link: `${origin}/${namespace}/${id}`, listed: namespace === "public" }, { status: 201 });
   };
   const cases = [
-    { tool: "publish", args: { content }, namespace: /^priv-[a-z0-9]{6}$/ },
-    { tool: "publish", args: { content, namespace: "" }, namespace: /^priv-[a-z0-9]{6}$/ },
+    { tool: "publish", args: { content }, namespace: /^fixture-word$/ },
+    { tool: "publish", args: { content, namespace: "" }, namespace: /^fixture-word$/ },
     { tool: "publish", args: { content, namespace: "public" }, namespace: /^public$/ },
     { tool: "publish", args: { content, namespace: " " }, namespace: undefined },
     { tool: "publish", args: { content, namespace: "public/path" }, namespace: undefined },
@@ -209,8 +209,8 @@ test("Only compact creation treats an empty namespace like the private default",
   }
   // THEN the rejected forms cause zero effects and the accepted forms keep the requested material.
   const write = { method: "POST", route: "/api/html", body: { content }, verbatim: "true" };
-  assert.deepEqual(effects, [{ ...write, visibility: "private" }, { ...write, visibility: "private" }, { ...write, visibility: "public" }],
-    "only explicit public intent selects the public namespace");
+  assert.deepEqual(effects, [{ ...write, ns: null }, { ...write, ns: null }, { ...write, ns: "public" }],
+    "omitted and empty namespaces send no ns; only explicit public intent selects the public namespace");
 });
 
 test("Empty signed creates leave namespace resolution to the same owning account for every kind", async () => {
@@ -345,8 +345,6 @@ test("The public shortcut selects the namespace consistently without changing pu
   ];
   const cases = (["unsigned", "account"] as const).flatMap((authority) =>
     kindCases.map((row) => ({ ...row, authority, proof: authority === "unsigned" && row.kind === "file" ? owner : null })));
-  const nsPattern = /^priv-[a-z0-9]{6}$/;
-  const normalized = (name: unknown) => typeof name === "string" && nsPattern.test(name) ? "generated-private" : name;
   const backendReceipt = (kind: keyof typeof artifacts, namespace: string, confirmedState: boolean) => ({
     namespace, id, kind, link: `${origin}/${namespace}/${id}`,
     listed: artifacts[kind].listable && namespace === "public", listable: artifacts[kind].listable,
@@ -372,9 +370,8 @@ test("The public shortcut selects the namespace consistently without changing pu
       authority,
       async fetch(url, init) {
         const request = new Request(url, init), target = new URL(request.url);
-        returnedNamespace = target.searchParams.get("ns") ?? "";
-        const query = [...target.searchParams].map(([key, value]) => [key, key === "ns" ? normalized(value) : value]);
-        effects.push(["REST", request.method, target.origin, target.pathname, query, await requestBody(request, init?.body),
+        returnedNamespace = target.searchParams.get("ns") ?? "fixture-word";
+        effects.push(["REST", request.method, target.origin, target.pathname, [...target.searchParams], await requestBody(request, init?.body),
           request.headers.get("X-Owner-Token"), request.headers.get("X-Manage-Key")]);
         return Response.json(backendReceipt(kind, returnedNamespace, confirmedState), { status: 201 });
       },
@@ -389,26 +386,21 @@ test("The public shortcut selects the namespace consistently without changing pu
         return new Blob([notes.text], { type: notes.type });
       },
     });
-    const result = answer.structuredContent;
-    const generated = returnedNamespace !== undefined && nsPattern.test(returnedNamespace);
-    return { row: label(row), effects, error: answer.isError, result: result && {
-      ...result,
-      namespace: generated && result.namespace === returnedNamespace ? "generated-private" : result.namespace,
-      link: generated && result.link === `${origin}/${returnedNamespace}/${id}` ? `${origin}/generated-private/${id}` : result.link,
-    } };
+    return { row: label(row), effects, error: answer.isError, result: answer.structuredContent };
   }));
 
   // THEN every accepted write retains its original wire, and conflicts leave the effect trace empty.
   const expected = cases.map((row) => {
     const { authority, kind, proof } = row, artifact = artifacts[kind], signed = authority === "account";
-    const namespace = row.expected === "default" ? signed ? "priv-account" : "generated-private" : row.expected;
+    const defaulted = row.expected === "default";
+    const namespace = defaulted ? signed ? "priv-account" : "fixture-word" : row.expected;
     const confirmedState = "state" in artifact.input;
     const effects = [
       ...(kind === "file" ? [["download", url]] : []),
       signed
         ? ["bridge", kind === "file" ? "publish_file" : "publish",
-          { kind, ...artifact.bridge, ...(row.expected === "default" ? {} : { namespace }) }, false, kind === "file" ? notes : undefined]
-        : ["REST", "POST", origin, `/api/${artifact.segment}`, [["ns", namespace], ...artifact.query], artifact.rest, proof, null],
+          { kind, ...artifact.bridge, ...(defaulted ? {} : { namespace }) }, false, kind === "file" ? notes : undefined]
+        : ["REST", "POST", origin, `/api/${artifact.segment}`, [...(defaulted ? [] : [["ns", namespace]]), ...artifact.query], artifact.rest, proof, null],
     ];
     return row.expected === "refuse" ? { row: label(row), effects: [], error: true, result: undefined }
       : { row: label(row), effects, error: undefined, result: {
@@ -574,7 +566,7 @@ test("Invalid title assertions stop before publishing or downloading and remain 
   const results = await Promise.all(rows.map(async (row) => {
     const effects: unknown[] = [];
     const answer = await call(row.tool, row.args, {
-      authority: row.authority,
+      authority: "authority" in row ? row.authority : undefined,
       async fetch(url, init) { effects.push(["HTTP", String(url), init?.method]); throw new Error("Unexpected HTTP operation"); },
       async bridge(operation, args) { effects.push(["bridge", operation, args]); throw new Error("Unexpected account operation"); },
       async compactFetchSource(url) { effects.push(["download", url]); throw new Error("Unexpected source fetch"); },
