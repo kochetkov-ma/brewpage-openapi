@@ -1,0 +1,129 @@
+name: Yandex Container Registry
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('Copy {0} to Yandex', inputs.version) || format('Copy after {0}', github.event.workflow_run.display_title) }}
+
+# Standalone: copies the released GHCR image byte-for-byte (same digest) for the Yandex Cloud Marketplace.
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Released brewpage-mcp version to copy, e.g. 3.6.1 (needs its GitHub Release)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+# Marketplace layout: cr.yandex/<registry-id>/<vendor>/<product>/<component>:<tag>, never `latest`.
+env:
+  SOURCE_IMAGE: ghcr.io/kochetkov-ma/brewpage-mcp
+  YC_REGISTRY_HOST: cr.yandex
+  YC_IMAGE_PATH: brewpage/brewpage-mcp/server
+  CRANE_VERSION: 0.22.1
+  CRANE_SHA256: 0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0
+
+concurrency:
+  group: yandex-registry
+  cancel-in-progress: false
+
+jobs:
+  copy:
+    # Only the publishing run (hosted qualification passed, GitHub Release made), never the tag build.
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || (github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check Yandex secrets
+        id: secrets
+        env:
+          YC_SA_KEY_JSON: ${{ secrets.YC_SA_KEY_JSON }}
+          YC_REGISTRY_ID: ${{ secrets.YC_REGISTRY_ID }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$YC_SA_KEY_JSON" || -z "$YC_REGISTRY_ID" ]]; then
+            echo '::notice title=Yandex copy skipped::YC_SA_KEY_JSON or YC_REGISTRY_ID is not set'
+            echo 'ready=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          [[ "$YC_REGISTRY_ID" =~ ^[a-z0-9]{20}$ ]] || { echo '::error::YC_REGISTRY_ID is not a registry id'; exit 1; }
+          echo 'ready=true' >> "$GITHUB_OUTPUT"
+
+      - name: Resolve the released version
+        id: version
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_VERSION: ${{ inputs.version }}
+          RUN_TITLE: ${{ github.event.workflow_run.display_title }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            VERSION="$INPUT_VERSION"
+          elif [[ "$RUN_TITLE" =~ ^Publish\ v([0-9]+\.[0-9]+\.[0-9]+)\ at\ [0-9a-f]{40}$ ]]; then
+            VERSION="${BASH_REMATCH[1]}"
+          else
+            echo '::error::Release run title does not name a published version'
+            exit 1
+          fi
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo '::error::Expected an exact X.Y.Z version'; exit 1; }
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$VERSION" > "$RUNNER_TEMP/release.json"
+          jq -e '.draft == false and .prerelease == false' "$RUNNER_TEMP/release.json" > /dev/null || {
+            echo "::error::v$VERSION has no published GitHub Release"
+            exit 1
+          }
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Install pinned crane
+        if: steps.secrets.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          ARCHIVE=go-containerregistry_Linux_x86_64.tar.gz
+          curl -fsSL -o "$RUNNER_TEMP/$ARCHIVE" "https://github.com/google/go-containerregistry/releases/download/v${CRANE_VERSION}/${ARCHIVE}"
+          echo "${CRANE_SHA256}  $RUNNER_TEMP/$ARCHIVE" | sha256sum --check --strict -
+          mkdir "$RUNNER_TEMP/crane"
+          tar -xzf "$RUNNER_TEMP/$ARCHIVE" -C "$RUNNER_TEMP/crane" crane
+          echo "$RUNNER_TEMP/crane" >> "$GITHUB_PATH"
+
+      - name: Copy the GHCR digest to Yandex Container Registry
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          YC_SA_KEY_JSON: ${{ secrets.YC_SA_KEY_JSON }}
+          YC_REGISTRY_ID: ${{ secrets.YC_REGISTRY_ID }}
+        run: |
+          set -euo pipefail
+          DIGEST=$(crane digest "${SOURCE_IMAGE}:${VERSION}")
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
+          SOURCE="${SOURCE_IMAGE}:${VERSION}@${DIGEST}"
+          crane config "$SOURCE" > "$RUNNER_TEMP/config.json"
+          jq -e --arg v "$VERSION" '.config.Labels["org.opencontainers.image.version"] == $v' "$RUNNER_TEMP/config.json" > /dev/null || {
+            echo '::error::GHCR image label version differs from the release'
+            exit 1
+          }
+          TARGET="${YC_REGISTRY_HOST}/${YC_REGISTRY_ID}/${YC_IMAGE_PATH}:${VERSION}"
+          printf '%s' "$YC_SA_KEY_JSON" | docker login --username json_key --password-stdin "$YC_REGISTRY_HOST"
+          trap 'docker logout "$YC_REGISTRY_HOST" >/dev/null' EXIT
+          if crane digest "$TARGET" > "$RUNNER_TEMP/existing" 2> "$RUNNER_TEMP/existing.err"; then
+            [[ "$(cat "$RUNNER_TEMP/existing")" == "$DIGEST" ]] || {
+              echo '::error::Yandex tag exists with another digest; tags are immutable, nothing overwritten'
+              exit 1
+            }
+            echo "::notice::${VERSION} already in Yandex with the GHCR digest, copy skipped"
+          elif grep -qiE 'MANIFEST_UNKNOWN|NAME_UNKNOWN|not found' "$RUNNER_TEMP/existing.err"; then
+            crane copy "$SOURCE" "$TARGET"
+          else
+            cat "$RUNNER_TEMP/existing.err"
+            echo '::error::Yandex manifest lookup failed; copy stopped'
+            exit 1
+          fi
+          COPIED=$(crane digest "$TARGET")
+          [[ "$COPIED" == "$DIGEST" ]] || { echo "::error::Yandex digest ${COPIED} != GHCR ${DIGEST}"; exit 1; }
+          {
+            echo '### brewpage-mcp in Yandex Container Registry'
+            echo "- Source: \`${SOURCE}\`"
+            echo "- Target: \`${YC_REGISTRY_HOST}/<registry-id>/${YC_IMAGE_PATH}:${VERSION}@${COPIED}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

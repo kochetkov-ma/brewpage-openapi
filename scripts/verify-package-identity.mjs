@@ -20,6 +20,9 @@ const gemini = read('gemini-extension.json');
 assert.equal(gemini.version, manifest.version, 'gemini-extension.json version must match package');
 assert.deepEqual(gemini.mcpServers.brewpage.args, ['-y', `${manifest.name}@${manifest.version}`],
   'gemini-extension.json must pin the package version');
+const yandex = readFileSync(new URL('../mcp-server/yandex-cloud/docker-compose.yaml', import.meta.url), 'utf8');
+assert.deepEqual([...yandex.matchAll(/^\s+image: ghcr\.io\/kochetkov-ma\/brewpage-mcp:(\S+)$/gm)].map((m) => m[1]), [manifest.version],
+  'mcp-server/yandex-cloud/docker-compose.yaml must pin the package version');
 const source = readFileSync(new URL('../mcp-server/src/tools.ts', import.meta.url), 'utf8');
 assert.match(source, /const VERSION = \(JSON\.parse\(readFileSync\(new URL\("\.\.\/package\.json", import\.meta\.url\), "utf8"\)\) as \{ version: string \}\)\.version;/,
   'MCP source must read its version from the package manifest');
