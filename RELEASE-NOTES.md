@@ -5,6 +5,7 @@
 - Give your assistant any BrewPage address, whether a subdomain, a named link or your own domain, and it reads the page the way your browser opens it. No owner token needed to read.
 - Changing or deleting still needs your account or the page's owner token; a link alone never manages a page.
 - When a link does not open, the assistant now says so plainly instead of guessing other addresses.
+- Fewer dead ends when the assistant mixes up a link, a page id or the management link: it now works out what you meant.
 
 ## MCP 3.7.0 — Run your own copy of the server
 

@@ -9,6 +9,7 @@ import { registerAccountGuides, selfHostedSignInHint } from "./compact/account-g
 import { ACCOUNT_LINK_NEEDS_ACCOUNT, DEFAULT_ACCOUNT_ORIGIN, fromAccountLink } from "./compact/account-url.js";
 import { legacyAccountScopes, signedLegacyCall, type CompactDispatch } from "./compact/legacy-account.js";
 import { READ_MISS } from "./compact/links.js";
+import { linkFromTargetFields, settleTarget } from "./compact/target-tolerance.js";
 import { registerPageData } from "./compact/page-data.js";
 import { registerPublications } from "./compact/publications.js";
 import { registerSettingsDomains, settingsConfirmed, SETTINGS_OUTCOME_UNKNOWN } from "./compact/settings-domains.js";
@@ -909,6 +910,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
   const fetchSource = options.fetchSource ?? ((url: string) => plainFetchSource(url, userAgent));
   const compactSource = options.compactFetchSource ?? options.fetchSource ?? ((url: string, signal?: AbortSignal) => plainFetchSource(url, userAgent, signal));
   const publicOrigin = options.publicOrigin ?? baseUrl;
+  const contentHost = new URL(publicOrigin).host;
   const accountOrigin = new URL(options.accountOrigin ?? DEFAULT_ACCOUNT_ORIGIN).origin;
   const apiFetch = options.fetch ?? fetch;
   const catalog = profile.tools ? "legacy" : options.catalog ?? "compact";
@@ -946,7 +948,12 @@ export function createServer(options: ServerOptions = {}): McpServer {
     handler: (args: z.infer<z.ZodObject<Shape>>, cachedCall: boolean) => ToolAnswer | Promise<ToolAnswer>): void {
     if (compactCatalog.has(name)) throw new Error(`Duplicate compact tool ${name}`);
     const { inputSchema, hidden = [], oauthScopes, ...listing } = spec;
-    const schema = advertised(z.strictObject(inputSchema), hidden, false);
+    const lean = advertised(z.strictObject(inputSchema), hidden, false);
+    // Target tools take a misplaced URL or host label as `link`; the advertised schema stays as cached clients know it.
+    const tolerant = Object.hasOwn(inputSchema, "link");
+    const schema: StandardSchemaWithJSON = tolerant ? { "~standard": { ...lean["~standard"],
+      validate: (args) => lean["~standard"].validate(linkFromTargetFields(args, contentHost)),
+    } } : lean;
     const scopes = oauthScopes ?? toolAuthority(name, {}).scopes;
     const meta = { securitySchemes: [{ type: "noauth" }, { type: "oauth2", scopes }] };
     compactCatalog.set(name, descriptor(name, listing, schema, meta));
@@ -955,7 +962,8 @@ export function createServer(options: ServerOptions = {}): McpServer {
       const linked = fromAccountLink(name, sent, accountOrigin);
       if (linked && "refusal" in linked) return refused(name, linked.refusal);
       if (linked && authority !== "account") return refused(name, ACCOUNT_LINK_NEEDS_ACCOUNT);
-      const args = linked ? linked.args : sent;
+      const settled = tolerant && !linked ? settleTarget(sent, (link) => compactManageTarget(link, publicOrigin)) : { args: linked ? linked.args : sent, notices: [] };
+      const { args, notices } = settled;
       const selection = toolAuthority(name, args, accountOrigin);
       if (selection.accountOnly && authority !== "account") {
         if (args.ownerToken !== undefined || args.manageUrl !== undefined) {
@@ -963,7 +971,9 @@ export function createServer(options: ServerOptions = {}): McpServer {
         }
         return missingAccount(selection.scopes);
       }
-      return answered(name, () => handler(args as z.infer<z.ZodObject<Shape>>, cachedCall));
+      const answer = await answered(name, () => handler(args as z.infer<z.ZodObject<Shape>>, cachedCall));
+      if (!notices.length || answer.content[0]?.type !== "text") return answer;
+      return { ...answer, content: [{ ...answer.content[0], text: [answer.content[0].text, ...notices].join("\n") }, ...answer.content.slice(1)] };
     };
     compact.set(name, { schema, run });
     const old = legacy.get(name);

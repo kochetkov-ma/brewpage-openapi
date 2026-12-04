@@ -2,6 +2,7 @@ import { z } from "zod";
 import { bridgeOutcomeUnknown, isClientAbort, type ApiAnswer, type BridgeInputs, type CompactContext, type OwnerProof, type PublicationKind, type Refusal, type Target } from "./context.js";
 // Functions only: secret.js imports this module too, so no value of it may run at load time here.
 import { secretItemAnswer, selectSecret } from "./secret.js";
+import { KV_NAMESPACE_NEEDED } from "./target-tolerance.js";
 import { ID_OR_REF_TEXT, ID_TEXT, LINK_MIXED, linkConflict, NAMESPACE_TEXT, OWNER_PROOF_NEEDED, ownerLink, readMiss, resolveLink } from "./links.js";
 
 const PUBLICATION_KINDS = ["html", "site", "file", "json", "kv"] as const;
@@ -110,6 +111,7 @@ export function resolveOwnerAddress(context: CompactContext, args: OwnerAddress,
     const { key, ...target } = parsed;
     return { target, proof: { manageKey: key } };
   }
+  if (kind === "kv" && !namespace && id) return { refusal: KV_NAMESPACE_NEEDED };
   if (!namespace || !id || (requireKind && !kind)) {
     return { refusal: { why: "The publication address is incomplete.", next: `Send its link, ${requireKind ? "kind, " : ""}namespace and id from the receipt, or the private manageUrl. Unsure? get_guide topic=links.` } };
   }

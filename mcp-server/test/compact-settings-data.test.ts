@@ -76,7 +76,7 @@ test("Compact publication settings preserve applied effects and isolate disrupti
       const { fetch, calls } = fixture();
       const invalid = [
         { ...target, action: "rotate_link", listed: false },
-        { ...target, manageUrl, title: "Dinner" },
+        { ...target, id: "OTHER12345", manageUrl, title: "Dinner" },
         { manageUrl: manageUrl.replace("brewpage.app", "example.org"), title: "Dinner" },
         { manageUrl, kind: "site", title: "Dinner" },
       ];

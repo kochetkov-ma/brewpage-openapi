@@ -4,6 +4,7 @@ import { bridgeOutcomeUnknown } from "./auth.js";
 import { isClientAbort, type ApiAnswer, type BridgeInputs, type CompactContext, type PublicationKind, type Refusal, type Target } from "./context.js";
 import { matchesHtmlHeadTitle } from "./html-title.js";
 import { publishSecret, secretItemAnswer, secretListPath, selectSecret, SECRET_MAX_VIEWS, SECRET_NOTE_MAX, SECRET_TTLS } from "./secret.js";
+import { KV_NAMESPACE_NEEDED } from "./target-tolerance.js";
 import { ID_OR_REF_TEXT, linkConflict, NAMESPACE_TEXT, OWNER_PROOF_NEEDED, ownerLink, PASSWORD_ASK, readerLink, readMiss, resolveLink, TARGET_NEXT, type ResolvedLink } from "./links.js";
 import { LINK_NAME_KINDS, linkNameNeedsProfile } from "./settings-domains.js";
 
@@ -158,8 +159,9 @@ function selectTarget(ctx: CompactContext, args: TargetFields, proof: "reader" |
   const { kind, namespace, id, manageUrl, ownerToken } = args;
   if (kind === "secret") return { why: "This operation is unavailable for a secret.", next: "Use read_publication, publication_settings or delete_publication." };
   if (manageUrl !== undefined) {
+    // Matching fields and a token beside the link were dropped before the handler: what is left contradicts it.
     if (kind !== undefined || namespace !== undefined || id !== undefined || ownerToken !== undefined) {
-      return { why: "`manageUrl` was mixed with a target or owner token.", next: "Use the private management link alone." };
+      return { why: "kind, namespace or id contradict `manageUrl`.", next: "Use the private management link alone." };
     }
     // Every caller passes "owner" with a management link, so a reader branch here would be unreachable.
     const managed = ctx.manageTarget(manageUrl);
@@ -170,6 +172,7 @@ function selectTarget(ctx: CompactContext, args: TargetFields, proof: "reader" |
     }
     return { target, headers: { "X-Manage-Key": key } };
   }
+  if (kind === "kv" && namespace === undefined && id !== undefined) return KV_NAMESPACE_NEEDED;
   if (kind === undefined || namespace === undefined || id === undefined) {
     return { why: "The publication target is incomplete.", next: `${TARGET_NEXT} Receipt example: {"kind":"html","namespace":"public","id":"DEMO123456"}.` };
   }

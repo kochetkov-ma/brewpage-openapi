@@ -151,6 +151,11 @@ export function stdioResource(baseUrl: string, configuredResource?: string): URL
   }
 }
 
+/** Why stdio off brewpage.app can't merge Page data settings, and the atomic route that still works. */
+export const MERGE_UNAVAILABLE = "This server is not connected to https://brewpage.app/mcp, so it can't merge Page data settings in one safe step. " +
+  "Instead send update_publication with the page's current content (read_publication view source; a site: all its files) plus `state`: " +
+  "it changes only the lists `state` names. Unsure? get_guide topic=page-data.";
+
 export function createStdioBridge(baseUrl: string, configuredResource?: string, request: typeof fetch = fetch): Bridge {
   const resource = stdioResource(baseUrl, configuredResource);
   const reply = (status: number, data: unknown): ApiAnswer => ({ ok: status === 200, status, data, headers: new Headers() });
@@ -159,7 +164,8 @@ export function createStdioBridge(baseUrl: string, configuredResource?: string, 
     checkCancellation(signal);
     const proof = options && "proof" in options ? options.proof : undefined;
     if (operation !== "merge_page_data" || !proof || !resource || !("kind" in args) || args.kind === undefined) {
-      return reply(503, { code: "merge_unavailable", message: "Open the trusted BrewPage HTTP connection to change Page data settings." });
+      // Deliberate: the merge is one server transaction; a GET-then-PATCH from here could drop a concurrent change.
+      return reply(503, { code: "merge_unavailable", message: MERGE_UNAVAILABLE });
     }
     const target = args as BridgeInputs["merge_page_data"];
     const segment = target.kind === "site" ? "sites" : "html";

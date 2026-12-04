@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/server";
 import { createServer, type ServerOptions } from "../src/tools.js";
-import { createBridge } from "../src/compact/auth.js";
+import { createBridge, createStdioBridge, MERGE_UNAVAILABLE } from "../src/compact/auth.js";
+import { KV_NAMESPACE_NEEDED, MANAGE_URL_WINS, NAMESPACE_DEFAULTED } from "../src/compact/target-tolerance.js";
 import type { ToolAnswer } from "../src/compact/context.js";
 
 const origin = "https://brewpage.app";
@@ -802,7 +803,7 @@ test("Compact publication reads preserve continuation and rejected proof never t
 
   const denied = [
     { label: "foreign management origin", tool: "delete_publication", args: { manageUrl: siteManageUrl.replace(origin, "https://foreign.example.org") } },
-    { label: "conflicting management target", tool: "delete_publication", args: { manageUrl, namespace: "public", id } },
+    { label: "conflicting management target", tool: "delete_publication", args: { manageUrl, namespace: "public", id: "OTHER12345" } },
     { label: "kind-incompatible write payload", tool: "publish", args: { content: "hello", url: "https://files.example.org/notes.md" } },
     { label: "explicit rejected owner proof", tool: "publish", args: { content: "hello", ownerToken: owner } },
   ];
@@ -1040,4 +1041,60 @@ test("A link names the target of an owner change but never proves ownership", as
     assert.deepEqual({ calls, isError: result.isError, head: result.content[0].text.split("\n")[0] }, row.expected,
       "A link alone is no owner proof; the token goes only to the owner route");
   });
+});
+
+test("Near-miss targets: a URL in id or namespace reads as link, a missing namespace is public, manageUrl wins", async (t) => {
+  const htmlRead = `GET /api/html/public/${id}`;
+  const linkText = (address: string) => `${READ_HEAD}\n{"kind":"html","link":"${address}","contentType":"text/html"}\n<h1>Hi</h1>`;
+  const deleted = () => Response.json({ deleted: true });
+  const rows = [
+    { name: "host token as id reads as its link", tool: "read_publication", args: { kind: "html", namespace: "priv-ab12cd", id: "priv-ab12cd-c7k2v9m4t8" },
+      routes: { [resolvePath(hiddenLink)]: resolvedAs({ namespace: "priv-ab12cd", link: hiddenLink }), [`GET /api/html/priv-ab12cd/${id}`]: page },
+      expected: { calls: [[resolvePath(hiddenLink), null, null, null], [`GET /api/html/priv-ab12cd/${id}`, null, null, null]], isError: undefined, text: linkText(hiddenLink) } },
+    { name: "URL as id reads as its link", tool: "read_publication", args: { kind: "html", id: pageLink },
+      routes: { [resolvePath(pageLink)]: resolvedAs(), [htmlRead]: page },
+      expected: { calls: [[resolvePath(pageLink), null, null, null], [htmlRead, null, null, null]], isError: undefined, text: linkText(pageLink) } },
+    { name: "host as namespace reads as its link", tool: "read_publication", args: { namespace: "c7k2v9m4t8.brewpage.app", id },
+      routes: { [resolvePath(pageLink)]: resolvedAs(), [htmlRead]: page },
+      expected: { calls: [[resolvePath(pageLink), null, null, null], [htmlRead, null, null, null]], isError: undefined, text: linkText(pageLink) } },
+    { name: "bare id stays an id", tool: "read_publication", args: { kind: "html", namespace: "public", id }, routes: { [htmlRead]: page },
+      expected: { calls: [[htmlRead, null, null, null]], isError: undefined,
+        text: `${READ_HEAD}\n{"kind":"html","namespace":"public","id":"${id}","contentType":"text/html"}\n<h1>Hi</h1>` } },
+    { name: "kind and id without namespace read under public with a notice", tool: "read_publication", args: { kind: "html", id }, routes: { [htmlRead]: page },
+      expected: { calls: [[htmlRead, null, null, null]], isError: undefined,
+        text: `${READ_HEAD}\n{"kind":"html","namespace":"public","id":"${id}","contentType":"text/html"}\n<h1>Hi</h1>\n${NAMESPACE_DEFAULTED}` } },
+    { name: "owner delete without namespace goes to public with the token", tool: "delete_publication", args: { kind: "file", id, ownerToken: owner },
+      routes: { [`DELETE /api/files/public/${id}`]: deleted },
+      expected: { calls: [[`DELETE /api/files/public/${id}`, owner, null, null]], isError: undefined, text: `Deleted file public/${id}.\n${NAMESPACE_DEFAULTED}` } },
+    { name: "KV without namespace is refused toward link", tool: "read_publication", args: { kind: "kv", id }, routes: {},
+      expected: { calls: [], isError: true, text: `Failed to read publication (refused): ${KV_NAMESPACE_NEEDED.why}\nNext: ${KV_NAMESPACE_NEEDED.next}` } },
+    { name: "manageUrl with matching fields and a token uses the link alone", tool: "delete_publication",
+      args: { manageUrl, kind: "html", namespace: "public", id, ownerToken: owner }, routes: { [`DELETE /api/html/public/${id}`]: deleted },
+      expected: { calls: [[`DELETE /api/html/public/${id}`, null, null, null]], isError: undefined, text: `Deleted html public/${id}.\n${MANAGE_URL_WINS}` } },
+  ];
+  for (const row of rows) await t.test(row.name, async () => {
+    // GIVEN the resolver, reader and owner routes of one publication
+    const { calls, fetch } = linkBackend(row.routes);
+
+    // WHEN a model sends the row's near-miss target
+    const result = await call(row.tool, row.args, { fetch });
+
+    // THEN the call reaches the intended route once, with the row's exact answer
+    assert.deepEqual({ calls, isError: result.isError, text: result.content[0].text }, row.expected,
+      "Near-miss targets go where the model meant, or get one refusal pointing to link");
+  });
+});
+
+test("Page data settings off brewpage.app stop before any write and name the atomic route", async (t) => {
+  // GIVEN stdio pointed at another deployment, so no hosted merge exists
+  const { calls, fetch } = linkBackend({});
+  const bridge = createStdioBridge("http://localhost:8080");
+
+  // WHEN publication_settings changes a list rule with the management link
+  const result = await call("publication_settings", { manageUrl, state: { collections: { menu: { write: "accounts" } } } }, { fetch, bridge });
+
+  // THEN nothing reaches the API and the refusal says what works instead
+  assert.deepEqual({ calls, isError: result.isError, text: result.content[0].text },
+    { calls: [], isError: true, text: `Applied: none\nFailed: state · HTTP 503 · merge_unavailable · ${MERGE_UNAVAILABLE}\nSkipped: none` },
+    "A merge never falls back to a non-atomic read-then-replace");
 });
