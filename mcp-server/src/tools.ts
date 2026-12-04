@@ -62,8 +62,8 @@ export function serverInstructions(profile: Profile = LOCAL): string {
 export const COMPACT_INSTRUCTIONS = [
   "Explicitly public/listed publication: namespace:\"public\"; ordinary link-only: omit namespace. JSON/KV and ineligible formats stay unlisted; report actual access.",
   "publish defaults to HTML. Return the exact link; reuse owner proof.",
-  "Links: pass any BrewPage address (subdomain, link name, brewpage.app/<ns>/<id>, custom domain) as `link`, whole; never split a host into namespace/id. Reading needs only what a browser needs (link, password if asked); managing needs owner proof. get_guide topic=links on doubt.",
-  "Supplied material/authority and verified private owner-only host/recovery context are enough for ordinary publish: no ownership/publishing guide. Resolve missing material/authority/private tool boundary/recovery before writing; read guides for actual gaps.",
+  "Links: pass any BrewPage address (subdomain, link name, brewpage.app/<ns>/<id>, custom domain) as `link`, whole; never split a host into namespace/id. Reading needs only what a browser needs (link, password if asked); managing needs owner proof. get_guide topic=links on doubt. Full reference: https://brewpage.app/llms.txt",
+  "Supplied material/authority and verified private owner-only host/recovery context are enough for ordinary publish: no ownership/publishing guide. Resolve missing material/authority/private tool boundary/recovery before writing; read get_guide (publishing, account) for actual gaps.",
   "Save newly issued ownerToken and manageUrl in verified private storage. If storage is unavailable and the conversation is verified owner-only, give the owner both exact issued values, label each private and tell them to save them now. Keep credentials out of shared output.",
   "Visitor input: read get_guide topic=page-data first. New HTML titles go in <title>. Bind handlers synchronously; await bp.state() and config inside them so the first click saves. Use the guide SDK and requested collection/key/value; publish HTML and state in one call. Own hostname: domain or domains.",
   "Server code (lambda.js): read get_guide topic=lambda first.",

@@ -111,7 +111,7 @@ export function resolveOwnerAddress(context: CompactContext, args: OwnerAddress,
     return { target, proof: { manageKey: key } };
   }
   if (!namespace || !id || (requireKind && !kind)) {
-    return { refusal: { why: "The publication address is incomplete.", next: `Send its link, ${requireKind ? "kind, " : ""}namespace and id from the receipt, or the private manageUrl.` } };
+    return { refusal: { why: "The publication address is incomplete.", next: `Send its link, ${requireKind ? "kind, " : ""}namespace and id from the receipt, or the private manageUrl. Unsure? get_guide topic=links.` } };
   }
   const target = { kind, namespace, id };
   if (ownerToken === undefined && context.authority === "account") return { target };
@@ -145,7 +145,8 @@ const ordinaryFields = {
   expectedVersion: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional().describe("Hosting version, with deliveryMode only"),
   linkName: z.string().nullable().optional().describe("Readable name for the public link of a page, site or file: 6-20 of a-z, 0-9 and hyphens, " +
     "with a letter; null removes it. Needs a profile token, or an owner token added to a free BrewPage profile"),
-  state: z.record(z.string(), z.unknown()).nullable().optional().describe("{} enables Page data, named rules merge, null disables and keeps entries"),
+  state: z.record(z.string(), z.unknown()).nullable().optional().describe("{} enables Page data, named rules merge " +
+    "(e.g. {\"collections\":{\"answers\":{\"maxDocsPerVisitor\":5}}}), null disables and keeps entries. Unsure? get_guide topic=page-data"),
   tags: z.array(z.string()).optional().describe("Your private tags, replacing the set; [] clears. Up to 10, 1-32 characters, no commas, " +
     "saved lowercase. Needs a profile publication"),
   comments: z.enum(["off", "signed_in", "everyone"]).nullable().optional().describe("Who may comment on a page, site, file or JSON: off, " +
@@ -154,7 +155,7 @@ const ordinaryFields = {
     "Outside a profile it is fixed: public everyone, private off"),
   lambda: z.object({ enabled: z.boolean().optional(), accountRead: z.boolean().optional() }).strict().nullable().optional()
     .describe("Server code switches of a page or site: enabled (false: the code does not run; saves follow the page's list rules), " +
-      "accountRead (\"Reads your other pages\", only from the profile that published the code); null reports them"),
+      "accountRead (\"Reads your other pages\", only from the profile that published the code); null reports them. Unsure? get_guide topic=lambda"),
 };
 /** Switch fields of the server code view (REST `GET/PATCH /api/{ns}/{id}/lambda`); code, counters and runs stay in read_publication. */
 const LAMBDA_SWITCHES = ["enabled", "pausedByBrewPage", "running", "accountRead", "accountReadAllowed", "version", "handlers", "endpoints"];
@@ -349,10 +350,10 @@ function registerSettings(context: CompactContext) {
     const { target, proof } = address;
     const page = target.kind === "html" || target.kind === "site";
     if (!page && (changes.title !== undefined || changes.state !== undefined || changes.lambda !== undefined)) {
-      return refuse("title, state and lambda are available on HTML pages and sites.", "Use an HTML or site target for those fields.");
+      return refuse("title, state and lambda are available on HTML pages and sites.", "Use an HTML or site target for those fields. Unsure? get_guide topic=page-data or topic=lambda.");
     }
     if (changes.lambda && changes.lambda.enabled === undefined && changes.lambda.accountRead === undefined) {
-      return refuse("lambda names no switch.", 'Send {"lambda":{"enabled":false}} and/or accountRead, or {"lambda":null} to report them.');
+      return refuse("lambda names no switch.", 'Send {"lambda":{"enabled":false}} and/or accountRead, or {"lambda":null} to report them. Unsure? get_guide topic=lambda.');
     }
     if (!page && target.kind !== "file" && changes.password !== undefined) {
       return refuse("password is available on HTML pages, sites and files.", "Use an HTML, site or file target for a password change.");
@@ -439,7 +440,7 @@ function registerDomains(context: CompactContext) {
   context.register("domains", {
     title: "Manage custom domains",
     description: "List, add, attach, check, detach or remove custom domains. Attach requires a hostname and an HTML page or site target. " +
-      "Set the returned DNS records at the provider, then check once and read status with get. Detach keeps the hostname registered.",
+      "Set the returned DNS records at the provider, then check once and read status with get. Detach keeps the hostname registered. Steps: get_guide topic=custom-domain.",
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
     inputSchema: domainSchema,
     hidden: ["manageUrl"],

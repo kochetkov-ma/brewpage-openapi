@@ -455,8 +455,8 @@ const pageLink = "https://c7k2v9m4t8.brewpage.app/";
 const resolveUrl = `/api/links/resolve?${new URLSearchParams({ url: pageLink })}`;
 const resolved = () => Response.json({ kind: "html", namespace: "public", id, link: pageLink, passwordRequired: false, path: null });
 const MISS = "This link does not open for reading: it may be mistyped, password-protected, hidden, deleted or expired.\n" +
-  "Next: Re-check the exact link, add `password` if the page has one. If kind, namespace and id came from a link's host name, send the whole link as `link`. " +
-  "Tell the user the link does not open; do not retry with guessed ids.";
+  "Next: Re-check the exact link, add `password` if the page has one. If kind, namespace and id came from a link's host name, send the whole link as `link` " +
+  "(get_guide topic=links). Tell the user the link does not open; do not retry with guessed ids.";
 
 test("Settings, domains and Page data take a browser link as the target and still need owner proof", async (t) => {
   const rows = [
@@ -481,10 +481,10 @@ test("Settings, domains and Page data take a browser link as the target and stil
       isError: undefined, text: '{"saved":[{"key":"k1","version":1}]}' } },
     { name: "visitor data by link without proof", tool: "read_page_data", args: { link: pageLink }, answers: [],
       expected: { calls: [], isError: true, text: "Failed to read page data (refused): The page opens with its link alone; its saved visitor data needs owner proof.\n" +
-        "Next: Connect the owning account, or send ownerToken, or the manageUrl alone." } },
+        "Next: Connect the owning account, or send ownerToken, or the manageUrl alone. Unsure? get_guide topic=links." } },
     { name: "link mixed with an id", tool: "publication_settings", args: { link: pageLink, id, ownerToken, listed: false }, answers: [],
       expected: { calls: [], isError: true, text: "Failed to change publication settings (refused): `link` names the publication by itself.\n" +
-        "Next: Send link alone (add password or owner proof when needed), or kind, namespace and id without link." } },
+        "Next: Send link alone (add password or owner proof when needed), or kind, namespace and id without link. Unsure? get_guide topic=links." } },
   ];
   for (const row of rows) await t.test(row.name, async (sub) => {
     // GIVEN the anonymous resolver and the owner route in order
@@ -514,6 +514,6 @@ test("The links guide topic and server instructions explain reading versus manag
   // THEN the topic is the synced guide and one instruction line points there
   assert.deepEqual({ error: guide.isError, text: guide.content[0].text, cue: client.getInstructions()?.split("\n").filter((line) => line.includes("topic=links")) },
     { error: undefined, text: withGuideReference(LINKS_GUIDE), cue: ["Links: pass any BrewPage address (subdomain, link name, brewpage.app/<ns>/<id>, custom domain) as `link`, whole; " +
-      "never split a host into namespace/id. Reading needs only what a browser needs (link, password if asked); managing needs owner proof. get_guide topic=links on doubt."] },
+      "never split a host into namespace/id. Reading needs only what a browser needs (link, password if asked); managing needs owner proof. get_guide topic=links on doubt. Full reference: https://brewpage.app/llms.txt"] },
     "The links topic should serve the synced guide and the instructions should name it");
 });

@@ -3,27 +3,32 @@ import type { CompactContext, PublicationKind, Refusal, Target, ToolAnswer } fro
 
 const KINDS: readonly PublicationKind[] = ["html", "site", "file", "json", "kv"];
 const LINK_TEXT = "A BrewPage address as opened in a browser: subdomain, link name, brewpage.app/<ns>/<id>, or the owner's custom domain. " +
-  "Use it instead of kind, namespace and id. Copy it whole; never split it.";
+  "Use it instead of kind, namespace and id. Copy it whole; never split it. Unsure? get_guide topic=links.";
 /** `link` of read_publication: reading needs only what a browser needs. */
 export const readerLink = z.string().trim().min(1).max(2048).optional().describe(LINK_TEXT);
 /** `link` of owner tools: it names the target; proof still comes from the account, ownerToken or manageUrl. */
 export const ownerLink = z.string().trim().min(1).max(2048).optional().describe(`${LINK_TEXT} A link by itself never grants management.`);
-export const NAMESPACE_TEXT = "Namespace from a receipt or list, never read off a host name; with a link use `link`";
-export const ID_TEXT = "Publication id from a receipt or list; with a link use `link`";
+export const NAMESPACE_TEXT = "Namespace exactly as a receipt or list returned it: public for public pages, else the link-only word. " +
+  "With a link send `link`, never rebuild namespace or id from it (get_guide topic=links)";
+export const ID_TEXT = "Publication id exactly as a receipt or list returned it, never part of a host name; with a link send `link` (get_guide topic=links)";
+/** Guide pointer every link and owner-proof refusal ends with. */
+const LINKS_TOPIC = "Unsure? get_guide topic=links.";
 
 export const LINK_MIXED: Refusal = { why: "`link` names the publication by itself.",
-  next: "Send link alone (add password or owner proof when needed), or kind, namespace and id without link." };
+  next: `Send link alone (add password or owner proof when needed), or kind, namespace and id without link. ${LINKS_TOPIC}` };
 export const LINK_IS_MANAGE: Refusal = { why: "This is a private management link.", next: "Send it as manageUrl alone." };
 const LINK_INVALID: Refusal = { why: "`link` is not a BrewPage publication address.",
-  next: "Send the exact address the user opens in a browser, starting with https://." };
+  next: `Send the exact address the user opens in a browser, starting with https://. ${LINKS_TOPIC}` };
 /** Same text for a missing, hidden, deleted or protected publication: no existence oracle. */
 export const READ_MISS: Refusal = { why: "This link does not open for reading: it may be mistyped, password-protected, hidden, deleted or expired.",
-  next: "Re-check the exact link, add `password` if the page has one. If kind, namespace and id came from a link's host name, send the whole link as `link`. " +
-    "Tell the user the link does not open; do not retry with guessed ids." };
+  next: "Re-check the exact link, add `password` if the page has one. If kind, namespace and id came from a link's host name, send the whole link as `link` " +
+    "(get_guide topic=links). Tell the user the link does not open; do not retry with guessed ids." };
 export const PASSWORD_ASK: Refusal = { why: "This publication is password-protected.",
   next: "Ask the user for its password and send it as `password` with the same link." };
 export const OWNER_PROOF_NEEDED: Refusal = { why: "Reading needs only the link; this change needs owner proof.",
-  next: "Connect the owning account, or send ownerToken, or the manageUrl alone." };
+  next: `Connect the owning account, or send ownerToken, or the manageUrl alone. ${LINKS_TOPIC}` };
+/** Next step of an incomplete target. */
+export const TARGET_NEXT = `Send the browser address as link, or kind, namespace and id exactly as the receipt returned them. ${LINKS_TOPIC}`;
 
 export interface ResolvedLink extends Target { link: string; passwordRequired: boolean; path?: string }
 interface LinkArgs { link?: string; kind?: string; namespace?: string; id?: string; manageUrl?: string }

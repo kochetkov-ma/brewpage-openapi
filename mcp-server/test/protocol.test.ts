@@ -45,8 +45,9 @@ const COMPACT_TOOL_ANNOTATIONS = {
   notifications: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
   get_guide: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
 };
-const COMPACT_GUIDE_DESCRIPTION = "Get a short workflow for publishing, Page data, server code (lambda), templates (forms, polls, quizzes, games, flashcards, " +
-  "habit trackers, to-do planners, movie clubs), custom domains, account connection or links (reading vs managing an address). Use limits or stats for current platform data.";
+const COMPACT_GUIDE_DESCRIPTION = "Short guides; read one when unsure. publishing: receipts, owner token, manage link. links: any BrewPage address, reading vs managing, " +
+  "namespace and id. page-data: before a page that saves visitor input. lambda: before server code. templates: forms, polls, quizzes, games, flashcards, " +
+  "habit trackers, to-do planners, movie clubs (q searches). custom-domain: the user's own hostname. account: sign-in and ownership. limits, stats: current numbers.";
 
 type Rpc = { id?: number; result?: Record<string, unknown>; error?: { code: number; message: string } };
 /** One JSON-RPC exchange in the transport's own framing. */

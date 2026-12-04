@@ -4,7 +4,7 @@ import { bridgeOutcomeUnknown } from "./auth.js";
 import { isClientAbort, type ApiAnswer, type BridgeInputs, type CompactContext, type PublicationKind, type Refusal, type Target } from "./context.js";
 import { matchesHtmlHeadTitle } from "./html-title.js";
 import { publishSecret, secretItemAnswer, secretListPath, selectSecret, SECRET_MAX_VIEWS, SECRET_NOTE_MAX, SECRET_TTLS } from "./secret.js";
-import { ID_TEXT, linkConflict, NAMESPACE_TEXT, OWNER_PROOF_NEEDED, ownerLink, PASSWORD_ASK, readerLink, readMiss, resolveLink, type ResolvedLink } from "./links.js";
+import { ID_TEXT, linkConflict, NAMESPACE_TEXT, OWNER_PROOF_NEEDED, ownerLink, PASSWORD_ASK, readerLink, readMiss, resolveLink, TARGET_NEXT, type ResolvedLink } from "./links.js";
 import { LINK_NAME_KINDS, linkNameNeedsProfile } from "./settings-domains.js";
 
 const NAMESPACES = /^[a-z0-9-]{1,32}$/;
@@ -46,9 +46,10 @@ const materialFields = {
     .optional().describe("String value for kind=kv"),
   tags: z.array(z.string()).optional().describe("Tags. Updates accept tags only on HTML and sites"),
   state: z.record(z.string(), z.json()).nullable().optional()
-    .describe("Page data configuration for HTML-format pages and sites. {} enables, null disables on update"),
+    .describe("Page data settings for HTML-format pages and sites: {} enables with defaults; " +
+      "{\"collections\":{\"answers\":{\"mode\":\"private\"}}} names lists (mode private or shared); null disables on update. Read get_guide topic=page-data first"),
   lambda: z.string().nullable().optional().describe("Server code for HTML-format pages and sites: the text of lambda.js, at most 32 KiB, " +
-    "with a BrewPage profile; never a site file. null removes it on update. Read get_guide topic lambda first"),
+    "with a BrewPage profile; never a site file. null removes it on update. Read get_guide topic=lambda first"),
 };
 type MaterialFields = z.infer<z.ZodObject<typeof materialFields>>;
 type FileSource = { kind: "file"; url: string; filename?: string };
@@ -96,7 +97,7 @@ function materialFor(kind: PublicationKind, args: MaterialFields & { template?: 
   if (kind === "html" && content !== undefined) {
     const pageField = state !== undefined ? "state" : lambda !== undefined ? "lambda" : undefined;
     if (pageField && format !== undefined && format.toLowerCase() !== "html") {
-      return { why: `\`${pageField}\` requires HTML format.`, next };
+      return { why: `\`${pageField}\` requires HTML format.`, next: `${next} Unsure? get_guide topic=${pageField === "state" ? "page-data" : "lambda"}.` };
     }
     return { kind, content, format, filename, template, ...(verbatim === false ? {} : { verbatim: true }) };
   }
@@ -123,7 +124,7 @@ function codeOnlyFor(kind: PublicationKind, args: MaterialFields): { kind: "html
   if (args.lambda === undefined || (kind !== "html" && kind !== "site") || (kind === "html" ? args.content : args.files) !== undefined) return;
   const extra = CODE_ONLY_EXCLUDED.find((field) => args[field as keyof MaterialFields] !== undefined);
   if (extra) return { why: `\`${extra}\` needs ${kind === "html" ? "content" : "files"}: an update without them changes only lambda and state.`,
-    next: `Send lambda (and state) alone with the target, or the whole ${kind === "html" ? "content" : "files"} with the other fields.` };
+    next: `Send lambda (and state) alone with the target, or the whole ${kind === "html" ? "content" : "files"} with the other fields. Unsure? get_guide topic=lambda.` };
   return { kind };
 }
 
@@ -170,7 +171,7 @@ function selectTarget(ctx: CompactContext, args: TargetFields, proof: "reader" |
     return { target, headers: { "X-Manage-Key": key } };
   }
   if (kind === undefined || namespace === undefined || id === undefined) {
-    return { why: "The publication target is incomplete.", next: 'Use the receipt fields, for example {"kind":"html","namespace":"public","id":"DEMO123456"}.' };
+    return { why: "The publication target is incomplete.", next: `${TARGET_NEXT} Receipt example: {"kind":"html","namespace":"public","id":"DEMO123456"}.` };
   }
   const token = ctx.authority === "unsigned" ? ctx.ownerToken(ownerToken).token : undefined;
   if (proof === "owner" && ctx.authority === "unsigned" && !token) return ownerRefusal;
@@ -594,7 +595,7 @@ function registerRead(ctx: CompactContext): void {
       ...targetFields,
       link: readerLink,
       view: z.enum(["content", "source", "settings", "stats", "lambda"]).optional()
-        .describe("Default content. HTML source, settings, stats and lambda are owner reads; lambda: server code of a page or site with switches, counters, usage and the newest runs with logs"),
+        .describe("Default content. HTML source, settings, stats and lambda are owner reads; lambda: server code of a page or site with switches, counters, usage and the newest runs with logs (get_guide topic=lambda before changing code)"),
       key, path: z.string().min(1).optional().describe("Relative site file path. Omit for the owner manifest"),
       password: z.string().optional().describe("Reader password when content is protected"),
       offset: z.number().int().min(0).optional().describe("Next character offset from a previous read; view lambda: the returned nextOffset of older runs"),
@@ -647,7 +648,7 @@ function registerRead(ctx: CompactContext): void {
       return ctx.refuse("read publication", { why: "`source` is available for HTML publications.", next: "Use view=content for this publication." });
     }
     if (view === "lambda") {
-      if (kind !== "html" && kind !== "site") return ctx.refuse("read publication", { why: "Server code exists only on HTML pages and sites.", next: "Use an html or site target." });
+      if (kind !== "html" && kind !== "site") return ctx.refuse("read publication", { why: "Server code exists only on HTML pages and sites.", next: "Use an html or site target. Unsure? get_guide topic=lambda." });
       // With offset: one page of older runs (`.../lambda/runs`); without: the whole view with the newest runs.
       const answer = ctx.authority === "account" ? await ctx.bridge("read_publication", { ...target, view, offset })
         : await ctx.api("GET", offset === undefined ? ctx.apiPath(namespace, id, "lambda")
