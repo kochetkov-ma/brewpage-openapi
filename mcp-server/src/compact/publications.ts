@@ -773,8 +773,13 @@ function readSource(ctx: CompactContext, answer: ApiAnswer, headers: Record<stri
   if (!answer.ok) return failure(ctx, "read publication source", answer, headers);
   const { content, ...details } = record(answer.data);
   if (typeof content !== "string") return ctx.text("BrewPage returned no stored source.", true);
-  return readText(ctx, content, offset, details);
+  const read = readText(ctx, content, offset, details);
+  // After the content in the text only: models looking for visitor entries in source find the right tool.
+  if (read.isError || read.content[0]?.type !== "text") return read;
+  return { ...read, content: [{ ...read.content[0], text: `${read.content[0].text}\n${SOURCE_HAS_NO_ENTRIES}` }, ...read.content.slice(1)] };
 }
+
+const SOURCE_HAS_NO_ENTRIES = "Saved visitor entries (Page data) are never in source: read_page_data lists them.";
 
 function registerUpdates(ctx: CompactContext): void {
   ctx.register("update_publication", {
