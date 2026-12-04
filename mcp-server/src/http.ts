@@ -16,6 +16,7 @@ import { bridgeChallenge, canUseBearerWithoutExplicitProof, challengeHeader, con
 import { COMPACT_TOOL_NAMES, LEGACY_TOOL_NAMES, type Scope } from "./compact/context.js";
 import { createServer, OWNER_TOKEN_ENV, REMOTE, USER_AGENT, userAgentFor, type FailureReason } from "./tools.js";
 import { classifyClient, UsageMetrics, type ClientClass } from "./metrics.js";
+import { DEFAULT_STATE_DIR, openOwnerTokenStore, OWNER_TOKEN_SHAPE } from "./standalone-token.js";
 
 const MIB = 1024 * 1024;
 /** Fits the largest site (25 MiB backend request: 20 MiB of inline text plus JSON escaping).
@@ -169,11 +170,15 @@ async function readCapped(res: Response, limit: number): Promise<string> {
 }
 
 function loadConfig() {
-  if (process.env[OWNER_TOKEN_ENV] !== undefined) fail(`${OWNER_TOKEN_ENV} must not be set in HTTP mode.`);
   const mode = process.env.BREWPAGE_HTTP_MODE || "hosted";
+  const ownerToken = process.env[OWNER_TOKEN_ENV];
+  if (ownerToken !== undefined && mode !== "standalone") fail(`${OWNER_TOKEN_ENV} must not be set in HTTP mode.`);
   if (mode !== "hosted" && mode !== "standalone") fail("BREWPAGE_HTTP_MODE must be hosted or standalone.");
   const standalone = mode === "standalone";
   const authToken = process.env.BREWPAGE_HTTP_AUTH_TOKEN;
+  // Anyone reaching an open port would publish as the deployment's profile.
+  if (ownerToken !== undefined && authToken === undefined) fail(`${OWNER_TOKEN_ENV} needs BREWPAGE_HTTP_AUTH_TOKEN in standalone mode.`);
+  if (ownerToken !== undefined && !OWNER_TOKEN_SHAPE.test(ownerToken)) fail(`${OWNER_TOKEN_ENV} must be 32 letters and digits.`);
   if (authToken !== undefined && !standalone) fail("BREWPAGE_HTTP_AUTH_TOKEN needs BREWPAGE_HTTP_MODE=standalone.");
   if (authToken !== undefined && !/^[A-Za-z0-9._~+/-]{32,512}$/.test(authToken)) fail("BREWPAGE_HTTP_AUTH_TOKEN must be 32-512 token characters.");
   if (standalone && process.env.BREWPAGE_MCP_BRIDGE_SERVICE_SECRET !== undefined) fail("BREWPAGE_MCP_BRIDGE_SERVICE_SECRET is hosted-only.");
@@ -192,6 +197,8 @@ function loadConfig() {
     /** Standalone: no proxy needed (caller = TCP peer); a listed proxy still forwards its last XFF entry. */
     standalone,
     authToken: authToken === undefined ? undefined : Buffer.from(authToken),
+    ownerToken,
+    stateDir: process.env.BREWPAGE_MCP_STATE_DIR || DEFAULT_STATE_DIR,
     trustedProxies: blockList(parseCidrs("BREWPAGE_TRUSTED_PROXY_CIDRS", !standalone)),
     /** Platform egress (one IP, many users): global pools only, no per-client caps or download budget. */
     sharedEgress: parseCidrs("BREWPAGE_SHARED_EGRESS_CIDRS", false),
@@ -488,6 +495,7 @@ class Pool {
 
 async function main(): Promise<void> {
   const config = loadConfig();
+  const store = config.standalone ? await openOwnerTokenStore(config.stateDir, config.ownerToken) : undefined;
   const toolNames = new Set<string>([...LEGACY_TOOL_NAMES, ...COMPACT_TOOL_NAMES]);
   const light = new Pool(MAX_LIGHT_IN_FLIGHT, MAX_LIGHT_PER_CLIENT);
   const standard = new Pool(MAX_IN_FLIGHT, MAX_PER_CLIENT);
@@ -631,8 +639,8 @@ async function main(): Promise<void> {
       const selected = toolAuthority(typeof toolName === "string" ? toolName : undefined, toolArgs, config.accountOrigin);
       // Standalone never points clients at an OAuth server whose tokens it cannot verify.
       const challenge = (error: AuthChallenge) => config.standalone
-        ? refuseCall(200, "This self-hosted BrewPage MCP server has no account sign-in; use the owner token or management link, "
-          + "or connect https://brewpage.app/mcp for account actions.")
+        ? refuseCall(200, "This self-hosted BrewPage MCP server has no account connection: omit requireAccount. "
+          + "Sign in with account action=sign_in and a profile token (account action=status lists the steps), or pass ownerToken per call.")
         : refuseCall(error.status, error.description, error);
       if (authorization && !bearer) return challenge(invalidToken);
       let account = false;
@@ -705,6 +713,9 @@ async function main(): Promise<void> {
         fetchSource: download,
         compactFetchSource: download,
         fetch: callBackend,
+        ...(store ? { ownerToken: store.current(), selfHosted: {
+          gated: config.authToken !== undefined, source: store.source(), save: store.save, clear: store.clear,
+        } } : {}),
       });
       const request = await toWebRequest(req, message, { signal: abort.signal });
       const modern = (await isLegacyRequest(request, message)) ? undefined : createMcpHandler(() => server, { legacy: "reject" });

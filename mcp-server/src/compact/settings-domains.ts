@@ -25,19 +25,19 @@ const ACCOUNT_TOKENS_PAGE = "https://account.brewpage.app/tokens";
 export const LINK_NAME_FORWARDS = "Give the user the exact new link; the previous address forwards to it.";
 
 /** Profile step of `link-name-needs-account` / 403 `LINK_NAME_NEEDS_ACCOUNT`; `then` = the call after it. */
-export function linkNameNeedsProfile(fromEnv: boolean, then: string): string {
-  return `give the user the owner token (it is theirs${fromEnv ? "; it is the BREWPAGE_OWNER_TOKEN value in this server's settings" : ""}) ` +
+export function linkNameNeedsProfile(fromEnv: boolean, then: string, origin = "the BREWPAGE_OWNER_TOKEN value in this server's settings"): string {
+  return `give the user the owner token (it is theirs${fromEnv ? `; it is ${origin}` : ""}) ` +
     `and ask them to sign in at ${ACCOUNT_TOKENS_PAGE} (free), press "Add existing token" and paste it; then ${then}. ` +
     "With an admin profile token, the account tool's bind_token action adds it instead.";
 }
 
 /** Next step after a refused link-name change; empty when the server message is enough. */
-export function linkNameHint(code: unknown, retryAfter: unknown, proof: "ownerToken" | "manageKey" | "account", fromEnv = false): string[] {
+export function linkNameHint(code: unknown, retryAfter: unknown, proof: "ownerToken" | "manageKey" | "account", fromEnv = false, origin?: string): string[] {
   const seconds = Number(retryAfter);
   switch (code) {
     case "LINK_NAME_NEEDS_ACCOUNT": return proof === "manageKey"
       ? ["Link names need a free BrewPage profile: the user opens https://account.brewpage.app/claim while signed in and enters this management link, then repeat this change."]
-      : [`Link names need a free BrewPage profile: ${linkNameNeedsProfile(fromEnv, "repeat this change")}`];
+      : [`Link names need a free BrewPage profile: ${linkNameNeedsProfile(fromEnv, "repeat this change", origin)}`];
     case "LINK_NAME_PAUSED": return [`Do not retry link names${Number.isFinite(seconds) && seconds > 0
       ? ` before ${new Date(Date.now() + seconds * 1000).toISOString()}` : " now"}; never retry in a loop. Tell the user the message above.`];
     case "LINK_NAME_UNAVAILABLE": return ["That name cannot be used: ask the user for another name."];
@@ -54,7 +54,7 @@ function commentsNotChanged(context: CompactContext, target: Target, inProfile: 
   }
   return proof === "manageKey"
     ? `Not changed: the publication is outside a profile. To choose who can comment, the user opens ${context.accountOrigin}/claim while signed in and enters this management link, then changes it in the account.`
-    : `Not changed: the publication is outside a profile. To choose who can comment, ${linkNameNeedsProfile(fromEnv, "repeat this change")}`;
+    : `Not changed: the publication is outside a profile. To choose who can comment, ${linkNameNeedsProfile(fromEnv, "repeat this change", context.defaultTokenOrigin)}`;
 }
 
 export const ownerAddress = {
@@ -358,7 +358,7 @@ function registerSettings(context: CompactContext) {
         const answer = await unsignedSetting(context, target, proof, changes, step);
         if (!answer.ok) {
           const hint = step === "linkName" ? linkNameHint(record(answer.data).code, answer.headers.get("Retry-After"),
-            "manageKey" in proof ? "manageKey" : "ownerToken", context.ownerToken(ownerToken).fromEnv) : [];
+            "manageKey" in proof ? "manageKey" : "ownerToken", context.ownerToken(ownerToken).fromEnv, context.defaultTokenOrigin) : [];
           return failed([apiError(answer), ...hint, ...(record(answer.data).code === "LAMBDA_PROFILE_REQUIRED" ? [LAMBDA_PROFILE_HINT] : [])].join("\n"));
         }
         if (step === "lambda") {

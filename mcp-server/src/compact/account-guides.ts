@@ -20,14 +20,28 @@ const SIGN_IN_HOW: Record<CompactContext["transport"], string> = {
 };
 const NOTIFICATIONS = "/api/profile/notifications";
 const ACCOUNT_ACTIONS = ["status", "tokens", "bind_token", "mint_token", "rename_token", "revoke_token", "revoke_others", "claim", "unclaim"] as const;
+/** Standalone HTTP only: this server's own stored profile token (bind_token is a different backend action). */
+const SELF_HOSTED_ACTIONS = [...ACCOUNT_ACTIONS, "sign_in", "sign_out"] as const;
+type AccountAction = typeof SELF_HOSTED_ACTIONS[number];
+const TOKENS_PAGE = "https://account.brewpage.app/tokens";
+const SELF_HOSTED_SIGN_IN_STEPS = `To publish into the user's BrewPage profile: the user opens ${TOKENS_PAGE}, clicks New token, keeps the Publish scope ` +
+  "and pastes the token here; then call account with action=sign_in and that token. " +
+  "Alternative without this server: connect https://brewpage.app/mcp, which signs in through the client.";
+const SELF_HOSTED_ANONYMOUS = "Anonymous on this self-hosted BrewPage MCP server: publishing works now; each publication is kept by its ownerToken in this client only. " +
+  SELF_HOSTED_SIGN_IN_STEPS;
+const PINNED = { why: "the owner token is pinned by deployment (BREWPAGE_OWNER_TOKEN).", next: "Change or remove it in this server's settings." };
+/** Appended to get_guide topic=account on a self-hosted server. */
+const SELF_HOSTED_ACCOUNT_GUIDE = "\n\nSelf-hosted server (this connection): no OAuth and no requireAccount. account action=status shows whether it is signed in. " +
+  `${SELF_HOSTED_SIGN_IN_STEPS} account action=sign_out deletes the stored token. A per-call ownerToken still overrides the server's token.`;
 const NOTIFICATION_ACTIONS = ["list", "unread_count", "mark_read", "get_settings", "set_settings", "get_page_switch", "set_page_switch"] as const;
 const LEGACY_GUIDES = ["page-data", "templates", "custom-domain"] as const;
 const OWNER_TOKEN = z.string().min(1).optional().describe("Existing profile owner proof");
 const ADDRESS = { namespace: z.string().min(1).optional(), id: z.string().min(1).optional() };
-const ACCOUNT_FIELDS: Record<typeof ACCOUNT_ACTIONS[number], readonly string[]> = {
+const ACCOUNT_FIELDS: Record<AccountAction, readonly string[]> = {
   status: ["requireAccount"], tokens: [], bind_token: ["token"], mint_token: ["label", "scope", "expiresIn"],
   rename_token: ["tokenId", "label"], revoke_token: ["tokenId"], revoke_others: ["keep"],
   claim: ["kind", "namespace", "id", "manageUrl"], unclaim: ["kind", "namespace", "id"],
+  sign_in: ["token"], sign_out: [],
 };
 const NOTIFICATION_FIELDS: Record<typeof NOTIFICATION_ACTIONS[number], readonly string[]> = {
   list: ["section", "unread", "cursor", "limit"], unread_count: [], mark_read: ["ids", "all"], get_settings: [],
@@ -65,16 +79,44 @@ function accountResult(context: CompactContext, action: typeof ACCOUNT_ACTIONS[n
   return context.text(JSON.stringify(selected));
 }
 
+/** sign_in stores a Publish profile token behind the deployer gate; sign_out deletes it. */
+async function selfHostedSignIn(context: CompactContext, action: "sign_in" | "sign_out", token: string | undefined): Promise<ToolAnswer> {
+  const selfHosted = context.selfHosted!;
+  if (selfHosted.source === "deployment") return context.refuse(action === "sign_in" ? "sign in" : "sign out", PINNED);
+  if (action === "sign_out") {
+    return context.text(await selfHosted.clear() ? "Signed out: the stored profile token was deleted from this server." : "No stored profile token on this server.");
+  }
+  if (!selfHosted.gated) {
+    return context.refuse("sign in", { why: "this server has no BREWPAGE_HTTP_AUTH_TOKEN, so a stored token would let anyone who reaches it publish as the user.",
+      next: "Pass ownerToken per call, or ask the server's deployer to set BREWPAGE_HTTP_AUTH_TOKEN." });
+  }
+  if (token === undefined || !/^[A-Za-z0-9]{32}$/.test(token)) {
+    return context.refuse("sign in", { why: "no profile token was sent (32 letters and digits).", next: SELF_HOSTED_SIGN_IN_STEPS });
+  }
+  const answer = await context.api("GET", "/api/limits", undefined, { "X-Owner-Token": token });
+  if (!answer.ok) return apiResult(context, "sign in", answer);
+  if (record(answer.data).reach !== "profile") {
+    return context.refuse("sign in", { why: `the token is not in a BrewPage profile; create one at ${TOKENS_PAGE}.`, next: SELF_HOSTED_SIGN_IN_STEPS });
+  }
+  await selfHosted.save(token);
+  return context.text(`Signed in on this server with profile token …${token.slice(-4)} (stored). Every publication through this server now goes to that profile; ` +
+    "a per-call ownerToken still overrides it. Do not send requireAccount.");
+}
+
 function registerAccount(context: CompactContext): void {
+  const actions = (context.selfHosted ? SELF_HOSTED_ACTIONS : ACCOUNT_ACTIONS) as typeof SELF_HOSTED_ACTIONS;
   context.register("account", {
     title: "Check or manage a BrewPage connection",
-    description: "Check connection status, view masked tokens or change account publishing access. Use status with requireAccount=true to request a connection.",
+    description: context.selfHosted
+      ? "Check this self-hosted server's sign-in, store (sign_in) or delete (sign_out) its profile token, view masked tokens or change account publishing access."
+      : "Check connection status, view masked tokens or change account publishing access. Use status with requireAccount=true to request a connection.",
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
     inputSchema: {
-      action: z.enum(ACCOUNT_ACTIONS).default("status"),
+      action: z.enum(actions).default("status"),
       requireAccount: z.boolean().optional(),
       ownerToken: OWNER_TOKEN,
-      token: z.string().min(1).optional().describe("Owner token to add using existing admin proof"),
+      token: z.string().min(1).optional().describe(context.selfHosted
+        ? "Owner token to add using existing admin proof; for sign_in the profile token this server stores" : "Owner token to add using existing admin proof"),
       tokenId: z.uuid().optional(),
       keep: z.array(z.uuid()).max(100).optional(),
       label: z.string().max(100).optional(),
@@ -97,6 +139,7 @@ function registerAccount(context: CompactContext): void {
     if (manageUrl !== undefined && (action !== "claim" || ownerToken !== undefined || kind !== undefined || namespace !== undefined || id !== undefined)) {
       return context.refuse("manage account", { why: "The management link conflicts with another selection.", next: "Send manageUrl alone as the target for action=claim." });
     }
+    if (action === "sign_in" || action === "sign_out") return selfHostedSignIn(context, action, token);
     if (context.authority === "account") {
       const resolved = manageUrl === undefined ? undefined : context.manageTarget(manageUrl);
       if (resolved && "refusal" in resolved) return context.refuse("claim publication", resolved.refusal);
@@ -105,6 +148,12 @@ function registerAccount(context: CompactContext): void {
       }));
     }
     const proof = context.ownerToken(ownerToken).token;
+    if (action === "status" && context.selfHosted) {
+      const own = context.ownerToken();
+      return context.text(own.token && context.selfHosted.source
+        ? `Signed in on this server with profile token …${own.token.slice(-4)} (${context.selfHosted.source === "stored" ? "stored" : "from deployment"}); do not send requireAccount.`
+        : SELF_HOSTED_ANONYMOUS);
+    }
     if (action === "status") return context.text(`${proof ? OWNER_TOKEN_STATUS : ANONYMOUS_STATUS} ${SIGN_IN_HOW[context.transport]}`);
     if (proof && action === "bind_token" && token) return context.legacy("bind_token", { token, ownerToken: proof });
     if (proof && action === "mint_token") return context.legacy("mint_token", { label, scope, expiresIn, ownerToken: proof });
@@ -233,7 +282,7 @@ function registerGuides(context: CompactContext): void {
     },
   }, async ({ topic, q, tz, ownerToken }) => {
     if (topic === "publishing") return context.text(withGuideReference(PUBLISHING_GUIDE));
-    if (topic === "account") return context.text(withGuideReference(ACCOUNT_GUIDE));
+    if (topic === "account") return context.text(withGuideReference(ACCOUNT_GUIDE) + (context.selfHosted ? SELF_HOSTED_ACCOUNT_GUIDE : ""));
     if (topic === "limits") {
       if (context.authority === "account") return apiResult(context, "Read account limits", await context.bridge("limits", {}),
         "BrewPage account limits (sizes in bytes, TTLs in days):\n\n");

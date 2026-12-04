@@ -210,12 +210,12 @@ const LINK_NAME_NOT_SET = "Link name not set. The publication is available at it
 const LINK_NAME_LATER = "publication_settings with linkName sets one later.";
 
 /** Lines after a create that asked for `linkName`: the name, else why not and the next step. */
-function linkNameLines(data: Record<string, unknown>, notices: Array<Record<string, unknown>>, fromEnv: boolean): string[] {
+function linkNameLines(data: Record<string, unknown>, notices: Array<Record<string, unknown>>, fromEnv: boolean, origin: string): string[] {
   if (typeof data.linkName === "string" && data.linkName) return [`Link name set: ${data.linkName}. The link above is its named address.`];
   const code = notices.map(({ code }) => String(code)).find((value) => value.startsWith("link-name-"));
   switch (code) {
     case "link-name-needs-account": return ["Published with its random link; it works without an account.",
-      `Only if the user asked for a name: ${linkNameNeedsProfile(fromEnv, "call publication_settings with linkName for this publication")}`];
+      `Only if the user asked for a name: ${linkNameNeedsProfile(fromEnv, "call publication_settings with linkName for this publication", origin)}`];
     case "link-name-paused": return [`${LINK_NAME_NOT_SET} Link names are paused for now: do not retry the name in a loop; tell the user the notice above.`];
     case "link-name-unavailable": return [`${LINK_NAME_NOT_SET} That name cannot be used: ask the user for another name; ${LINK_NAME_LATER}`];
     case "link-name-invalid": return [`${LINK_NAME_NOT_SET} Names use 6-20 lowercase letters, digits and hyphens, with a letter; ${LINK_NAME_LATER}`];
@@ -231,7 +231,7 @@ function lambdaLine(ctx: CompactContext, sent: string | null, codes: string[], f
     ? `Server code: saved${size}, but it does not run now: the lambda-off notice says why.` : `Server code: on${size}.`;
   if (codes.includes("lambda-needs-profile")) return ctx.authority === "account"
     ? "Server code not saved: only the BrewPage profile that holds this page's owner token itself can attach or change it."
-    : `Server code not saved, it needs a free BrewPage profile: ${linkNameNeedsProfile(fromEnv, "send the code with update_publication {kind, namespace, id, lambda} of this page (never publish it again)")}`;
+    : `Server code not saved, it needs a free BrewPage profile: ${linkNameNeedsProfile(fromEnv, "send the code with update_publication {kind, namespace, id, lambda} of this page (never publish it again)", ctx.defaultTokenOrigin)}`;
   if (codes.some((code) => LAMBDA_BLOCKERS.has(code))) return "Server code not saved: the lambda notice above says why.";
   return "BrewPage did not confirm the server code change. Next: read_publication view lambda (LAMBDA_NOT_FOUND = no code); do not repeat the write blindly.";
 }
@@ -286,7 +286,7 @@ function receipt(ctx: CompactContext, operation: Operation, kind: PublicationKin
     lines.push(lambdaLine(ctx, lambda, reportedNotices.map(({ code }) => String(code)), fromEnv));
   }
   if (domain !== undefined && !data.customDomain) lines.push(`Custom domain not attached. The publication is available at its BrewPage link.`);
-  if (linkName !== undefined) lines.push(...linkNameLines(data, reportedNotices, fromEnv));
+  if (linkName !== undefined) lines.push(...linkNameLines(data, reportedNotices, fromEnv, ctx.defaultTokenOrigin));
   // Hosts may show the model only structuredContent, so issued private values go there too.
   const issued: { ownerToken?: string; manageUrl?: string } = {};
   if (operation === "publish" && isOwner && ctx.authority === "unsigned") {

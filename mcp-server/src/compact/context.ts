@@ -132,6 +132,15 @@ export type BridgeOperation = keyof BridgeInputs;
 export type BridgeOptions<Operation> = Operation extends "publish_file" | "update_file" ? { file: Blob }
   : Operation extends "merge_page_data" ? { proof?: OwnerProof } : never;
 
+/** Self-hosted (standalone HTTP) sign-in: one stored or deployment-pinned profile token per server. */
+export interface SelfHostedAccount {
+  /** BREWPAGE_HTTP_AUTH_TOKEN is set; only then may a token be stored. */
+  gated: boolean;
+  source?: "deployment" | "stored";
+  save(token: string): Promise<void>;
+  clear(): Promise<boolean>;
+}
+
 export interface CompactContext {
   register<Shape extends ToolShape>(name: CompactToolName, spec: ToolSpec<Shape>,
     handler: (args: z.infer<z.ZodObject<Shape>>, cachedCall: boolean) => ToolAnswer | Promise<ToolAnswer>): void;
@@ -153,6 +162,9 @@ export interface CompactContext {
   fetchSource(url: string): Promise<Blob>;
   authority: "unsigned" | "account";
   transport: "stdio" | "remote";
+  selfHosted?: SelfHostedAccount;
+  /** How hints name the configured default token (env value or a self-hosted sign-in). */
+  defaultTokenOrigin: string;
   bridge<Operation extends BridgeOperation>(operation: Operation, args: BridgeInputs[Operation],
     options?: BridgeOptions<Operation>): Promise<ApiAnswer>;
 }

@@ -10,10 +10,11 @@ import { connect, createServer as createTcpServer, type Socket } from "node:net"
 import { EventEmitter, once } from "node:events";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { fetchSourceSafely, isBlockedSource } from "../dist/http.js";
 import { COMPACT_TOOL_NAMES, LEGACY_TOOL_NAMES } from "../dist/compact/context.js";
+import { COMPACT_INSTRUCTIONS } from "../dist/tools.js";
 
 const PACKAGE_VERSION = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
 const HTTP_ENTRY = fileURLToPath(new URL("../dist/http.js", import.meta.url));
@@ -41,9 +42,11 @@ const PUBLISH = toolCall("publish_html", { content: "<p>x</p>" });
  * Backend counts open calls; `hold` = answers wait for `backend.release()`; `shared`/`list` = shared-egress CIDRs and list body. */
 async function fixture(t: TestContext, trusted = "127.0.0.1/32",
   { hold = false, shared = "", list = "", gzip = false, redirect = false, metrics = "", body = LIMITS as unknown,
-    catalog = "legacy", bridgeSecret, respond, mode, authToken }: { hold?: boolean; shared?: string; list?: string; gzip?: boolean; redirect?: boolean;
+    catalog = "legacy", bridgeSecret, respond, mode, authToken, ownerToken }: { hold?: boolean; shared?: string; list?: string; gzip?: boolean; redirect?: boolean;
       metrics?: string; body?: unknown; catalog?: string; bridgeSecret?: string;
-      respond?: (request: RequestSnapshot) => { status: number; body: unknown }; mode?: string; authToken?: string } = {}) {
+      respond?: (request: RequestSnapshot) => { status: number; body: unknown }; mode?: string; authToken?: string; ownerToken?: string } = {}) {
+  const stateDir = mode === "standalone" ? mkdtempSync(join(tmpdir(), "bp-standalone-")) : undefined;
+  if (stateDir) t.after(() => rmSync(stateDir, { recursive: true, force: true }));
   const requests: RequestSnapshot[] = [];
   const pending: Array<() => void> = [];
   let holding = hold;
@@ -79,7 +82,7 @@ async function fixture(t: TestContext, trusted = "127.0.0.1/32",
       BREWPAGE_MCP_HOST: "127.0.0.1", BREWPAGE_MCP_PORT: "0", BREWPAGE_SHARED_EGRESS_CIDRS: shared,
       BREWPAGE_SHARED_EGRESS_LIST_URLS: listUrl?.url ?? "", NODE_EXTRA_CA_CERTS: listUrl?.ca ?? "", BREWPAGE_METRICS_CIDRS: metrics,
       BREWPAGE_MCP_CATALOG: catalog || undefined, BREWPAGE_MCP_BRIDGE_SERVICE_SECRET: bridgeSecret,
-      BREWPAGE_HTTP_MODE: mode, BREWPAGE_HTTP_AUTH_TOKEN: authToken },
+      BREWPAGE_HTTP_MODE: mode, BREWPAGE_HTTP_AUTH_TOKEN: authToken, BREWPAGE_OWNER_TOKEN: ownerToken, BREWPAGE_MCP_STATE_DIR: stateDir },
     stdio: ["ignore", "pipe", "inherit"],
   });
   const lines = createInterface({ input: child.stdout! });
@@ -113,7 +116,7 @@ async function fixture(t: TestContext, trusted = "127.0.0.1/32",
     await new Promise<void>((resolve, reject) => api.close((error) => error ? reject(error) : resolve()));
   });
   return {
-    requests, backendUrl, mcpUrl, logs, events, port: listening.port, child, backend, until,
+    requests, backendUrl, mcpUrl, logs, events, port: listening.port, child, backend, until, stateDir,
     async connect(headers: Record<string, string> = { "X-Forwarded-For": "198.51.100.7, 203.0.113.9" }) {
       const client = new Client({ name: "http-test", version: "0.0.0" });
       t.after(() => client.close());
@@ -952,7 +955,11 @@ for (const scenario of [
     message: "BREWPAGE_HTTP_AUTH_TOKEN must be 32-512 token characters." },
   { label: "bridge secret in standalone mode", env: { BREWPAGE_HTTP_MODE: "standalone", BREWPAGE_MCP_BRIDGE_SERVICE_SECRET: DEPLOYER },
     message: "BREWPAGE_MCP_BRIDGE_SERVICE_SECRET is hosted-only." },
-  { label: "owner token in gated standalone mode", env: { BREWPAGE_HTTP_MODE: "standalone", BREWPAGE_HTTP_AUTH_TOKEN: DEPLOYER,
+  { label: "owner token in open standalone mode", env: { BREWPAGE_HTTP_MODE: "standalone", BREWPAGE_OWNER_TOKEN: "EnvOwnerToken0123456789abcdefABC" },
+    message: "BREWPAGE_OWNER_TOKEN needs BREWPAGE_HTTP_AUTH_TOKEN in standalone mode." },
+  { label: "malformed owner token in gated standalone mode", env: { BREWPAGE_HTTP_MODE: "standalone", BREWPAGE_HTTP_AUTH_TOKEN: DEPLOYER,
+    BREWPAGE_OWNER_TOKEN: "short" }, message: "BREWPAGE_OWNER_TOKEN must be 32 letters and digits." },
+  { label: "owner token in explicit hosted mode", env: { BREWPAGE_HTTP_MODE: "hosted", BREWPAGE_TRUSTED_PROXY_CIDRS: "127.0.0.1/32",
     BREWPAGE_OWNER_TOKEN: "EnvOwnerToken0123456789abcdefABC" }, message: "BREWPAGE_OWNER_TOKEN must not be set in HTTP mode." },
 ]) {
   test(`HTTP mode startup: ${scenario.label} is refused`, { timeout: 15_000 }, async () => {
@@ -996,9 +1003,90 @@ test("standalone requireAccount call is refused in plain text without an OAuth c
   const f = await fixture(t, "", { mode: "standalone", catalog: "compact" });
   // WHEN a caller asks for the signed account.
   const res = await f.post({}, "POST", toolCall("account", { requireAccount: true }));
-  // THEN the call fails as a tool result that names the hosted server, with no challenge header and no backend call.
+  // THEN the call fails as a tool result that names this server's sign-in, with no challenge header and no backend call.
   assert.deepEqual({ status: res.status, challenge: res.headers.get("www-authenticate"), body: await res.json(), backend: f.requests.length },
     { status: 200, challenge: null, backend: 0, body: { jsonrpc: "2.0", id: 1, result: { isError: true, content: [{ type: "text",
-      text: "This self-hosted BrewPage MCP server has no account sign-in; use the owner token or management link, or connect https://brewpage.app/mcp for account actions." }] } } },
+      text: "This self-hosted BrewPage MCP server has no account connection: omit requireAccount. Sign in with account action=sign_in and a profile token " +
+        "(account action=status lists the steps), or pass ownerToken per call." }] } } },
     "standalone never redirects a client to an OAuth server it cannot verify");
 });
+
+const PROFILE_TOKEN = "Prof1leToken0123456789abcdefABCD";
+const BEARER = { Authorization: `Bearer ${DEPLOYER}` };
+/** Tool text of one stateless call. */
+async function callText(f: Awaited<ReturnType<typeof fixture>>, headers: Record<string, string>, name: string, args: Record<string, unknown>) {
+  const body = await (await f.post(headers, "POST", toolCall(name, args))).json() as { result: { isError?: boolean; content: Array<{ text: string }> } };
+  return { isError: body.result.isError ?? false, text: body.result.content[0].text };
+}
+const stored = (dir: string | undefined) => {
+  try {
+    const path = join(dir!, "owner-token");
+    return { mode: (statSync(path).mode & 0o777).toString(8), text: readFileSync(path, "utf8") };
+  } catch {
+    return null;
+  }
+};
+for (const scenario of [
+  { label: "gated server, token in a profile", authToken: DEPLOYER, headers: BEARER, reach: "profile", isError: false,
+    text: "Signed in on this server with profile token …ABCD (stored). Every publication through this server now goes to that profile; " +
+      "a per-call ownerToken still overrides it. Do not send requireAccount.",
+    file: { mode: "600", text: `${PROFILE_TOKEN}\n` }, publishToken: PROFILE_TOKEN,
+    status: "Signed in on this server with profile token …ABCD (stored); do not send requireAccount." },
+  { label: "gated server, token outside any profile", authToken: DEPLOYER, headers: BEARER, reach: "token", isError: true,
+    text: "Failed to sign in (refused): the token is not in a BrewPage profile; create one at https://account.brewpage.app/tokens.", file: null, publishToken: undefined,
+    status: "Anonymous on this self-hosted BrewPage MCP server" },
+  { label: "open server", authToken: undefined, headers: {}, reach: "profile", isError: true,
+    text: "Failed to sign in (refused): this server has no BREWPAGE_HTTP_AUTH_TOKEN, so a stored token would let anyone who reaches it publish as the user.",
+    file: null, publishToken: undefined, status: "Anonymous on this self-hosted BrewPage MCP server" },
+]) {
+  test(`standalone account sign_in: ${scenario.label}`, { timeout: 15_000 }, async (t) => {
+    // GIVEN a standalone server whose API reports the scenario's token reach.
+    const f = await fixture(t, "", { mode: "standalone", catalog: "compact", authToken: scenario.authToken,
+      respond: ({ url }) => ({ status: 200, body: url === "/api/limits" ? { reach: scenario.reach } : LIMITS }) });
+    // WHEN the user signs the server in, then checks status and publishes.
+    const signIn = await callText(f, scenario.headers, "account", { action: "sign_in", token: PROFILE_TOKEN });
+    const status = await callText(f, scenario.headers, "account", { action: "status" });
+    const sent = f.requests.length;
+    await callText(f, scenario.headers, "publish", { content: "<p>x</p>" });
+    // THEN only a gated profile token is stored (0600) and carried by the next publish; the answer shows the last 4 characters only.
+    assert.deepEqual({ isError: signIn.isError, text: signIn.text.split("\n")[0], file: stored(f.stateDir), status: status.text.slice(0, scenario.status.length),
+      publishToken: f.requests.slice(sent).map(({ headers }) => headers["x-owner-token"])[0] },
+    { isError: scenario.isError, text: scenario.text.split("\n")[0], file: scenario.file, status: scenario.status, publishToken: scenario.publishToken },
+    `${scenario.label}: sign-in outcome, store and next publish`);
+  });
+}
+
+test("standalone deployment token starts gated, is sent on publish and pins sign_in and sign_out", { timeout: 15_000 }, async (t) => {
+  // GIVEN a gated standalone server with BREWPAGE_OWNER_TOKEN.
+  const f = await fixture(t, "", { mode: "standalone", catalog: "compact", authToken: DEPLOYER, ownerToken: PROFILE_TOKEN });
+  // WHEN the user publishes, reads status and tries to change the sign-in.
+  await callText(f, BEARER, "publish", { content: "<p>x</p>" });
+  const status = await callText(f, BEARER, "account", { action: "status" });
+  const signIn = await callText(f, BEARER, "account", { action: "sign_in", token: PROFILE_TOKEN });
+  const signOut = await callText(f, BEARER, "account", { action: "sign_out" });
+  // THEN the deployment token is used and cannot be replaced or deleted from chat.
+  const pinned = "the owner token is pinned by deployment (BREWPAGE_OWNER_TOKEN).";
+  assert.deepEqual({ token: f.requests[0].headers["x-owner-token"], status: status.text, signIn: signIn.text.includes(pinned), signOut: signOut.text.includes(pinned),
+    errors: [signIn.isError, signOut.isError], file: stored(f.stateDir) },
+  { token: PROFILE_TOKEN, status: "Signed in on this server with profile token …ABCD (from deployment); do not send requireAccount.",
+    signIn: true, signOut: true, errors: [true, true], file: null }, "deployment token is used and pinned");
+});
+
+for (const scenario of [
+  { label: "hosted", mode: undefined, trusted: "127.0.0.1/32", headers: XFF, actions: 9, instructions: COMPACT_INSTRUCTIONS },
+  { label: "standalone", mode: "standalone", trusted: "", headers: {}, actions: 11,
+    instructions: COMPACT_INSTRUCTIONS.replace("For account ownership, use the BrewPage HTTP connection and set requireAccount=true.",
+      "Self-hosted server: never send requireAccount. For the user's BrewPage profile, account action=status gives the steps; account action=sign_in stores a profile token.") },
+]) {
+  test(`${scenario.label} catalog: account offers ${scenario.actions} actions and its own instructions`, { timeout: 15_000 }, async (t) => {
+    // GIVEN the compact catalog in the scenario's mode.
+    const f = await fixture(t, scenario.trusted, { mode: scenario.mode, catalog: "compact" });
+    // WHEN a client initializes and lists tools.
+    const init = await (await f.post(scenario.headers)).json() as { result: { instructions: string } };
+    const list = await (await f.post(scenario.headers, "POST", TOOLS_LIST)).json() as { result: { tools: Array<{ name: string; inputSchema: { properties: { action?: { enum?: string[] } } } }> } };
+    const actions = list.result.tools.find(({ name }) => name === "account")!.inputSchema.properties.action!.enum!;
+    // THEN hosted keeps its 9 actions and instructions; standalone adds sign_in and sign_out and its own account line.
+    assert.deepEqual({ count: actions.length, signIn: actions.includes("sign_in"), instructions: init.result.instructions },
+      { count: scenario.actions, signIn: scenario.mode === "standalone", instructions: scenario.instructions }, `${scenario.label} account catalog`);
+  });
+}

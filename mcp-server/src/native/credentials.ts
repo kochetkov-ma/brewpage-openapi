@@ -36,7 +36,7 @@ function localUser(): number {
   return process.getuid();
 }
 
-async function directory(path: string, create = false): Promise<void> {
+export async function directory(path: string, create = false): Promise<void> {
   if (create) await mkdir(path, { recursive: true, mode: 0o700 });
   const info = await lstat(path);
   if (!info.isDirectory() || info.uid !== localUser() || (info.mode & 0o022) !== 0) {
@@ -44,7 +44,7 @@ async function directory(path: string, create = false): Promise<void> {
   }
 }
 
-async function protectedRead(path: string): Promise<string | undefined> {
+export async function protectedRead(path: string): Promise<string | undefined> {
   let file;
   try {
     file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -66,7 +66,7 @@ async function protectedRead(path: string): Promise<string | undefined> {
   }
 }
 
-async function protectedWrite(path: string, data: string): Promise<void> {
+export async function protectedWrite(path: string, data: string): Promise<void> {
   await directory(dirname(path));
   const scratch = join(dirname(path), `.brewpage-${randomUUID()}`);
   const file = await open(scratch, "wx", 0o600);

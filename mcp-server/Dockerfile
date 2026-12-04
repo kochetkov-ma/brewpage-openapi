@@ -14,6 +14,8 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 COPY --from=build /app/dist ./dist
+# Standalone HTTP owner-token store; a fresh named volume copies this owner and mode.
+RUN install -d -o node -g node -m 0700 /var/lib/brewpage-mcp
 USER node
 EXPOSE 8787
 CMD ["node", "dist/index.js"]
