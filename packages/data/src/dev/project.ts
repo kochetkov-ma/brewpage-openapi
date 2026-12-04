@@ -310,7 +310,12 @@ export async function createProject(options: ProjectOptions = {}) {
     if (r.outcome !== "ok") throw refusal("STATE_REFUSED", STATE_TEXTS.refusedGeneric);
     const answer = r.result;
     if (answer === null) return raw;
-    if (isObject(answer) && Object.keys(answer).length === 1 && typeof answer.refuse === "string") throw refusal("STATE_REFUSED", ownerText(answer.refuse));
+    if (isObject(answer) && Object.keys(answer).length === 1 && typeof answer.refuse === "string") {
+      const text = ownerText(answer.refuse);
+      // As LambdaBeforeWrite: outcome stays ok, the error `Refused: <text>` tells it from an accepted save in the run history.
+      r.error = { name: "Refused", message: text, stack: "" };
+      throw refusal("STATE_REFUSED", text);
+    }
     if (isObject(answer) && Object.keys(answer).length === 1 && Object.hasOwn(answer, "value")) {
       const replaced = JSON.stringify(answer.value);
       try {

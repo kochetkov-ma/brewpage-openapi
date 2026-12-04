@@ -73,9 +73,13 @@ async function render() {
       data.map((n) => "<tr><td>" + esc(n.title) + "</td><td>" + esc(n.text) + "</td><td>" + esc(n.link ?? "") + "</td></tr>").join("") + "</table>";
   } else if (tab === "Runs") {
     view.innerHTML = data.length === 0 ? '<p class="muted">No runs yet.</p>' : "<table><tr><th>at</th><th>event</th><th>outcome</th><th>ticks</th><th>calls</th><th>console</th><th>error</th></tr>" +
-      data.slice().reverse().map((r) => "<tr><td>" + esc(r.at) + "</td><td>" + esc(r.handler) + '</td><td class="' + (r.outcome === "ok" ? "ok" : "bad") + '">' + esc(r.outcome) + "</td><td>" + r.ticks + "</td><td>" +
+      data.slice().reverse().map((r) => {
+        // beforeWrite {refuse}: an ok run with error Refused (as prod manage-lambda.js), a note, not a failure.
+        const refused = r.outcome === "ok" && r.error?.name === "Refused";
+        return "<tr><td>" + esc(r.at) + "</td><td>" + esc(r.handler) + '</td><td class="' + (refused ? "muted" : r.outcome === "ok" ? "ok" : "bad") + '">' + esc(refused ? "Refused" : r.outcome) + "</td><td>" + r.ticks + "</td><td>" +
         r.calls.map((c) => "<code>" + esc(c.op) + (c.error ? ' <span class="bad">' + esc(c.error.code) + "</span>" : "") + "</code>").join("<br>") + "</td><td>" +
-        r.logs.map((l) => "<code>" + esc(l.level + ": " + l.text) + "</code>").join("<br>") + "</td><td>" + (r.error ? '<span class="bad">' + esc(r.error.name + ": " + r.error.message) + "</span>" : "") + "</td></tr>").join("") + "</table>";
+        r.logs.map((l) => "<code>" + esc(l.level + ": " + l.text) + "</code>").join("<br>") + "</td><td>" + (r.error ? '<span class="' + (refused ? "muted" : "bad") + '">' + esc(r.error.name + ": " + r.error.message) + "</span>" : "") + "</td></tr>";
+      }).join("") + "</table>";
   } else if (tab === "Site") {
     view.innerHTML = "<h2>Members as published</h2><table><tr><th>path</th><th>type</th><th>bytes</th></tr>" +
       data.members.map((m) => "<tr><td><code>" + esc(m.path) + "</code></td><td>" + esc(m.contentType) + "</td><td>" + m.sizeBytes + "</td></tr>").join("") + "</table>" +

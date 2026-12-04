@@ -268,8 +268,8 @@ const BEFORE_WRITE_ROWS = [
   // The tick cap trips first only off the 300 ms wall race (a loaded host reaches the wall): the row raises the wall, as the core's own tests.
   ['an endless loop', 'while (true) {}', GENERIC, { outcome: 'cpu', error: `LimitError: ${fill(TEXTS.limit.cpu, LIMITS.trigger.before_write)}` }, { limits: { before_write: { wallMs: 60000 } } }],
   ['a bad return', 'return { ok: false };', GENERIC, { outcome: 'threw', error: 'TypeError: beforeWrite must return nothing, { refuse: "text" } or { value: json }; the save was refused.' }],
-  ['an owner text with controls over 200 chars', `return { refuse: "\\u0007\\u200eNo" + "!".repeat(300) + " " };`, { code: 'refused', message: 'No' + '!'.repeat(198) }, { outcome: 'ok', error: null }],
-  ['an owner text of only controls and spaces', 'return { refuse: " \\u202e\\t " };', GENERIC, { outcome: 'ok', error: null }],
+  ['an owner text with controls over 200 chars', `return { refuse: "\\u0007\\u200eNo" + "!".repeat(300) + " " };`, { code: 'refused', message: 'No' + '!'.repeat(198) }, { outcome: 'ok', error: 'Refused: No' + '!'.repeat(198) }],
+  ['an owner text of only controls and spaces', 'return { refuse: " \\u202e\\t " };', GENERIC, { outcome: 'ok', error: `Refused: ${GENERIC.message}` }],
   ['a replacement over the doc cap', 'return { value: "x".repeat(20000) };', { code: 'too_large', message: TOO_LARGE }, { outcome: 'threw', error: `TypeError: beforeWrite returned a value this list cannot save: ${TOO_LARGE}` }],
 ];
 

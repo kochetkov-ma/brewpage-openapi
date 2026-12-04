@@ -322,7 +322,7 @@
       "id": "P10", "name": "beforeWrite refusing gives the visitor the owner's message", "class": "must-pass",
       "lambda": "export function beforeWrite(event) { if (event.collection === 'signups') return { refuse: 'Form closed.' }; }",
       "steps": [{ "save": "signups", "key": "k1", "value": { "email": "ana@example.org" }, "answer": { "error": { "status": 422, "code": "STATE_REFUSED", "message": "Form closed." } } }],
-      "runs": ["before_write/beforeWrite ok -"],
+      "runs": ["before_write/beforeWrite ok Refused: Form closed."],
       "data": { "signups": [] }
     },
     {
