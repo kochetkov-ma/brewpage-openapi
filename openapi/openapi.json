@@ -3156,6 +3156,52 @@
         },
         "type": "object"
       },
+      "LinkResolveResponse": {
+        "description": "Publication behind a link",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "description": "Publication kind; API segment: html, sites, files, json, kv",
+            "enum": [
+              "html",
+              "site",
+              "file",
+              "json",
+              "kv"
+            ],
+            "type": "string"
+          },
+          "link": {
+            "description": "Current address of the publication (the one a browser ends on)",
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "passwordRequired": {
+            "description": "true = reads need X-Password",
+            "type": "boolean"
+          },
+          "path": {
+            "description": "Site file path or KV key the link named, without a leading slash; null for the publication itself",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "link",
+          "namespace",
+          "passwordRequired",
+          "path"
+        ],
+        "type": "object"
+      },
       "ManageKeyResponse": {
         "properties": {
           "manageUrl": {
@@ -6626,7 +6672,7 @@
     },
     "termsOfService": "https://brewpage.app/terms",
     "title": "BrewPage API",
-    "version": "2.112.0"
+    "version": "2.113.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -7642,7 +7688,7 @@
                 }
               }
             },
-            "description": "File not found or expired"
+            "description": "Not found or expired. `{ns}`/`{id}` = `namespace`/`id` of the publish answer, never a host label; resolve any link with `GET /api/links/resolve`."
           },
           "410": {
             "content": {
@@ -8532,7 +8578,7 @@
                 }
               }
             },
-            "description": "Page not found or expired"
+            "description": "Not found or expired. `{ns}`/`{id}` = `namespace`/`id` of the publish answer, never a host label; resolve any link with `GET /api/links/resolve`."
           },
           "410": {
             "content": {
@@ -9321,7 +9367,7 @@
                 }
               }
             },
-            "description": "Document not found or expired"
+            "description": "Not found or expired. `{ns}`/`{id}` = `namespace`/`id` of the publish answer, never a host label; resolve any link with `GET /api/links/resolve`."
           },
           "410": {
             "content": {
@@ -9808,7 +9854,7 @@
                 }
               }
             },
-            "description": "Store not found or expired"
+            "description": "Not found or expired. `{ns}`/`{id}` = `namespace`/`id` of the publish answer, never a host label; resolve any link with `GET /api/links/resolve`."
           },
           "410": {
             "content": {
@@ -10222,6 +10268,63 @@
         "summary": "Upload limits per type",
         "tags": [
           "Limits"
+        ]
+      }
+    },
+    "/api/links/resolve": {
+      "get": {
+        "description": "Takes a link a browser opens (own address, link name, path link /{ns}/{id} or /public/{name}, custom domain) and returns the publication it opens: kind, namespace and id for GET /api/{type}/{ns}/{id}, the current link, whether that read needs X-Password, and a site file path or KV key. A manage link is refused: use it as manageUrl.",
+        "operationId": "resolvePublicationLink",
+        "parameters": [
+          {
+            "description": "Absolute http(s) link to a publication, percent-encoded",
+            "example": "https://brewpage.app/public/AbC3dEf9Kx",
+            "in": "query",
+            "name": "url",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkResolveResponse"
+                }
+              }
+            },
+            "description": "The publication behind the link"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "LINK_INVALID: url is not an absolute http(s) link; LINK_IS_MANAGE: url is a manage link, send it as manageUrl"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "PUBLICATION_UNAVAILABLE: no readable publication behind the link"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Resolve a publication link",
+        "tags": [
+          "Links"
         ]
       }
     },
@@ -13976,7 +14079,7 @@
                 }
               }
             },
-            "description": "Site not found"
+            "description": "Not found or expired. `{ns}`/`{id}` = `namespace`/`id` of the publish answer, never a host label; resolve any link with `GET /api/links/resolve`."
           },
           "410": {
             "content": {
@@ -17551,7 +17654,7 @@
             "ManageKey": []
           }
         ],
-        "summary": "Change link: new id, the old link stops working",
+        "summary": "Change link (only on request): new id, the old link stops working; to hide from the gallery use /visibility",
         "tags": [
           "Hosting Management"
         ]
@@ -18405,14 +18508,6 @@
       "name": "KV"
     },
     {
-      "description": "Get a new owner token (stateless); with an admin token, manage profile tokens.",
-      "name": "Owner Token"
-    },
-    {
-      "description": "Browse public content from the 'public' namespace without password protection; mine=true lists the caller's own publications",
-      "name": "Gallery"
-    },
-    {
       "description": "Server code (lambda.js) of your HTML page or site: the code, switches, counters, logs and run history. Publish the code with the `lambda` field of POST /api/html or /api/sites; the page calls its endpoints through the host API POST /_bp/lambda/v1/{name} (document: https://kochetkov-ma.github.io/brewpage-openapi/page-data-host.json). Guides: https://brewpage.app/lambda (people), https://brewpage.app/llms-lambda.txt (assistants; full https://brewpage.app/llms-lambda-full.txt), logs in Help https://brewpage.app/help#lambda-logs.",
       "name": "Brew Lambda"
     },
@@ -18421,36 +18516,16 @@
       "name": "One-time secrets"
     },
     {
-      "description": "Short URL resolver for sharing",
-      "name": "Short Links"
-    },
-    {
       "description": "Lightweight owner-token probe; never increments views or returns content",
       "name": "Owner Check"
-    },
-    {
-      "description": "HTML page hosting with markdown support",
-      "name": "HTML"
     },
     {
       "description": "User-facing upload limits: one source for the UI, agents and docs",
       "name": "Limits"
     },
     {
-      "description": "Official BrewPage templates: ready pages to copy and publish instead of writing one from scratch",
-      "name": "Templates"
-    },
-    {
-      "description": "Multi-file HTML site hosting via ZIP or folder upload",
-      "name": "Sites"
-    },
-    {
       "description": "Owner list and stats",
       "name": "Publications"
-    },
-    {
-      "description": "Serve an HTML page or a site on your own domain, free with a BrewPage profile. Set the hostname, create the DNS records the answer lists, call check once, then read the domain until the status is active.",
-      "name": "Custom Domains"
     },
     {
       "description": "What visitors saved on your HTML page or site: settings, entries, files, totals, CSV export, author entries, deletes. Guides: https://brewpage.app/page-data (people), https://brewpage.app/llms-page-data.txt (assistants), Help https://brewpage.app/help#page-data. Visitors save through the page itself, not through this API: the page loads https://brewpage.app/js/state.js and calls bp.state(), which uses the host API /_bp/state/v1 on the page's own address (https://<label>.brewpage.app). That host API serves only its own page; its contract is a separate document: https://kochetkov-ma.github.io/brewpage-openapi/page-data-host.json. Turn page data on with `state` when you publish, or with PATCH /api/{ns}/{id}/state. Each visitor reads and writes only their own entries unless a list is shared; you, the author, read them all.",
@@ -18459,18 +18534,6 @@
     {
       "description": "Social previews: per-content OpenGraph image (1200×630 JPEG; .png is a legacy URL alias) and OG meta stub for social bots",
       "name": "preview"
-    },
-    {
-      "description": "Search engine optimization endpoints",
-      "name": "SEO"
-    },
-    {
-      "description": "JSON document store with up to 10,000 docs per collection",
-      "name": "JSON"
-    },
-    {
-      "description": "Platform-wide usage statistics",
-      "name": "Stats"
     },
     {
       "description": "Fresh, collision-free namespace suggestions",
@@ -18487,6 +18550,50 @@
     {
       "description": "Your profile's notifications: notices (pages expiring, removed or full, new entries, BrewPage news) and activity (pages published or updated). Send X-Owner-Token with a token added to exactly one BrewPage profile; any such token reads, marks read, deletes and switches a page, changing the settings needs an admin token.",
       "name": "Notifications"
+    },
+    {
+      "description": "Get a new owner token (stateless); with an admin token, manage profile tokens.",
+      "name": "Owner Token"
+    },
+    {
+      "description": "Browse public content from the 'public' namespace without password protection; mine=true lists the caller's own publications",
+      "name": "Gallery"
+    },
+    {
+      "description": "Short URL resolver for sharing",
+      "name": "Short Links"
+    },
+    {
+      "description": "HTML page hosting with markdown support",
+      "name": "HTML"
+    },
+    {
+      "description": "Official BrewPage templates: ready pages to copy and publish instead of writing one from scratch",
+      "name": "Templates"
+    },
+    {
+      "description": "Multi-file HTML site hosting via ZIP or folder upload",
+      "name": "Sites"
+    },
+    {
+      "description": "Turn a BrewPage link into the publication behind it",
+      "name": "Links"
+    },
+    {
+      "description": "Serve an HTML page or a site on your own domain, free with a BrewPage profile. Set the hostname, create the DNS records the answer lists, call check once, then read the domain until the status is active.",
+      "name": "Custom Domains"
+    },
+    {
+      "description": "Search engine optimization endpoints",
+      "name": "SEO"
+    },
+    {
+      "description": "JSON document store with up to 10,000 docs per collection",
+      "name": "JSON"
+    },
+    {
+      "description": "Platform-wide usage statistics",
+      "name": "Stats"
     },
     {
       "description": "Abuse reports for hosted content",
