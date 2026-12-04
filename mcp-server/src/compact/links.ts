@@ -4,10 +4,12 @@ import type { CompactContext, FailureReason, PublicationKind, Refusal, Target, T
 const KINDS: readonly PublicationKind[] = ["html", "site", "file", "json", "kv"];
 const LINK_TEXT = "A BrewPage address as opened in a browser: subdomain, link name, brewpage.app/<ns>/<id>, or the owner's custom domain. " +
   "Use it instead of kind, namespace and id. Copy it whole; never split it. Unsure? get_guide topic=links.";
+/** Owner tools are never called on a link alone. */
+export const NO_PROOF_NO_CALL = "Without owner proof (connected owning account, ownerToken or manageUrl), do not call owner tools: ask the user for one.";
 /** `link` of read_publication: reading needs only what a browser needs. */
 export const readerLink = z.string().trim().min(1).max(2048).optional().describe(LINK_TEXT);
 /** `link` of owner tools: it names the target; proof still comes from the account, ownerToken or manageUrl. */
-export const ownerLink = z.string().trim().min(1).max(2048).optional().describe(`${LINK_TEXT} A link by itself never grants management.`);
+export const ownerLink = z.string().trim().min(1).max(2048).optional().describe(`${LINK_TEXT} A link by itself never grants management. ${NO_PROOF_NO_CALL}`);
 export const NAMESPACE_TEXT = "Namespace exactly as a receipt or list returned it: public for public pages, else the link-only word. " +
   "With a link send `link`, never rebuild namespace or id from it (get_guide topic=links)";
 export const ID_TEXT = "Publication id exactly as a receipt or list returned it, never part of a host name; with a link send `link` (get_guide topic=links)";
@@ -35,7 +37,7 @@ export const SECRET_BY_LINK: Refusal = { why: "A one-time secret is never named 
 export const PASSWORD_ASK: Refusal = { why: "This publication is password-protected.",
   next: "Ask the user for its password and send it as `password` with the same link." };
 export const OWNER_PROOF_NEEDED: Refusal = { why: "Reading needs only the link; this change needs owner proof.",
-  next: `Connect the owning account, or send ownerToken, or the manageUrl alone. ${LINKS_TOPIC}` };
+  next: `Ask the user for the owner token or the manage link (or to connect the owning account), then send it; do not retry without one. ${LINKS_TOPIC}` };
 /** Next step of an incomplete target. */
 export const TARGET_NEXT = `Send the browser address as link, or kind, namespace and id exactly as the receipt returned them. ${LINKS_TOPIC}`;
 

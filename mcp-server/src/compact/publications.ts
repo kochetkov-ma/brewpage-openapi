@@ -608,7 +608,7 @@ function registerRead(ctx: CompactContext): void {
       ...targetFields,
       link: readerLink,
       view: z.enum(["content", "source", "settings", "stats", "lambda"]).optional()
-        .describe("Default content. HTML source, settings, stats and lambda are owner reads; lambda: server code of a page or site with switches, counters, usage and the newest runs with logs (get_guide topic=lambda before changing code)"),
+        .describe("Default content. Visitor entries (Page data) are never in source: use read_page_data. HTML source, settings, stats and lambda are owner reads; lambda: server code of a page or site with switches, counters, usage and the newest runs with logs (get_guide topic=lambda before changing code)"),
       key, path: z.string().min(1).optional().describe("Relative site file path. Omit for the owner manifest"),
       password: z.string().optional().describe("Reader password when content is protected"),
       offset: z.number().int().min(0).optional().describe("Next character offset from a previous read; view lambda: the returned nextOffset of older runs"),

@@ -481,7 +481,8 @@ test("Settings, domains and Page data take a browser link as the target and stil
       isError: undefined, text: '{"saved":[{"key":"k1","version":1}]}' } },
     { name: "visitor data by link without proof", tool: "read_page_data", args: { link: pageLink }, answers: [],
       expected: { calls: [], isError: true, text: "Failed to read page data (refused): The page opens with its link alone; its saved visitor data needs owner proof.\n" +
-        "Next: Connect the owning account, or send ownerToken, or the manageUrl alone. Unsure? get_guide topic=links." } },
+        "Next: Ask the user for the owner token or the manage link (or to connect the owning account), then send it; do not retry without one. " +
+        "Unsure? get_guide topic=links." } },
     { name: "link mixed with an id", tool: "publication_settings", args: { link: pageLink, id, ownerToken, listed: false }, answers: [],
       expected: { calls: [], isError: true, text: "Failed to change publication settings (refused): `link` names the publication by itself.\n" +
         "Next: Send link alone (add password or owner proof when needed), or kind, namespace and id without link. Unsure? get_guide topic=links." } },
@@ -514,6 +515,7 @@ test("The links guide topic and server instructions explain reading versus manag
   // THEN the topic is the synced guide and one instruction line points there
   assert.deepEqual({ error: guide.isError, text: guide.content[0].text, cue: client.getInstructions()?.split("\n").filter((line) => line.includes("topic=links")) },
     { error: undefined, text: withGuideReference(LINKS_GUIDE), cue: ["Links: pass any BrewPage address (subdomain, link name, brewpage.app/<ns>/<id>, custom domain) as `link`, whole; " +
-      "never split a host into namespace/id. Reading needs only what a browser needs (link, password if asked); managing needs owner proof. get_guide topic=links on doubt. Full reference: https://brewpage.app/llms.txt"] },
+      "never split a host into namespace/id. Reading needs only what a browser needs (link, password if asked); managing needs owner proof. " +
+      "Without owner proof (connected owning account, ownerToken or manageUrl), do not call owner tools: ask the user for one. get_guide topic=links on doubt. Full reference: https://brewpage.app/llms.txt"] },
     "The links topic should serve the synced guide and the instructions should name it");
 });

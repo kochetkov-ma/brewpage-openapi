@@ -138,7 +138,7 @@ export function apiError(answer: ApiAnswer): string {
 }
 
 const ordinaryFields = {
-  listed: z.boolean().optional().describe("List or unlist an eligible public publication; the address stays the same"),
+  listed: z.boolean().optional().describe("false: hide from gallery and search, same link; true: list an eligible public publication again"),
   badgeHidden: z.boolean().optional().describe("Hide or show the BrewPage badge"),
   title: z.string().max(200).optional().describe("One-line title; empty restores the content title"),
   password: z.string().nullable().optional().describe("Reader password; null removes it"),
@@ -170,9 +170,9 @@ const settingsSchema = {
   kind: z.enum([...PUBLICATION_KINDS, "secret"]).optional().describe("Publication kind, or secret: then only title, note and tags"),
   note: z.string().max(500).optional().describe("Secrets only. Your own note; \"\" clears it"),
   action: z.enum(["make_private", "make_public", "rotate_link", "reset_manage_link", "revoke_reader_access"]).optional()
-    .describe("Use alone, only when the user asks for exactly this. rotate_link gives a new address and the old link stops working: " +
-      "only when the user asks for a new link; listing or unlisting is `listed`, not an action. make_private and make_public move it to a new address; " +
-      "make_private and rotate_link end the old address and any link name for good; make_private detaches a custom domain"),
+    .describe("Use alone, only when the user asks for exactly this. Hide from gallery and search, same link: `listed:false`, never an action. " +
+      "make_private, make_public and rotate_link give a NEW address and the old link stops working: only when the user asks for a private page or a new link; " +
+      "make_private and rotate_link also end any link name for good; make_private detaches a custom domain"),
   ...ordinaryFields,
 };
 type Changes = Pick<Extract<BridgeInputs["publication_settings"], { namespace: string }>, keyof typeof ordinaryFields | "action">;
@@ -309,9 +309,9 @@ async function disruptiveSetting(context: CompactContext, target: Target, action
 function registerSettings(context: CompactContext) {
   context.register("publication_settings", {
     title: "Change publication settings",
-    description: "Change listing, badge, title, tags, password, storage, hosting, link name, comments, Page data or server code switches on an owned publication. " +
-      "Use a disruptive action alone. Ask before make_private, make_public or rotate_link: the current address stops working " +
-      "(after make_public it leads to the new one for 30 days). A secret ({\"kind\":\"secret\",\"id\":<ref>} or its manage link) takes title, note and tags only.",
+    description: "Hide from gallery and search, same link: `listed:false`. Also badge, title, tags, password, storage, hosting, link name, comments, " +
+      "Page data or server code switches on an owned publication. `make_private`, `make_public` and `rotate_link` give a NEW address and the old link " +
+      "stops working: only when the user asks for a private page or a new link; send an action alone. A secret ({\"kind\":\"secret\",\"id\":<ref>} or its manage link) takes title, note and tags only.",
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
     inputSchema: settingsSchema,
     oauthScopes: ["publications:read", "publications:write", "page-data:read", "page-data:write"],

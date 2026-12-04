@@ -1078,7 +1078,8 @@ test("A link names the target of an owner change but never proves ownership", as
   const rows = [
     { name: "no proof refuses before any call", tool: "update_publication", args: { link: pageLink, content: "<h1>New</h1>" }, routes: {},
       expected: { calls: [], isError: true, text: "Failed to update publication (refused): Reading needs only the link; this change needs owner proof.\n" +
-        "Next: Connect the owning account, or send ownerToken, or the manageUrl alone. Unsure? get_guide topic=links." } },
+        "Next: Ask the user for the owner token or the manage link (or to connect the owning account), then send it; do not retry without one. " +
+        "Unsure? get_guide topic=links." } },
     { name: "owner token after anonymous resolution", tool: "update_publication", args: { link: pageLink, content: "<h1>New</h1>", ownerToken: owner },
       routes: { [resolvePath(pageLink)]: resolvedAs(), [`PUT /api/html/public/${id}?verbatim=true`]: () => Response.json({ namespace: "public", id, link: pageLink }) },
       expected: { calls: [[resolvePath(pageLink), null, null, null, null], [`PUT /api/html/public/${id}?verbatim=true`, owner, null, null, null]],
