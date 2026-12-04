@@ -41,9 +41,9 @@ const PUBLISH = toolCall("publish_html", { content: "<p>x</p>" });
  * Backend counts open calls; `hold` = answers wait for `backend.release()`; `shared`/`list` = shared-egress CIDRs and list body. */
 async function fixture(t: TestContext, trusted = "127.0.0.1/32",
   { hold = false, shared = "", list = "", gzip = false, redirect = false, metrics = "", body = LIMITS as unknown,
-    catalog = "legacy", bridgeSecret, respond }: { hold?: boolean; shared?: string; list?: string; gzip?: boolean; redirect?: boolean;
+    catalog = "legacy", bridgeSecret, respond, mode, authToken }: { hold?: boolean; shared?: string; list?: string; gzip?: boolean; redirect?: boolean;
       metrics?: string; body?: unknown; catalog?: string; bridgeSecret?: string;
-      respond?: (request: RequestSnapshot) => { status: number; body: unknown } } = {}) {
+      respond?: (request: RequestSnapshot) => { status: number; body: unknown }; mode?: string; authToken?: string } = {}) {
   const requests: RequestSnapshot[] = [];
   const pending: Array<() => void> = [];
   let holding = hold;
@@ -78,7 +78,8 @@ async function fixture(t: TestContext, trusted = "127.0.0.1/32",
     env: { PATH: process.env.PATH, BREWPAGE_BACKEND_URL: backendUrl, BREWPAGE_TRUSTED_PROXY_CIDRS: trusted,
       BREWPAGE_MCP_HOST: "127.0.0.1", BREWPAGE_MCP_PORT: "0", BREWPAGE_SHARED_EGRESS_CIDRS: shared,
       BREWPAGE_SHARED_EGRESS_LIST_URLS: listUrl?.url ?? "", NODE_EXTRA_CA_CERTS: listUrl?.ca ?? "", BREWPAGE_METRICS_CIDRS: metrics,
-      BREWPAGE_MCP_CATALOG: catalog || undefined, BREWPAGE_MCP_BRIDGE_SERVICE_SECRET: bridgeSecret },
+      BREWPAGE_MCP_CATALOG: catalog || undefined, BREWPAGE_MCP_BRIDGE_SERVICE_SECRET: bridgeSecret,
+      BREWPAGE_HTTP_MODE: mode, BREWPAGE_HTTP_AUTH_TOKEN: authToken },
     stdio: ["ignore", "pipe", "inherit"],
   });
   const lines = createInterface({ input: child.stdout! });
@@ -938,4 +939,66 @@ test("HTTP mode refuses to start with BREWPAGE_OWNER_TOKEN set", { timeout: 15_0
   // THEN it fails fast and names only the variable.
   assert.deepEqual({ code, message: (JSON.parse(Buffer.concat(stderr).toString()) as { message: string }).message },
     { code: 1, message: "BREWPAGE_OWNER_TOKEN must not be set in HTTP mode." }, "startup is refused without echoing the token");
+});
+
+const DEPLOYER = "Deployer0123456789abcdefABCDEFghij";
+for (const scenario of [
+  { label: "hosted default without proxy CIDRs", env: {}, message: "BREWPAGE_TRUSTED_PROXY_CIDRS is required: comma list of proxy CIDRs." },
+  { label: "explicit hosted without proxy CIDRs", env: { BREWPAGE_HTTP_MODE: "hosted" }, message: "BREWPAGE_TRUSTED_PROXY_CIDRS is required: comma list of proxy CIDRs." },
+  { label: "unknown mode", env: { BREWPAGE_HTTP_MODE: "proxy" }, message: "BREWPAGE_HTTP_MODE must be hosted or standalone." },
+  { label: "deployer token in hosted mode", env: { BREWPAGE_TRUSTED_PROXY_CIDRS: "127.0.0.1/32", BREWPAGE_HTTP_AUTH_TOKEN: DEPLOYER },
+    message: "BREWPAGE_HTTP_AUTH_TOKEN needs BREWPAGE_HTTP_MODE=standalone." },
+  { label: "short deployer token", env: { BREWPAGE_HTTP_MODE: "standalone", BREWPAGE_HTTP_AUTH_TOKEN: "short" },
+    message: "BREWPAGE_HTTP_AUTH_TOKEN must be 32-512 token characters." },
+  { label: "bridge secret in standalone mode", env: { BREWPAGE_HTTP_MODE: "standalone", BREWPAGE_MCP_BRIDGE_SERVICE_SECRET: DEPLOYER },
+    message: "BREWPAGE_MCP_BRIDGE_SERVICE_SECRET is hosted-only." },
+  { label: "owner token in gated standalone mode", env: { BREWPAGE_HTTP_MODE: "standalone", BREWPAGE_HTTP_AUTH_TOKEN: DEPLOYER,
+    BREWPAGE_OWNER_TOKEN: "EnvOwnerToken0123456789abcdefABC" }, message: "BREWPAGE_OWNER_TOKEN must not be set in HTTP mode." },
+]) {
+  test(`HTTP mode startup: ${scenario.label} is refused`, { timeout: 15_000 }, async () => {
+    // GIVEN the scenario's mode environment.
+    const child = spawn(process.execPath, [HTTP_ENTRY], { env: { PATH: process.env.PATH, ...scenario.env }, stdio: ["ignore", "pipe", "pipe"] });
+    const stderr: Buffer[] = [];
+    child.stderr!.on("data", (chunk: Buffer) => stderr.push(chunk));
+    // WHEN the process exits.
+    const [code] = (await once(child, "exit")) as [number];
+    // THEN startup fails with the exact reason and never echoes a value.
+    assert.deepEqual({ code, message: (JSON.parse(Buffer.concat(stderr).toString()) as { message: string }).message },
+      { code: 1, message: scenario.message }, `${scenario.label} never starts`);
+  });
+}
+
+const UNAUTHORIZED = { jsonrpc: "2.0", error: { code: -32000, message: "Unauthorized: send Authorization: Bearer <BREWPAGE_HTTP_AUTH_TOKEN>." }, id: null };
+for (const scenario of [
+  { label: "open standalone, direct peer", authToken: undefined, headers: {}, status: 200, body: undefined, backend: [{ xff: "127.0.0.1", authorization: undefined }] },
+  { label: "open standalone, spoofed X-Forwarded-For", authToken: undefined, headers: XFF, status: 200, body: undefined,
+    backend: [{ xff: "127.0.0.1", authorization: undefined }] },
+  { label: "gated standalone, no Authorization", authToken: DEPLOYER, headers: {}, status: 401, body: UNAUTHORIZED, backend: [] },
+  { label: "gated standalone, wrong bearer", authToken: DEPLOYER, headers: { Authorization: `Bearer ${DEPLOYER}x` }, status: 401, body: UNAUTHORIZED, backend: [] },
+  { label: "gated standalone, deployer bearer", authToken: DEPLOYER, headers: { ...XFF, Authorization: `Bearer ${DEPLOYER}` }, status: 200, body: undefined,
+    backend: [{ xff: "127.0.0.1", authorization: undefined }] },
+]) {
+  test(`standalone get_limits: ${scenario.label} answers ${scenario.status}`, { timeout: 15_000 }, async (t) => {
+    // GIVEN standalone mode with no proxy CIDRs and the scenario's deployer token.
+    const f = await fixture(t, "", { mode: "standalone", authToken: scenario.authToken });
+    // WHEN a caller reads limits directly.
+    const res = await f.post(scenario.headers, "POST", toolCall("get_limits", {}));
+    const body = await res.json() as { result?: { isError?: boolean } };
+    // THEN the gate decides; the backend sees the TCP peer and never the deployer token.
+    assert.deepEqual({ status: res.status, body: scenario.body === undefined ? body.result?.isError : body,
+      backend: f.requests.map(({ headers }) => ({ xff: headers["x-forwarded-for"], authorization: headers.authorization })) },
+    { status: scenario.status, body: scenario.body, backend: scenario.backend }, `${scenario.label} is handled as specified`);
+  });
+}
+
+test("standalone requireAccount call is refused in plain text without an OAuth challenge", { timeout: 15_000 }, async (t) => {
+  // GIVEN standalone mode with the compact catalog.
+  const f = await fixture(t, "", { mode: "standalone", catalog: "compact" });
+  // WHEN a caller asks for the signed account.
+  const res = await f.post({}, "POST", toolCall("account", { requireAccount: true }));
+  // THEN the call fails as a tool result that names the hosted server, with no challenge header and no backend call.
+  assert.deepEqual({ status: res.status, challenge: res.headers.get("www-authenticate"), body: await res.json(), backend: f.requests.length },
+    { status: 200, challenge: null, backend: 0, body: { jsonrpc: "2.0", id: 1, result: { isError: true, content: [{ type: "text",
+      text: "This self-hosted BrewPage MCP server has no account sign-in; use the owner token or management link, or connect https://brewpage.app/mcp for account actions." }] } } },
+    "standalone never redirects a client to an OAuth server it cannot verify");
 });

@@ -775,7 +775,7 @@ The management link grants control of one publication. Use it as `manageUrl` on 
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `BREWPAGE_TRUSTED_PROXY_CIDRS` | required | Comma list of reverse-proxy CIDRs or IPs |
+| `BREWPAGE_TRUSTED_PROXY_CIDRS` | required (hosted) | Comma list of reverse-proxy CIDRs or IPs |
 | `BREWPAGE_SHARED_EGRESS_CIDRS` | empty | Comma list of platform egress CIDRs (one IP, many users): global limits only, no per-IP caps |
 | `BREWPAGE_SHARED_EGRESS_LIST_URLS` | empty | Comma list of `https` URLs of published egress lists (`{"prefixes":[{"ipv4Prefix"}]}`, at least 100 prefixes, at most 1 MiB, no redirects); fetched at startup and daily, last good list kept |
 | `BREWPAGE_METRICS_CIDRS` | empty | Comma list of CIDRs or IPs allowed to read `GET /metrics`; empty = `/metrics` answers 404 |
@@ -783,6 +783,10 @@ The management link grants control of one publication. Use it as `manageUrl` on 
 | `BREWPAGE_PUBLIC_ORIGIN` | `https://brewpage.app` | Origin for returned links and forwarded proto/host |
 | `BREWPAGE_MCP_PORT` | `8787` | Listen port |
 | `BREWPAGE_MCP_HOST` | `0.0.0.0` | Listen address |
+| `BREWPAGE_HTTP_MODE` | `hosted` | `standalone` for a self-hosted copy: API base defaults to `https://brewpage.app`, proxy CIDRs become optional (caller = TCP peer unless it is a listed proxy), no account sign-in (account-only calls get a plain error; `Authorization` is never forwarded), `BREWPAGE_MCP_BRIDGE_SERVICE_SECRET` refused |
+| `BREWPAGE_HTTP_AUTH_TOKEN` | unset | Standalone only, 32-512 token characters: every `/mcp` request must send `Authorization: Bearer <token>`, else `401`. Set it whenever the port is public |
+
+Self-hosting on a VM (Yandex Cloud compose file, owner and profile tokens, client headers): [yandex-cloud/README.md](yandex-cloud/README.md).
 
 ## Links
 

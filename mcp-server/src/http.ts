@@ -4,6 +4,7 @@ import { createServer as createHttpServer, request as httpRequest, type Incoming
 import { request as httpsRequest } from "node:https";
 import { lookup as dnsLookup, type LookupAddress, type LookupOptions } from "node:dns";
 import { BlockList, isIP } from "node:net";
+import { timingSafeEqual } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { createMcpHandler, isLegacyRequest, WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/server";
@@ -169,7 +170,14 @@ async function readCapped(res: Response, limit: number): Promise<string> {
 
 function loadConfig() {
   if (process.env[OWNER_TOKEN_ENV] !== undefined) fail(`${OWNER_TOKEN_ENV} must not be set in HTTP mode.`);
-  const backendUrl = (process.env.BREWPAGE_BACKEND_URL || "http://brewpage-backend-mcp:8080").replace(/\/+$/, "");
+  const mode = process.env.BREWPAGE_HTTP_MODE || "hosted";
+  if (mode !== "hosted" && mode !== "standalone") fail("BREWPAGE_HTTP_MODE must be hosted or standalone.");
+  const standalone = mode === "standalone";
+  const authToken = process.env.BREWPAGE_HTTP_AUTH_TOKEN;
+  if (authToken !== undefined && !standalone) fail("BREWPAGE_HTTP_AUTH_TOKEN needs BREWPAGE_HTTP_MODE=standalone.");
+  if (authToken !== undefined && !/^[A-Za-z0-9._~+/-]{32,512}$/.test(authToken)) fail("BREWPAGE_HTTP_AUTH_TOKEN must be 32-512 token characters.");
+  if (standalone && process.env.BREWPAGE_MCP_BRIDGE_SERVICE_SECRET !== undefined) fail("BREWPAGE_MCP_BRIDGE_SERVICE_SECRET is hosted-only.");
+  const backendUrl = (process.env.BREWPAGE_BACKEND_URL || (standalone ? "https://brewpage.app" : "http://brewpage-backend-mcp:8080")).replace(/\/+$/, "");
   const publicOrigin = new URL(process.env.BREWPAGE_PUBLIC_ORIGIN || "https://brewpage.app");
   const port = Number(process.env.BREWPAGE_MCP_PORT || "8787");
   if (!Number.isInteger(port) || port < 0 || port > 65535) fail("BREWPAGE_MCP_PORT must be a TCP port.");
@@ -181,7 +189,10 @@ function loadConfig() {
     accountOrigin: process.env.BREWPAGE_ACCOUNT_ORIGIN,
     forwardedProto: publicOrigin.protocol.replace(/:$/, ""),
     forwardedHost: publicOrigin.host,
-    trustedProxies: blockList(parseCidrs("BREWPAGE_TRUSTED_PROXY_CIDRS", true)),
+    /** Standalone: no proxy needed (caller = TCP peer); a listed proxy still forwards its last XFF entry. */
+    standalone,
+    authToken: authToken === undefined ? undefined : Buffer.from(authToken),
+    trustedProxies: blockList(parseCidrs("BREWPAGE_TRUSTED_PROXY_CIDRS", !standalone)),
     /** Platform egress (one IP, many users): global pools only, no per-client caps or download budget. */
     sharedEgress: parseCidrs("BREWPAGE_SHARED_EGRESS_CIDRS", false),
     sharedEgressLists: parseListUrls("BREWPAGE_SHARED_EGRESS_LIST_URLS"),
@@ -347,6 +358,13 @@ function clientAddress(req: IncomingMessage): string | undefined {
   return isIP(last) !== 0 ? last : undefined;
 }
 
+/** Exactly one `Bearer <token>` header equal to the deployer token, compared in constant time. */
+function deployerAuthorized(values: string[] | undefined, token: Buffer): boolean {
+  const presented = values?.length === 1 ? /^Bearer (\S+)$/i.exec(values[0])?.[1] : undefined;
+  const bytes = Buffer.from(presented ?? "");
+  return bytes.length === token.length && timingSafeEqual(bytes, token);
+}
+
 function rpcError(res: ServerResponse, status: number, code: number, message: string, headers: Record<string, string> = {}): void {
   res.writeHead(status, { "Content-Type": "application/json", ...headers });
   res.end(JSON.stringify({ jsonrpc: "2.0", error: { code, message }, id: null }));
@@ -505,11 +523,13 @@ async function main(): Promise<void> {
   async function handleMcp(req: IncomingMessage, res: ServerResponse, entry: LogFields, usage: Usage): Promise<void> {
     if (req.headers.origin !== undefined) return rpcError(res, 403, SERVER_ERROR, "Origin not allowed.");
     const peer = peerAddress(req);
-    if (isIP(peer) === 0 || !config.trustedProxies.check(peer, isIP(peer) === 6 ? "ipv6" : "ipv4")) {
-      return rpcError(res, 403, SERVER_ERROR, "Forbidden.");
+    const proxied = isIP(peer) !== 0 && config.trustedProxies.check(peer, isIP(peer) === 6 ? "ipv6" : "ipv4");
+    if (!proxied && !(config.standalone && isIP(peer) !== 0)) return rpcError(res, 403, SERVER_ERROR, "Forbidden.");
+    if (config.authToken && !deployerAuthorized(req.headersDistinct.authorization, config.authToken)) {
+      return rpcError(res, 401, SERVER_ERROR, "Unauthorized: send Authorization: Bearer <BREWPAGE_HTTP_AUTH_TOKEN>.");
     }
     if (req.method !== "POST") return rpcError(res, 405, SERVER_ERROR, "Method not allowed.", { Allow: "POST" });
-    const client = clientAddress(req);
+    const client = proxied ? clientAddress(req) : peer;
     if (client === undefined) return rpcError(res, 400, SERVER_ERROR, "Missing client address.");
     if (draining) return rpcError(res, 503, SERVER_ERROR, "Shutting down.", { "Retry-After": "5" });
     const declared = Number(req.headers["content-length"]);
@@ -604,11 +624,16 @@ async function main(): Promise<void> {
         usage.reason = "api_auth";
         rpcCallRefusal(res, rpc.id, status, text, challenge ? { "WWW-Authenticate": challengeHeader(challenge, config.publicOrigin) } : {});
       };
-      const authorization = req.headersDistinct.authorization;
+      // Standalone has no account bridge: Authorization is the deployer gate only, never an account bearer.
+      const authorization = config.standalone ? undefined : req.headersDistinct.authorization;
       const bearer = authorization?.length === 1 ? /^Bearer ([A-Za-z0-9._~+/\-]+={0,2})$/i.exec(authorization[0])?.[1] : undefined;
       const bridge = createBridge(config.backendUrl, config.bridgeSecret, bearer, callBridge);
       const selected = toolAuthority(typeof toolName === "string" ? toolName : undefined, toolArgs, config.accountOrigin);
-      const challenge = (error: AuthChallenge) => refuseCall(error.status, error.description, error);
+      // Standalone never points clients at an OAuth server whose tokens it cannot verify.
+      const challenge = (error: AuthChallenge) => config.standalone
+        ? refuseCall(200, "This self-hosted BrewPage MCP server has no account sign-in; use the owner token or management link, "
+          + "or connect https://brewpage.app/mcp for account actions.")
+        : refuseCall(error.status, error.description, error);
       if (authorization && !bearer) return challenge(invalidToken);
       let account = false;
       let granted: readonly Scope[] = [];
