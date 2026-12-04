@@ -10,7 +10,7 @@ import { connect, createServer as createTcpServer, type Socket } from "node:net"
 import { EventEmitter, once } from "node:events";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { fetchSourceSafely, isBlockedSource } from "../dist/http.js";
 import { COMPACT_TOOL_NAMES, LEGACY_TOOL_NAMES } from "../dist/compact/context.js";
@@ -1006,8 +1006,7 @@ test("standalone requireAccount call is refused in plain text without an OAuth c
   // THEN the call fails as a tool result that names this server's sign-in, with no challenge header and no backend call.
   assert.deepEqual({ status: res.status, challenge: res.headers.get("www-authenticate"), body: await res.json(), backend: f.requests.length },
     { status: 200, challenge: null, backend: 0, body: { jsonrpc: "2.0", id: 1, result: { isError: true, content: [{ type: "text",
-      text: "This self-hosted BrewPage MCP server has no account connection: omit requireAccount. Sign in with account action=sign_in and a profile token " +
-        "(account action=status lists the steps), or pass ownerToken per call." }] } } },
+      text: "This self-hosted BrewPage MCP server has no account connection: omit requireAccount and pass ownerToken per call." }] } } },
     "standalone never redirects a client to an OAuth server it cannot verify");
 });
 
@@ -1072,6 +1071,68 @@ test("standalone sign_out deletes an existing stored token and the next publish 
       after: null, token: [undefined] }, "sign_out removes the stored token");
 });
 
+for (const scenario of [
+  { label: "no access token, stored token present", gated: false, mode: 0o600,
+    message: (path: string) => `Stored sign-in token ${path} found, but BREWPAGE_HTTP_AUTH_TOKEN is not set: set BREWPAGE_HTTP_AUTH_TOKEN, or delete the stored token to sign this server out.` },
+  { label: "access token, stored token readable by others", gated: true, mode: 0o644,
+    message: (path: string) => `Stored sign-in token ${path} must be a regular 0600 file owned by this server's user: fix it with chmod 600 and chown, or delete it to sign this server out.` },
+]) {
+  test(`standalone startup with a stored token file: ${scenario.label} is refused`, { timeout: 15_000 }, async (t) => {
+    // GIVEN a state directory that already holds a sign-in token file.
+    const dir = mkdtempSync(join(tmpdir(), "bp-stored-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const path = join(dir, "owner-token");
+    writeFileSync(path, `${PROFILE_TOKEN}\n`, { mode: scenario.mode });
+    chmodSync(path, scenario.mode);
+    const child = spawn(process.execPath, [HTTP_ENTRY], { env: { PATH: process.env.PATH, BREWPAGE_HTTP_MODE: "standalone", BREWPAGE_MCP_STATE_DIR: dir,
+      BREWPAGE_MCP_PORT: "0", BREWPAGE_MCP_HOST: "127.0.0.1", BREWPAGE_HTTP_AUTH_TOKEN: scenario.gated ? DEPLOYER : undefined }, stdio: ["ignore", "pipe", "pipe"] });
+    t.after(() => child.kill());
+    const stderr: Buffer[] = [];
+    child.stderr!.on("data", (chunk: Buffer) => stderr.push(chunk));
+    // WHEN the process exits.
+    const [code] = (await once(child, "exit")) as [number];
+    // THEN it never serves with that token and names the file and the fix.
+    assert.deepEqual({ code, message: (JSON.parse(Buffer.concat(stderr).toString()) as { message: string }).message },
+      { code: 1, message: scenario.message(path) }, `${scenario.label} stops startup`);
+  });
+}
+
+const NO_SIGN_IN = "pass ownerToken per call";
+for (const scenario of [
+  { label: "gated compact requireAccount", isError: true, authToken: DEPLOYER, catalog: "compact", call: ["account", { requireAccount: true }] as const,
+    text: "This self-hosted BrewPage MCP server has no account connection: omit requireAccount and sign this server in with account action=sign_in and no token: " +
+      "it returns a link the user approves (a pasted Publish token works too)." },
+  { label: "open compact requireAccount", isError: true, authToken: undefined, catalog: "compact", call: ["account", { requireAccount: true }] as const,
+    text: `This self-hosted BrewPage MCP server has no account connection: omit requireAccount and ${NO_SIGN_IN}.` },
+  { label: "open compact sign_out", isError: true, authToken: undefined, catalog: "compact", call: ["account", { action: "sign_out" }] as const,
+    text: "Failed to sign out (refused): this server has no BREWPAGE_HTTP_AUTH_TOKEN, so a stored token would let anyone who reaches it publish as the user.\n" +
+      "Next: Pass ownerToken per call, or ask the server's deployer to set BREWPAGE_HTTP_AUTH_TOKEN." },
+  { label: "open compact status", isError: false, authToken: undefined, catalog: "compact", call: ["account", { action: "status" }] as const,
+    text: "Anonymous on this self-hosted BrewPage MCP server: publishing works now; each publication is kept by its ownerToken in this client only. " +
+      "This server has no access token, so it cannot sign in: pass ownerToken per call, or connect https://brewpage.app/mcp." },
+  { label: "gated legacy delete without a token", isError: true, authToken: DEPLOYER, catalog: "legacy", call: ["delete_resource", { type: "html", namespace: "public", id: "abcdefghij" }] as const,
+    text: "Failed to delete (refused): no owner token was sent.\nNext: pass ownerToken." },
+]) {
+  test(`standalone hint: ${scenario.label} names only a step that works`, { timeout: 15_000 }, async (t) => {
+    // GIVEN a standalone server with the scenario's gate and catalog.
+    const f = await fixture(t, "", { mode: "standalone", catalog: scenario.catalog, authToken: scenario.authToken });
+    // WHEN the scenario's call is made.
+    const answer = await callText(f, scenario.authToken ? BEARER : {}, scenario.call[0], { ...scenario.call[1] });
+    // THEN the answer is exact and never sends the caller to an unavailable sign-in.
+    assert.deepEqual(answer, { isError: scenario.isError, text: scenario.text }, `${scenario.label} hint`);
+  });
+}
+
+test("open standalone instructions never offer sign_in", { timeout: 15_000 }, async (t) => {
+  // GIVEN an open standalone server with the compact catalog.
+  const f = await fixture(t, "", { mode: "standalone", catalog: "compact" });
+  // WHEN a client initializes.
+  const init = await (await f.post({})).json() as { result: { instructions: string } };
+  // THEN the account line says to pass ownerToken.
+  assert.equal(init.result.instructions, COMPACT_INSTRUCTIONS.replace("For account ownership, use the BrewPage HTTP connection and set requireAccount=true.",
+    "Self-hosted server: never send requireAccount; pass ownerToken per call (this server has no access token, so it cannot sign in)."), "open server instructions");
+});
+
 test("standalone deployment token starts gated, is sent on publish and pins sign_in and sign_out", { timeout: 15_000 }, async (t) => {
   // GIVEN a gated standalone server with BREWPAGE_OWNER_TOKEN.
   const f = await fixture(t, "", { mode: "standalone", catalog: "compact", authToken: DEPLOYER, ownerToken: PROFILE_TOKEN });
@@ -1089,14 +1150,14 @@ test("standalone deployment token starts gated, is sent on publish and pins sign
 });
 
 for (const scenario of [
-  { label: "hosted", mode: undefined, trusted: "127.0.0.1/32", headers: XFF, actions: 9, instructions: COMPACT_INSTRUCTIONS },
-  { label: "standalone", mode: "standalone", trusted: "", headers: {}, actions: 11,
+  { label: "hosted", mode: undefined, trusted: "127.0.0.1/32", headers: XFF, authToken: undefined, actions: 9, instructions: COMPACT_INSTRUCTIONS },
+  { label: "standalone", mode: "standalone", trusted: "", headers: BEARER, authToken: DEPLOYER, actions: 11,
     instructions: COMPACT_INSTRUCTIONS.replace("For account ownership, use the BrewPage HTTP connection and set requireAccount=true.",
       "Self-hosted server: never send requireAccount. For the user's BrewPage profile, call account action=sign_in without a token and give the user the returned link; account action=status shows progress.") },
 ]) {
   test(`${scenario.label} catalog: account offers ${scenario.actions} actions and its own instructions`, { timeout: 15_000 }, async (t) => {
     // GIVEN the compact catalog in the scenario's mode.
-    const f = await fixture(t, scenario.trusted, { mode: scenario.mode, catalog: "compact" });
+    const f = await fixture(t, scenario.trusted, { mode: scenario.mode, catalog: "compact", authToken: scenario.authToken });
     // WHEN a client initializes and lists tools.
     const init = await (await f.post(scenario.headers)).json() as { result: { instructions: string } };
     const list = await (await f.post(scenario.headers, "POST", TOOLS_LIST)).json() as { result: { tools: Array<{ name: string; inputSchema: { properties: { action?: { enum?: string[] } } } }> } };

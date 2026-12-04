@@ -1,4 +1,4 @@
-import { unlink } from "node:fs/promises";
+import { lstat, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { directory, protectedRead, protectedWrite } from "./native/credentials.js";
 
@@ -13,19 +13,30 @@ export type TokenSource = "deployment" | "stored";
 export interface OwnerTokenStore {
   current(): string | undefined;
   source(): TokenSource | undefined;
-  readonly pinned: boolean;
   save(token: string): Promise<void>;
   /** True when a stored token was deleted. */
   clear(): Promise<boolean>;
 }
 
-/** Env token wins and pins; else the 0600 file in the 0700 state dir, read once and cached. */
-export async function openOwnerTokenStore(stateDir: string, envToken: string | undefined): Promise<OwnerTokenStore> {
+function isMissing(error: unknown): boolean {
+  return (error as NodeJS.ErrnoException | undefined)?.code === "ENOENT";
+}
+
+/** Env token wins and pins; else the 0600 file, read once. An open (ungated) server refuses to start beside a stored token. */
+export async function openOwnerTokenStore(stateDir: string, envToken: string | undefined, gated: boolean): Promise<OwnerTokenStore> {
   const path = join(stateDir, FILE);
   let token = envToken;
   if (token === undefined) {
-    const stored = (await protectedRead(path))?.trim();
-    if (stored !== undefined && !OWNER_TOKEN_SHAPE.test(stored)) throw new Error(`${path} does not hold an owner token.`);
+    const present = await lstat(path).then(() => true, (error: unknown) => isMissing(error) ? false : Promise.reject(error));
+    if (present && !gated) {
+      throw new Error(`Stored sign-in token ${path} found, but BREWPAGE_HTTP_AUTH_TOKEN is not set: ` +
+        "set BREWPAGE_HTTP_AUTH_TOKEN, or delete the stored token to sign this server out.");
+    }
+    const stored = present ? (await protectedRead(path).catch(() => {
+      throw new Error(`Stored sign-in token ${path} must be a regular 0600 file owned by this server's user: ` +
+        "fix it with chmod 600 and chown, or delete it to sign this server out.");
+    }))?.trim() : undefined;
+    if (stored !== undefined && !OWNER_TOKEN_SHAPE.test(stored)) throw new Error(`Stored sign-in token ${path} does not hold an owner token; delete it to sign this server out.`);
     token = stored;
   }
   const pinned = envToken !== undefined;
@@ -38,7 +49,6 @@ export async function openOwnerTokenStore(stateDir: string, envToken: string | u
   return {
     current: () => token,
     source: () => token === undefined ? undefined : pinned ? "deployment" : "stored",
-    pinned,
     save: (value) => serial(async () => {
       if (pinned) throw new Error("The owner token is pinned by deployment.");
       if (!OWNER_TOKEN_SHAPE.test(value)) throw new Error("Not an owner token.");
@@ -53,7 +63,7 @@ export async function openOwnerTokenStore(stateDir: string, envToken: string | u
         await unlink(path);
         return true;
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+        if (isMissing(error)) return false;
         throw error;
       }
     }),

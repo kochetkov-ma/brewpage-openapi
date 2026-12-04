@@ -168,8 +168,6 @@ export interface CompactContext {
   authority: "unsigned" | "account";
   transport: "stdio" | "remote";
   selfHosted?: SelfHostedAccount;
-  /** How hints name the configured default token (env value or a self-hosted sign-in). */
-  defaultTokenOrigin: string;
   bridge<Operation extends BridgeOperation>(operation: Operation, args: BridgeInputs[Operation],
     options?: BridgeOptions<Operation>): Promise<ApiAnswer>;
 }

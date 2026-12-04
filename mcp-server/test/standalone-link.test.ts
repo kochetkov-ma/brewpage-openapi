@@ -129,9 +129,9 @@ for (const scenario of [
   });
 }
 
-test("a link nobody approves expires after expiresIn and the poller stops", { timeout: 20_000 }, async (t) => {
-  // GIVEN a link that lives 1 s and a backend that stays pending.
-  const f = await standalone(t, { start: { status: 201, body: { ...START, expiresIn: 1 } }, polls: [{ status: "pending", interval: 1 }] });
+test("a link nobody approves ends when BrewPage reports it expired, and the poller stops", { timeout: 20_000 }, async (t) => {
+  // GIVEN a link that lives 1 s locally; BrewPage answers pending once, then expired.
+  const f = await standalone(t, { start: { status: 201, body: { ...START, expiresIn: 1 } }, polls: [{ status: "pending", interval: 1 }, { status: "expired" }] });
   // WHEN the link is started and its lifetime passes.
   await f.call("account", { action: "sign_in" });
   await f.until(async () => !(await f.call("account", { action: "status" })).text.startsWith("Sign-in by link is pending"));
@@ -141,6 +141,17 @@ test("a link nobody approves expires after expiresIn and the poller stops", { ti
   // THEN status reports the expiry, nothing is stored and no poll ran afterwards.
   assert.deepEqual({ status: status.text.slice(0, 55), file: f.stored(), polls: polls(f).length },
     { status: "The last sign-in link expired before it was approved. A", file: null, polls: after }, "expired link stops polling");
+});
+
+test("an Allow pressed at the last moment is redeemed after the local expiry", { timeout: 20_000 }, async (t) => {
+  // GIVEN a 1 s link that BrewPage approves only on the second poll (the backend adds 2 min after Allow).
+  const f = await standalone(t, { start: { status: 201, body: { ...START, expiresIn: 1 } },
+    polls: [{ status: "pending", interval: 1 }, { status: "approved", ownerToken: MINTED, account: "late@example.invalid" }] });
+  // WHEN the link is started and the poller runs past expiresIn.
+  await f.call("account", { action: "sign_in" });
+  await f.until(async () => !(await f.call("account", { action: "status" })).text.startsWith("Sign-in by link is pending"));
+  // THEN the late approval is stored, not reported as expired.
+  assert.deepEqual({ file: f.stored(), polls: polls(f).length }, { file: { mode: "600", text: `${MINTED}\n` }, polls: 2 }, "late Allow is redeemed");
 });
 
 test("sign in by link honours slow_down before the next poll", { timeout: 20_000 }, async (t) => {

@@ -9,6 +9,7 @@ import { TEMPLATES_MCP_GUIDE } from "../guides/templates.js";
 import { localSignIn } from "./auth.js";
 import { bridgeOutcomeUnknown, type ApiAnswer, type BridgeInputs, type CompactContext, type SelfHostedAccount, type ToolAnswer } from "./context.js";
 import type { LinkState, PendingLink } from "../standalone-link.js";
+import { OWNER_TOKEN_SHAPE } from "../standalone-token.js";
 
 const ANONYMOUS_STATUS = "Anonymous BrewPage context: publishing works now; each publication is kept by its ownerToken in this client only. " +
   "Signing in is recommended when the user wants pages in their BrewPage account, visible on any device and in every signed-in client; anonymous publishing needs nothing.";
@@ -30,16 +31,26 @@ const PASTE_STEPS = `the user opens ${TOKENS_PAGE}, clicks New token, keeps the 
 const SELF_HOSTED_SIGN_IN_STEPS = "To publish into the user's BrewPage profile: call account with action=sign_in and no token; " +
   "it returns a link the user opens and approves (Allow). " +
   `Fallback: ${PASTE_STEPS} Alternative without this server: connect https://brewpage.app/mcp, which signs in through the client.`;
-const SELF_HOSTED_ANONYMOUS = "Anonymous on this self-hosted BrewPage MCP server: publishing works now; each publication is kept by its ownerToken in this client only. " +
-  SELF_HOSTED_SIGN_IN_STEPS;
+const UNGATED_STEPS = "This server has no access token, so it cannot sign in: pass ownerToken per call, or connect https://brewpage.app/mcp.";
+const ANONYMOUS_HEAD = "Anonymous on this self-hosted BrewPage MCP server: publishing works now; each publication is kept by its ownerToken in this client only. ";
+/** Status/guide steps: the sign-in flow needs the deployer's access token, else only per-call proof works. */
+const signInSteps = (gated: boolean) => gated ? SELF_HOSTED_SIGN_IN_STEPS : UNGATED_STEPS;
+
+/** The one sign-in step a self-hosted server can offer: needs the access token and the compact account tool. */
+export function selfHostedSignInHint(gated: boolean, compact: boolean): string | undefined {
+  return gated && compact
+    ? "sign this server in with account action=sign_in and no token: it returns a link the user approves (a pasted Publish token works too)" : undefined;
+}
 const LINK_OUTCOME: Partial<Record<LinkState["kind"], string>> = {
   denied: "The last sign-in link was denied on BrewPage.",
   expired: "The last sign-in link expired before it was approved.",
 };
 const PINNED = { why: "the owner token is pinned by deployment (BREWPAGE_OWNER_TOKEN).", next: "Change or remove it in this server's settings." };
 /** Appended to get_guide topic=account on a self-hosted server. */
-const SELF_HOSTED_ACCOUNT_GUIDE = "\n\nSelf-hosted server (this connection): no OAuth and no requireAccount. account action=status shows whether it is signed in. " +
-  `${SELF_HOSTED_SIGN_IN_STEPS} account action=sign_out deletes the stored token. A per-call ownerToken still overrides the server's token.`;
+const selfHostedGuide = (gated: boolean) => "\n\nSelf-hosted server (this connection): no OAuth and no requireAccount. " + (gated
+  ? `account action=status shows whether it is signed in. ${SELF_HOSTED_SIGN_IN_STEPS} account action=sign_out deletes the stored token. ` +
+    "A per-call ownerToken still overrides the server's token."
+  : UNGATED_STEPS);
 const NOTIFICATION_ACTIONS = ["list", "unread_count", "mark_read", "get_settings", "set_settings", "get_page_switch", "set_page_switch"] as const;
 const LEGACY_GUIDES = ["page-data", "templates", "custom-domain"] as const;
 const OWNER_TOKEN = z.string().min(1).optional().describe("Existing profile owner proof");
@@ -114,8 +125,7 @@ async function linkSignIn(context: CompactContext, selfHosted: SelfHostedAccount
       next: result.code === "ACCOUNT_TOKEN_LIMIT" ? `The profile has no room for another token: revoke one at ${TOKENS_PAGE}, then sign_in again.` : "Call sign_in again only if the user asks." });
     case "expired": return context.refuse("sign in", { why: "the sign-in link expired before it was approved.", next: "Call account action=sign_in again for a new link." });
     case "unsupported": return context.refuse("sign in", { why: "BrewPage does not offer sign-in by link here yet.", next: `Paste a token instead: ${PASTE_STEPS}` });
-    case "failed":
-    case "refused": return context.refuse("sign in", { why: result.reason, next: `Try again shortly, or paste a token: ${PASTE_STEPS}` });
+    case "failed": return context.refuse("sign in", { why: result.reason, next: `Try again shortly, or paste a token: ${PASTE_STEPS}` });
     default: return context.refuse("sign in", { why: "no sign-in link is pending.", next: "Call account action=sign_in again." });
   }
 }
@@ -123,19 +133,21 @@ async function linkSignIn(context: CompactContext, selfHosted: SelfHostedAccount
 /** sign_in stores a Publish profile token behind the deployer gate; sign_out deletes it. */
 async function selfHostedSignIn(context: CompactContext, action: "sign_in" | "sign_out", token: string | undefined): Promise<ToolAnswer> {
   const selfHosted = context.selfHosted!;
-  if (selfHosted.source === "deployment") return context.refuse(action === "sign_in" ? "sign in" : "sign out", PINNED);
+  const operation = action === "sign_in" ? "sign in" : "sign out";
+  if (selfHosted.source === "deployment") return context.refuse(operation, PINNED);
+  // Gate first: an open port may neither store nor delete the server's sign-in.
+  if (!selfHosted.gated) {
+    return context.refuse(operation, { why: "this server has no BREWPAGE_HTTP_AUTH_TOKEN, so a stored token would let anyone who reaches it publish as the user.",
+      next: "Pass ownerToken per call, or ask the server's deployer to set BREWPAGE_HTTP_AUTH_TOKEN." });
+  }
   if (action === "sign_out") {
     const pending = selfHosted.linkStatus().kind === "pending";
     selfHosted.cancelLink();
     if (await selfHosted.clear()) return context.text("Signed out: the stored profile token was deleted from this server.");
     return context.text(pending ? "Sign-in by link cancelled; no profile token is stored on this server." : "No stored profile token on this server.");
   }
-  if (!selfHosted.gated) {
-    return context.refuse("sign in", { why: "this server has no BREWPAGE_HTTP_AUTH_TOKEN, so a stored token would let anyone who reaches it publish as the user.",
-      next: "Pass ownerToken per call, or ask the server's deployer to set BREWPAGE_HTTP_AUTH_TOKEN." });
-  }
   if (token === undefined) return linkSignIn(context, selfHosted);
-  if (!/^[A-Za-z0-9]{32}$/.test(token)) {
+  if (!OWNER_TOKEN_SHAPE.test(token)) {
     return context.refuse("sign in", { why: "the token is not a BrewPage owner token (32 letters and digits).", next: `Send no token to sign in by link, or: ${PASTE_STEPS}` });
   }
   const answer = await context.api("GET", "/api/limits", undefined, { "X-Owner-Token": token });
@@ -201,7 +213,7 @@ function registerAccount(context: CompactContext): void {
       if (link.kind === "approved") return context.text(signedInText(link.account));
       return context.text(own.token && context.selfHosted.source
         ? `Signed in on this server with profile token …${own.token.slice(-4)} (${context.selfHosted.source === "stored" ? "stored" : "from deployment"}); do not send requireAccount.`
-        : [LINK_OUTCOME[link.kind], SELF_HOSTED_ANONYMOUS].filter(Boolean).join(" "));
+        : [LINK_OUTCOME[link.kind], ANONYMOUS_HEAD + signInSteps(context.selfHosted.gated)].filter(Boolean).join(" "));
     }
     if (action === "status") return context.text(`${proof ? OWNER_TOKEN_STATUS : ANONYMOUS_STATUS} ${SIGN_IN_HOW[context.transport]}`);
     if (proof && action === "bind_token" && token) return context.legacy("bind_token", { token, ownerToken: proof });
@@ -331,7 +343,7 @@ function registerGuides(context: CompactContext): void {
     },
   }, async ({ topic, q, tz, ownerToken }) => {
     if (topic === "publishing") return context.text(withGuideReference(PUBLISHING_GUIDE));
-    if (topic === "account") return context.text(withGuideReference(ACCOUNT_GUIDE) + (context.selfHosted ? SELF_HOSTED_ACCOUNT_GUIDE : ""));
+    if (topic === "account") return context.text(withGuideReference(ACCOUNT_GUIDE) + (context.selfHosted ? selfHostedGuide(context.selfHosted.gated) : ""));
     if (topic === "limits") {
       if (context.authority === "account") return apiResult(context, "Read account limits", await context.bridge("limits", {}),
         "BrewPage account limits (sizes in bytes, TTLs in days):\n\n");

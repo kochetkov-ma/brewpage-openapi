@@ -19,6 +19,8 @@ import { classifyClient, UsageMetrics, type ClientClass } from "./metrics.js";
 import { DEFAULT_STATE_DIR, openOwnerTokenStore, OWNER_TOKEN_SHAPE } from "./standalone-token.js";
 import { DeviceLink } from "./standalone-link.js";
 import { DEFAULT_ACCOUNT_ORIGIN } from "./compact/account-url.js";
+import { selfHostedSignInHint } from "./compact/account-guides.js";
+import type { SelfHostedAccount } from "./compact/context.js";
 
 const MIB = 1024 * 1024;
 /** Fits the largest site (25 MiB backend request: 20 MiB of inline text plus JSON escaping).
@@ -499,9 +501,15 @@ class Pool {
 
 async function main(): Promise<void> {
   const config = loadConfig();
-  const store = config.standalone ? await openOwnerTokenStore(config.stateDir, config.ownerToken) : undefined;
+  const gated = config.authToken !== undefined;
+  const store = config.standalone ? await openOwnerTokenStore(config.stateDir, config.ownerToken, gated) : undefined;
   const link = store && new DeviceLink({ baseUrl: config.backendUrl, accountOrigin: new URL(config.accountOrigin ?? DEFAULT_ACCOUNT_ORIGIN).origin,
     userAgent: REMOTE_USER_AGENT, save: store.save, clientLabel: config.clientLabel });
+  // One object for the process; `source` reads the store live.
+  const selfHosted: SelfHostedAccount | undefined = store && link ? {
+    gated, get source() { return store.source(); }, save: store.save, clear: store.clear,
+    startLink: () => link.start(), linkStatus: () => link.status(), cancelLink: () => link.cancel(),
+  } : undefined;
   const toolNames = new Set<string>([...LEGACY_TOOL_NAMES, ...COMPACT_TOOL_NAMES]);
   const light = new Pool(MAX_LIGHT_IN_FLIGHT, MAX_LIGHT_PER_CLIENT);
   const standard = new Pool(MAX_IN_FLIGHT, MAX_PER_CLIENT);
@@ -644,9 +652,10 @@ async function main(): Promise<void> {
       const bridge = createBridge(config.backendUrl, config.bridgeSecret, bearer, callBridge);
       const selected = toolAuthority(typeof toolName === "string" ? toolName : undefined, toolArgs, config.accountOrigin);
       // Standalone never points clients at an OAuth server whose tokens it cannot verify.
+      const compactCatalog = req.headersDistinct[TOOL_SELECTION_HEADER.toLowerCase()] === undefined && config.catalog === "compact";
       const challenge = (error: AuthChallenge) => config.standalone
-        ? refuseCall(200, "This self-hosted BrewPage MCP server has no account connection: omit requireAccount. "
-          + "Sign in with account action=sign_in and a profile token (account action=status lists the steps), or pass ownerToken per call.")
+        ? refuseCall(200, "This self-hosted BrewPage MCP server has no account connection: omit requireAccount and "
+          + `${selfHostedSignInHint(gated, compactCatalog) ?? "pass ownerToken per call"}.`)
         : refuseCall(error.status, error.description, error);
       if (authorization && !bearer) return challenge(invalidToken);
       let account = false;
@@ -719,10 +728,7 @@ async function main(): Promise<void> {
         fetchSource: download,
         compactFetchSource: download,
         fetch: callBackend,
-        ...(store && link ? { ownerToken: store.current(), selfHosted: {
-          gated: config.authToken !== undefined, source: store.source(), save: store.save, clear: store.clear,
-          startLink: () => link.start(), linkStatus: () => link.status(), cancelLink: () => link.cancel(),
-        } } : {}),
+        ...(store ? { ownerToken: store.current(), selfHosted } : {}),
       });
       const request = await toWebRequest(req, message, { signal: abort.signal });
       const modern = (await isLegacyRequest(request, message)) ? undefined : createMcpHandler(() => server, { legacy: "reject" });

@@ -5,7 +5,7 @@ import { z } from "zod";
 import { RETIRED_ARGUMENT, RETIRED_TOOLS, retiredNote } from "./compat.js";
 import { connectionRequired, localSignIn, toolAuthority, type Bridge } from "./compact/auth.js";
 import { bridgeOutcomeUnknown, COMPACT_TOOL_NAMES, isClientAbort, isTimeout, type CompactContext, type CompactToolName, type Scope, type SelfHostedAccount, type Target, type ToolAnswer, type ToolShape, type ToolSpec } from "./compact/context.js";
-import { registerAccountGuides } from "./compact/account-guides.js";
+import { registerAccountGuides, selfHostedSignInHint } from "./compact/account-guides.js";
 import { ACCOUNT_LINK_NEEDS_ACCOUNT, DEFAULT_ACCOUNT_ORIGIN, fromAccountLink } from "./compact/account-url.js";
 import { legacyAccountScopes, signedLegacyCall, type CompactDispatch } from "./compact/legacy-account.js";
 import { registerPageData } from "./compact/page-data.js";
@@ -70,12 +70,11 @@ export const COMPACT_INSTRUCTIONS = [
 /** Standalone HTTP: same lines, the account line points at this server's own sign-in. */
 const SELF_HOSTED_INSTRUCTIONS = COMPACT_INSTRUCTIONS.replace("For account ownership, use the BrewPage HTTP connection and set requireAccount=true.",
   "Self-hosted server: never send requireAccount. For the user's BrewPage profile, call account action=sign_in without a token and give the user the returned link; account action=status shows progress.");
-/** How hints name the configured default token. */
-export const ENV_TOKEN_ORIGIN = `the ${OWNER_TOKEN_ENV} value in this server's settings`;
-const STORED_TOKEN_ORIGIN = "the profile token this self-hosted server is signed in with";
-interface DefaultTokenName { origin: string; sent: string }
-const ENV_TOKEN_NAME: DefaultTokenName = { origin: ENV_TOKEN_ORIGIN, sent: OWNER_TOKEN_ENV };
-const STORED_TOKEN_NAME: DefaultTokenName = { origin: STORED_TOKEN_ORIGIN, sent: "this server's signed-in token" };
+/** Open standalone server: no sign-in is possible, so only per-call proof is offered. */
+const UNGATED_INSTRUCTIONS = COMPACT_INSTRUCTIONS.replace("For account ownership, use the BrewPage HTTP connection and set requireAccount=true.",
+  "Self-hosted server: never send requireAccount; pass ownerToken per call (this server has no access token, so it cannot sign in).");
+/** How the owner-token banner and 403 hint name a stored self-hosted sign-in. */
+const STORED_TOKEN_SENT = "this server's signed-in token";
 const NEW_GUIDE_TOPICS = new Set(["publishing", "limits", "stats", "account", "lambda"]);
 const MANAGED_HTML_TOOL = "publish_html";
 
@@ -490,8 +489,8 @@ function domainLines(item: Record<string, unknown>): string[] {
 }
 
 /** 403 `DOMAIN_NEEDS_ACCOUNT` and its create notice: the profile step in the user's hands, then `then`. */
-function domainNeedsProfile(fromEnv: boolean, then: string, origin = ENV_TOKEN_ORIGIN): string {
-  return `The owner token is in no BrewPage profile. Give the user the owner token (it is theirs${fromEnv ? `; it is ${origin}` : ""}) ` +
+function domainNeedsProfile(fromEnv: boolean, then: string): string {
+  return `The owner token is in no BrewPage profile. Give the user the owner token (it is theirs${fromEnv ? `; it is the ${OWNER_TOKEN_ENV} value in this server's settings` : ""}) ` +
     `and ask them to sign in at ${DOMAIN_TOKENS_PAGE} (free), press "Add existing token" and paste it; then ${then}. With an admin profile token bind_token adds it instead.`;
 }
 
@@ -504,8 +503,8 @@ function domainAmbiguous(then: string): string {
 }
 
 /** Next step per `domain-*` notice of a create; other codes point at the notice text. */
-function publishDomainNext(code: string, fromEnv: boolean, origin?: string): string {
-  if (code === "domain-needs-account") return ` ${domainNeedsProfile(fromEnv, "call set_domain for this publication", origin)}`;
+function publishDomainNext(code: string, fromEnv: boolean): string {
+  if (code === "domain-needs-account") return ` ${domainNeedsProfile(fromEnv, "call set_domain for this publication")}`;
   if (code === "domain-limit-reached") return ` Next: ${DOMAIN_LIMIT_NEXT}`;
   if (code === "domain-profile-ambiguous") return ` ${domainAmbiguous("call set_domain")}`;
   if (code === "domain-not-eligible" || code === "domain-invalid") return " The domain notice above says what to fix; then set_domain connects it.";
@@ -515,20 +514,20 @@ function publishDomainNext(code: string, fromEnv: boolean, origin?: string): str
 }
 
 /** Create with `domain`: the returned `customDomain`, else a line saying it was not set plus the next step of its `domain-*` notice. */
-function publishDomainLines(data: Record<string, unknown>, requested?: string, fromEnv = false, origin?: string): string[] {
+function publishDomainLines(data: Record<string, unknown>, requested?: string, fromEnv = false): string[] {
   const item = data.customDomain;
   if (item && typeof item === "object") return [``, `CUSTOM DOMAIN`, ...domainLines(item as Record<string, unknown>)];
   if (!requested) return [];
   const notice = notices(data).find((n) => n.code.startsWith("domain-"));
   return [``, `CUSTOM DOMAIN: ${requested} was not set; the publication is live at its BrewPage link.` +
-    (notice ? publishDomainNext(notice.code, fromEnv, origin) : " set_domain connects it later.")];
+    (notice ? publishDomainNext(notice.code, fromEnv) : " set_domain connects it later.")];
 }
 
 /** Next step after a custom-domain refusal; `address` = how the call named the domain. Other codes keep the server answer alone. */
-function domainHints(data: unknown, address: "publication" | "hostname" | "list", fromEnv = false, origin?: string): string[] {
+function domainHints(data: unknown, address: "publication" | "hostname" | "list", fromEnv = false): string[] {
   const { code, limit, used, reason } = (data ?? {}) as { code?: unknown; limit?: unknown; used?: unknown; reason?: unknown };
   switch (code) {
-    case "DOMAIN_NEEDS_ACCOUNT": return [domainNeedsProfile(fromEnv, "repeat this call", origin)];
+    case "DOMAIN_NEEDS_ACCOUNT": return [domainNeedsProfile(fromEnv, "repeat this call")];
     case "DOMAIN_LIMIT": return typeof limit === "number" && limit > 0
       ? [`The profile uses ${typeof used === "number" ? used : limit} of ${limit} custom domains: ${DOMAIN_LIMIT_NEXT}`] : [];
     case "ADMIN_TOKEN_REQUIRED": return ["This call needs an admin profile token." + (address === "publication" ? ""
@@ -904,19 +903,19 @@ export function createServer(options: ServerOptions = {}): McpServer {
   const userAgent = options.userAgent ?? userAgentFor(profile);
   const defaultOwnerToken = options.ownerToken;
   // A deployment-pinned standalone token is still the env value; only a stored sign-in is named differently.
-  const tokenName = options.selfHosted?.source === "stored" ? STORED_TOKEN_NAME : ENV_TOKEN_NAME;
-  const fetchSource = options.fetchSource ?? ((url: string) => plainFetchSource(url, userAgent));
+  const tokenSent = options.selfHosted?.source === "stored" ? STORED_TOKEN_SENT : OWNER_TOKEN_ENV;  const fetchSource = options.fetchSource ?? ((url: string) => plainFetchSource(url, userAgent));
   const compactSource = options.compactFetchSource ?? options.fetchSource ?? ((url: string, signal?: AbortSignal) => plainFetchSource(url, userAgent, signal));
   const publicOrigin = options.publicOrigin ?? baseUrl;
   const accountOrigin = new URL(options.accountOrigin ?? DEFAULT_ACCOUNT_ORIGIN).origin;
   const apiFetch = options.fetch ?? fetch;
   const catalog = profile.tools ? "legacy" : options.catalog ?? "compact";
+  const signInHint = options.selfHosted ? selfHostedSignInHint(options.selfHosted.gated, catalog === "compact") : undefined;
   const authority = options.authority ?? "unsigned";
   const requestAbort = new AsyncLocalStorage<AbortSignal>();
   const server = new McpServer({
     name: "brewpage-mcp",
     version: VERSION,
-  }, { instructions: catalog === "compact" ? (options.selfHosted ? SELF_HOSTED_INSTRUCTIONS : COMPACT_INSTRUCTIONS) : serverInstructions(profile) });
+  }, { instructions: catalog === "compact" ? (options.selfHosted ? (signInHint ? SELF_HOSTED_INSTRUCTIONS : UNGATED_INSTRUCTIONS) : COMPACT_INSTRUCTIONS) : serverInstructions(profile) });
   const registered = new Set<string>();
   const legacyCatalog = new Map<string, Tool>();
   const compactCatalog = new Map<CompactToolName, Tool>();
@@ -1048,7 +1047,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
   const refused = (operation: string, refusal: Refusal): ToolAnswer => failure(operation, "refused", refusal.why, refusal.next);
 
   function ownerFailure(operation: string, status: number, data: unknown, fromEnv: boolean, headers?: Headers, extraHints: string[] = []): ToolAnswer {
-    return failure(operation, status, data, ownerNext(operation, status, data, fromEnv, extraHints, tokenName.sent), headers);
+    return failure(operation, status, data, ownerNext(operation, status, data, fromEnv, extraHints, tokenSent), headers);
   }
 
   function pageDataFailure(operation: string, status: number, data: unknown, viaManageUrl: boolean, headers?: Headers, batchLines: string[] = []): ToolAnswer {
@@ -1062,7 +1061,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
   const ttlSchema = () => described(TTL_VALIDATOR, shared("ttlDays"));
   /** Env default exists only in the local (stdio) server; remote /mcp takes ownerToken per call. */
   const envHint = profile.transport === "stdio" ? ` (local server: or set ${OWNER_TOKEN_ENV})`
-    : options.selfHosted ? " (self-hosted server: or sign it in with account action=sign_in)" : "";
+    : signInHint ? ` (self-hosted server: or ${signInHint})` : "";
   const NO_OWNER_TOKEN: Refusal = { why: "no owner token was sent.", next: `pass ownerToken${envHint}.` };
   const NO_PAGE_CREDENTIAL: Refusal = { why: "no owner token or management link was sent.", next: `pass ownerToken or manageUrl${envHint}.` };
 
@@ -1095,7 +1094,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
     const extras = (data.result as { extras?: { isOwner?: unknown } } | null | undefined)?.extras;
     if (extras?.isOwner === false) return [``, `No owner token returned for this publication; it cannot be edited or deleted with this call.`];
     if (typeof token !== "string" || token.length === 0) return [];
-    const shown = defaultOwnerToken !== undefined && token === defaultOwnerToken ? `${tokenName.sent} (not repeated)` : token;
+    const shown = defaultOwnerToken !== undefined && token === defaultOwnerToken ? `${tokenSent} (not repeated)` : token;
     return [
       ``,
       `===================================`,
@@ -1177,7 +1176,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
     if (data.expiresAt) lines.push(`Expires: ${data.expiresAt}`);
     lines.push(...hostingResponseLines(data));
     lines.push(...pageDataPublishLines(data, sentState));
-    lines.push(...publishDomainLines(data, requestedDomain, sentOwnerToken !== undefined && sentOwnerToken === defaultOwnerToken, tokenName.origin));
+    lines.push(...publishDomainLines(data, requestedDomain, sentOwnerToken !== undefined && sentOwnerToken === defaultOwnerToken));
     lines.push(...ownerTokenLines(data, site?.purpose ?? "update or delete this resource later", sentOwnerToken));
     lines.push(...ownerLinkLines(data));
     const ns = ((data.namespace as string | undefined) || effectiveNamespace) || "";
@@ -1857,7 +1856,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
           const rest = steps.slice(index + 1).map((later) => later.setting);
           const batch = steps.length === 1 ? [] : [...(done.length ? ["Changed before it:", ...done] : ["Changed before it: none"]),
             ...(rest.length ? [`Not attempted: ${rest.join(", ")}`] : [])];
-          return failure(step.operation, status, data, ownerNext(step.operation, status, data, auth.fromEnv, [], tokenName.sent), answerHeaders, batch);
+          return failure(step.operation, status, data, ownerNext(step.operation, status, data, auth.fromEnv, [], tokenSent), answerHeaders, batch);
         }
         done.push(...step.lines((data ?? {}) as Record<string, unknown>));
       }
@@ -1995,7 +1994,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
       if (!auth.token) return refused("set domain", NO_OWNER_TOKEN);
       const path = apiPath("publications", type, namespace, id, "domain");
       const { ok, status, data, headers: answerHeaders } = await apiRequest("PUT", path, { hostname }, { "X-Owner-Token": auth.token });
-      if (!ok) return ownerFailure("set domain", status, data, auth.fromEnv, answerHeaders, domainHints(data, "publication", auth.fromEnv, tokenName.origin));
+      if (!ok) return ownerFailure("set domain", status, data, auth.fromEnv, answerHeaders, domainHints(data, "publication", auth.fromEnv));
       const lead = status === 201 ? "Custom domain added. It is not live until the DNS records below exist."
         : "Custom domain set: it was already in the profile (moved here or unchanged).";
       return textResult([lead, ``, ...domainLines(data as Record<string, unknown>)].join("\n"));
@@ -2018,11 +2017,11 @@ export function createServer(options: ServerOptions = {}): McpServer {
         const path = domainPath(kind, ns, row, host);
         if (path === null) return refused("read domain", DOMAIN_ADDRESS_ERROR);
         const { ok, status, data, headers: answerHeaders } = await apiRequest("GET", path, undefined, { "X-Owner-Token": auth.token });
-        if (!ok) return ownerFailure("read domain", status, data, auth.fromEnv, answerHeaders, domainHints(data, host !== undefined ? "hostname" : "publication", auth.fromEnv, tokenName.origin));
+        if (!ok) return ownerFailure("read domain", status, data, auth.fromEnv, answerHeaders, domainHints(data, host !== undefined ? "hostname" : "publication", auth.fromEnv));
         return textResult(domainLines(data as Record<string, unknown>).join("\n"));
       }
       const { ok, status, data, headers: answerHeaders } = await apiRequest("GET", "/api/domains", undefined, { "X-Owner-Token": auth.token });
-      if (!ok) return ownerFailure("list domains", status, data, auth.fromEnv, answerHeaders, domainHints(data, "list", auth.fromEnv, tokenName.origin));
+      if (!ok) return ownerFailure("list domains", status, data, auth.fromEnv, answerHeaders, domainHints(data, "list", auth.fromEnv));
       const list = data as { limit?: unknown; used?: unknown; items?: unknown };
       const items = Array.isArray(list.items) ? list.items as Array<Record<string, unknown>> : [];
       const lines = [`Custom domains: ${list.used} of ${list.limit} used`];
@@ -2047,7 +2046,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
       if (path === null) return refused("check domain", DOMAIN_ADDRESS_ERROR);
       const { ok, status, data, headers: answerHeaders } = await apiRequest("POST", path, undefined, { "X-Owner-Token": auth.token });
       if (!ok) return ownerFailure("check domain", status, data, auth.fromEnv, answerHeaders,
-        domainHints(data, hostname !== undefined ? "hostname" : "publication", auth.fromEnv, tokenName.origin));
+        domainHints(data, hostname !== undefined ? "hostname" : "publication", auth.fromEnv));
       return textResult([`DNS checked.`, ``, ...domainLines(data as Record<string, unknown>)].join("\n"));
     }
   );
@@ -2066,7 +2065,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
       if (path === null) return refused("remove domain", DOMAIN_ADDRESS_ERROR);
       const { ok, status, data, headers: answerHeaders } = await apiRequest("DELETE", path, undefined, { "X-Owner-Token": auth.token });
       if (!ok) return ownerFailure("remove domain", status, data, auth.fromEnv, answerHeaders,
-        domainHints(data, hostname !== undefined ? "hostname" : "publication", auth.fromEnv, tokenName.origin));
+        domainHints(data, hostname !== undefined ? "hostname" : "publication", auth.fromEnv));
       const what = hostname !== undefined ? `Custom domain removed: ${hostname}` : `No custom domain on ${type} ${namespace}/${id} now`;
       return textResult(`${what} · slot free · BrewPage link unchanged\nIts DNS records can be deleted at the DNS provider.`);
     }
@@ -2364,7 +2363,6 @@ export function createServer(options: ServerOptions = {}): McpServer {
     authority,
     transport: profile.transport,
     selfHosted: options.selfHosted,
-    defaultTokenOrigin: tokenName.origin,
     async bridge(operation, args, bridgeOptions) {
       const signal = activeRequest();
       return options.bridge ? options.bridge(operation, args, bridgeOptions, signal) : {

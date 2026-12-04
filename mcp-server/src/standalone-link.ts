@@ -19,7 +19,9 @@ export type LinkState =
   | { kind: "expired" }
   | { kind: "failed"; reason: string };
 /** startLink answer: a state, or why no link was made (`unsupported` = backend without device links). */
-export type LinkStart = LinkState | { kind: "unsupported" } | { kind: "refused"; reason: string };
+export type LinkStart = LinkState | { kind: "unsupported" };
+/** BrewPage keeps an approved link redeemable 2 min past expiresIn; the poller stops only after this margin. */
+const REDEEM_MARGIN_MS = 150_000;
 
 export interface DeviceLinkOptions {
   baseUrl: string;
@@ -51,7 +53,7 @@ export class DeviceLink {
   }
 
   status(): LinkState {
-    if (this.state.kind === "pending" && Date.now() >= this.state.link.expiresAt) this.settle(this.generation, { kind: "expired" });
+    if (this.state.kind === "pending" && Date.now() >= this.state.link.expiresAt + REDEEM_MARGIN_MS) this.settle(this.generation, { kind: "expired" });
     return this.state;
   }
 
@@ -66,7 +68,7 @@ export class DeviceLink {
   async start(waitMs = LINK_WAIT_MS): Promise<LinkStart> {
     const current = this.status();
     if (current.kind === "pending") {
-      await this.changed(Math.min(waitMs, current.link.expiresAt - Date.now() + 50));
+      await this.changed(Math.min(waitMs, current.link.expiresAt + REDEEM_MARGIN_MS - Date.now() + 50));
       return this.status();
     }
     return this.begin();
@@ -79,16 +81,16 @@ export class DeviceLink {
     try {
       res = await this.post("/api/device-link", this.options.clientLabel ? { client: this.options.clientLabel } : {});
     } catch {
-      return { kind: "refused", reason: "BrewPage could not be reached; try again shortly." };
+      return { kind: "failed", reason: "BrewPage could not be reached; try again shortly." };
     }
     if (res.status === 404) return { kind: "unsupported" };
     const data = record(await res.json().catch(() => undefined));
     if (res.status !== 201) {
       const retry = res.headers.get("Retry-After");
-      return { kind: "refused", reason: `BrewPage answered HTTP ${res.status}${retry ? `; retry after ${retry} s` : ""}.` };
+      return { kind: "failed", reason: `BrewPage answered HTTP ${res.status}${retry ? `; retry after ${retry} s` : ""}.` };
     }
     const link = this.validated(data);
-    if (!link) return { kind: "refused", reason: "BrewPage returned a sign-in link outside its account site; nothing was shown." };
+    if (!link) return { kind: "failed", reason: "BrewPage returned a sign-in link outside its account site; nothing was shown." };
     if (generation !== this.generation) return this.state;
     this.settle(generation, { kind: "pending", link: link.pending });
     this.schedule(generation, link.deviceCode, link.interval);
