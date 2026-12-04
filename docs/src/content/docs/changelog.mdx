@@ -6,6 +6,10 @@ order: 5
 
 # Changelog
 
+## MCP 3.8.0 — `link` names a publication by its browser address
+
+`read_publication`, `update_publication`, `delete_publication`, `publication_settings`, `domains` and the Page data tools take an optional `link`: any BrewPage address as opened in a browser (subdomain, link name, `brewpage.app/<ns>/<id>`, custom domain), resolved by `GET /api/links/resolve` without owner proof. Content reads by link use the reader route in every mode (with `password` when asked); owner tools still need the connected account, `ownerToken` or `manageUrl`. `link` mixed with `kind`, `namespace`, `id` or `manageUrl` is refused. Reader misses (404/410) answer one text whatever the cause. New `get_guide` topic `links`. A signed-in reader of another owner's unlisted page reads it through the reader route. 13 tools.
+
 ## MCP 3.7.0 — self-hosted standalone HTTP mode
 
 `BREWPAGE_HTTP_MODE=standalone` runs `node dist/http.js` as your own server: the API base defaults to `https://brewpage.app`, no proxy is needed, and `BREWPAGE_HTTP_AUTH_TOKEN` (optional) requires `Authorization: Bearer <token>` on every request. With that token set, the `account` tool adds `sign_in` (no `token`: a link to `https://account.brewpage.app/link` the user approves; with `token`: a pasted Publish profile token) and `sign_out`; the token is stored in `BREWPAGE_MCP_STATE_DIR` (0600) or pinned with `BREWPAGE_OWNER_TOKEN`. No OAuth in standalone mode. Yandex Cloud compose file and guide: `mcp-server/yandex-cloud/`. Hosted and stdio servers are unchanged; 13 tools.

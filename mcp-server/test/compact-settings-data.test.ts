@@ -4,6 +4,8 @@ import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { createServer, type ServerOptions } from "../src/tools.js";
 import { toolAuthority } from "../src/compact/auth.js";
 import type { ApiAnswer, ToolAnswer } from "../src/compact/context.js";
+import { LINKS_GUIDE } from "../src/guides/links.js";
+import { withGuideReference } from "../src/guides/reference.js";
 
 const origin = "https://brewpage.app";
 const id = "DEMO123457";
@@ -447,4 +449,71 @@ test("Compact Page data keeps versions and partial moderation while protecting d
         "A compact caller should receive the deleted and already-absent totals");
     }),
   ]);
+});
+
+const pageLink = "https://c7k2v9m4t8.brewpage.app/";
+const resolveUrl = `/api/links/resolve?${new URLSearchParams({ url: pageLink })}`;
+const resolved = () => Response.json({ kind: "html", namespace: "public", id, link: pageLink, passwordRequired: false, path: null });
+const MISS = "This link does not open for reading: it may be mistyped, password-protected, hidden, deleted or expired.\n" +
+  "Next: Re-check the exact link, add `password` if the page has one. If kind, namespace and id came from a link's host name, send the whole link as `link`. " +
+  "Tell the user the link does not open; do not retry with guessed ids.";
+
+test("Settings, domains and Page data take a browser link as the target and still need owner proof", async (t) => {
+  const rows = [
+    { name: "settings change by link", tool: "publication_settings", args: { link: pageLink, ownerToken, listed: false },
+      answers: [resolved(), Response.json({ listed: false })],
+      expected: { calls: [{ method: "GET", url: resolveUrl, body: undefined, proof: [], ifMatch: null },
+        { method: "POST", url: `/api/html/public/${id}/visibility`, body: { listed: false }, proof: owner, ifMatch: null }],
+      isError: undefined, text: 'listed: {"listed":false}' } },
+    { name: "domain status by link", tool: "domains", args: { action: "get", link: pageLink, ownerToken },
+      answers: [resolved(), Response.json({ hostname: "schedule.example.org", status: "active" })],
+      expected: { calls: [{ method: "GET", url: resolveUrl, body: undefined, proof: [], ifMatch: null },
+        { method: "GET", url: `/api/publications/html/public/${id}/domain`, body: undefined, proof: owner, ifMatch: null }],
+      isError: undefined, text: '{"hostname":"schedule.example.org","status":"active"}' } },
+    { name: "domain by a link that does not open", tool: "domains", args: { action: "get", link: pageLink, ownerToken },
+      answers: [Response.json({ code: "PUBLICATION_UNAVAILABLE" }, { status: 404 })],
+      expected: { calls: [{ method: "GET", url: resolveUrl, body: undefined, proof: [], ifMatch: null }],
+        isError: true, text: `Failed to get custom domain: ${MISS}` } },
+    { name: "author entry by link", tool: "write_page_data", args: { link: pageLink, ownerToken, collection: "answers", docs: [{ key: "k1", value: "yes" }] },
+      answers: [resolved(), Response.json({ version: 1 })],
+      expected: { calls: [{ method: "GET", url: resolveUrl, body: undefined, proof: [], ifMatch: null },
+        { method: "PUT", url: `${statePath}/answers/k1`, body: "yes", proof: owner, ifMatch: null }],
+      isError: undefined, text: '{"saved":[{"key":"k1","version":1}]}' } },
+    { name: "visitor data by link without proof", tool: "read_page_data", args: { link: pageLink }, answers: [],
+      expected: { calls: [], isError: true, text: "Failed to read page data (refused): The page opens with its link alone; its saved visitor data needs owner proof.\n" +
+        "Next: Connect the owning account, or send ownerToken, or the manageUrl alone." } },
+    { name: "link mixed with an id", tool: "publication_settings", args: { link: pageLink, id, ownerToken, listed: false }, answers: [],
+      expected: { calls: [], isError: true, text: "Failed to change publication settings (refused): `link` names the publication by itself.\n" +
+        "Next: Send link alone (add password or owner proof when needed), or kind, namespace and id without link." } },
+  ];
+  for (const row of rows) await t.test(row.name, async (sub) => {
+    // GIVEN the anonymous resolver and the owner route in order
+    const { calls, fetch } = fixture(...row.answers);
+
+    // WHEN the owner tool receives the browser link
+    const result = await call(sub, row.tool, row.args, { fetch });
+
+    // THEN the resolver gets no proof and the owner route gets exactly the supplied token
+    assert.deepEqual({ calls, isError: result.isError, text: result.content[0].text }, row.expected,
+      "A link names the publication; owner proof travels only to the owner route");
+  });
+});
+
+test("The links guide topic and server instructions explain reading versus managing", async (t) => {
+  // GIVEN the compact catalog
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const server = createServer({ fetch: fixture().fetch });
+  const client = new Client({ name: "compact-links-guide-test", version: "1.0.0" });
+  t.after(async () => { await client.close(); await server.close(); });
+  await server.connect(serverTransport);
+  await client.connect(clientTransport);
+
+  // WHEN the agent reads the instructions and the links topic
+  const guide = await client.callTool({ name: "get_guide", arguments: { topic: "links" } }) as ToolAnswer;
+
+  // THEN the topic is the synced guide and one instruction line points there
+  assert.deepEqual({ error: guide.isError, text: guide.content[0].text, cue: client.getInstructions()?.split("\n").filter((line) => line.includes("topic=links")) },
+    { error: undefined, text: withGuideReference(LINKS_GUIDE), cue: ["Links: pass any BrewPage address (subdomain, link name, brewpage.app/<ns>/<id>, custom domain) as `link`, whole; " +
+      "never split a host into namespace/id. Reading needs only what a browser needs (link, password if asked); managing needs owner proof. get_guide topic=links on doubt."] },
+    "The links topic should serve the synced guide and the instructions should name it");
 });

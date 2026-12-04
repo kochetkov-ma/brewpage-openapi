@@ -46,7 +46,7 @@ const COMPACT_TOOL_ANNOTATIONS = {
   get_guide: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
 };
 const COMPACT_GUIDE_DESCRIPTION = "Get a short workflow for publishing, Page data, server code (lambda), templates (forms, polls, quizzes, games, flashcards, " +
-  "habit trackers, to-do planners, movie clubs), custom domains or account connection. Use limits or stats for current platform data.";
+  "habit trackers, to-do planners, movie clubs), custom domains, account connection or links (reading vs managing an address). Use limits or stats for current platform data.";
 
 type Rpc = { id?: number; result?: Record<string, unknown>; error?: { code: number; message: string } };
 /** One JSON-RPC exchange in the transport's own framing. */

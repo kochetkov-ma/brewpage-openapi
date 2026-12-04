@@ -2,6 +2,7 @@ import { z } from "zod";
 import { bridgeOutcomeUnknown, isClientAbort, type ApiAnswer, type BridgeInputs, type CompactContext, type OwnerProof, type PublicationKind, type Refusal, type Target } from "./context.js";
 // Functions only: secret.js imports this module too, so no value of it may run at load time here.
 import { secretItemAnswer, selectSecret } from "./secret.js";
+import { ID_TEXT, LINK_MIXED, linkConflict, NAMESPACE_TEXT, OWNER_PROOF_NEEDED, ownerLink, readMiss, resolveLink } from "./links.js";
 
 const PUBLICATION_KINDS = ["html", "site", "file", "json", "kv"] as const;
 const PAGE_KINDS = ["html", "site"] as const;
@@ -58,8 +59,9 @@ function commentsNotChanged(context: CompactContext, target: Target, inProfile: 
 }
 
 export const ownerAddress = {
-  namespace: z.string().regex(/^[a-z0-9-]{1,32}$/).optional().describe("Namespace from the publication receipt"),
-  id: z.string().regex(/^[A-Za-z0-9]{10}$/).optional().describe("ID from the publication receipt"),
+  link: ownerLink,
+  namespace: z.string().regex(/^[a-z0-9-]{1,32}$/).optional().describe(NAMESPACE_TEXT),
+  id: z.string().regex(/^[A-Za-z0-9]{10}$/).optional().describe(ID_TEXT),
   ownerToken: z.string().trim().min(1).optional().describe("Owner token for this publication"),
   manageUrl: z.string().min(1).optional().describe("Private management link; use in place of the address and owner token"),
 };
@@ -72,11 +74,30 @@ interface OwnerAddress {
   ownerToken?: string;
 }
 
+/** Owner target named by `link`: proof first (as resolveOwnerAddress), then the anonymous resolver. */
+export async function linkedOwnerAddress(context: CompactContext, args: OwnerAddress & { link?: string }, kinds: readonly PublicationKind[],
+  ownerRefusal: Refusal = OWNER_PROOF_NEEDED): Promise<{ target: Target; proof?: OwnerProof } | { refusal: Refusal } | { miss: true }> {
+  const conflict = linkConflict(args);
+  if (conflict) return { refusal: conflict };
+  let proof: OwnerProof | undefined;
+  if (args.ownerToken !== undefined || context.authority !== "account") {
+    const { token } = context.ownerToken(args.ownerToken);
+    if (!token) return { refusal: ownerRefusal };
+    proof = { ownerToken: token };
+  }
+  const result = await resolveLink(context, args.link ?? "");
+  if (!("resolved" in result)) return result;
+  const { kind, namespace, id } = result.resolved;
+  if (!kinds.includes(kind)) return { refusal: { why: `This link opens a ${kind} publication.`, next: `Send the link of ${kinds.length > 2 ? "a publication of a supported kind" : "an HTML page or site"}.` } };
+  return { target: { kind, namespace, id }, ...(proof ? { proof } : {}) };
+}
+
 export function resolveOwnerAddress(context: CompactContext, args: OwnerAddress, kinds: readonly PublicationKind[],
-  requireKind: true): { target: Target; proof?: OwnerProof } | { refusal: Refusal };
+  requireKind: true, ownerRefusal?: Refusal): { target: Target; proof?: OwnerProof } | { refusal: Refusal };
 export function resolveOwnerAddress(context: CompactContext, args: OwnerAddress, kinds: readonly PublicationKind[],
-  requireKind?: false): { target: Omit<Target, "kind"> & { kind?: PublicationKind }; proof?: OwnerProof } | { refusal: Refusal };
-export function resolveOwnerAddress(context: CompactContext, args: OwnerAddress, kinds: readonly PublicationKind[], requireKind = false) {
+  requireKind?: false, ownerRefusal?: Refusal): { target: Omit<Target, "kind"> & { kind?: PublicationKind }; proof?: OwnerProof } | { refusal: Refusal };
+export function resolveOwnerAddress(context: CompactContext, args: OwnerAddress, kinds: readonly PublicationKind[], requireKind = false,
+  ownerRefusal: Refusal = OWNER_PROOF_NEEDED) {
   const { kind, namespace, id, manageUrl, ownerToken } = args;
   if (manageUrl !== undefined) {
     if (ownerToken !== undefined) return { refusal: { why: "Both manageUrl and ownerToken were supplied.", next: "Send one owner proof." } };
@@ -90,13 +111,13 @@ export function resolveOwnerAddress(context: CompactContext, args: OwnerAddress,
     return { target, proof: { manageKey: key } };
   }
   if (!namespace || !id || (requireKind && !kind)) {
-    return { refusal: { why: "The publication address is incomplete.", next: `Send ${requireKind ? "kind, " : ""}namespace and id from the receipt, or the private manageUrl.` } };
+    return { refusal: { why: "The publication address is incomplete.", next: `Send its link, ${requireKind ? "kind, " : ""}namespace and id from the receipt, or the private manageUrl.` } };
   }
   const target = { kind, namespace, id };
   if (ownerToken === undefined && context.authority === "account") return { target };
   const { token } = context.ownerToken(ownerToken);
   if (token) return { target, proof: { ownerToken: token } };
-  return { refusal: { why: "An owner credential is required.", next: "Send the ownerToken or private manageUrl from the receipt, or connect the owning account." } };
+  return { refusal: ownerRefusal };
 }
 
 export function ownerHeaders(proof: OwnerProof): Record<string, string> {
@@ -115,7 +136,7 @@ export function apiError(answer: ApiAnswer): string {
 }
 
 const ordinaryFields = {
-  listed: z.boolean().optional().describe("List or unlist an eligible public publication"),
+  listed: z.boolean().optional().describe("List or unlist an eligible public publication; the address stays the same"),
   badgeHidden: z.boolean().optional().describe("Hide or show the BrewPage badge"),
   title: z.string().max(200).optional().describe("One-line title; empty restores the content title"),
   password: z.string().nullable().optional().describe("Reader password; null removes it"),
@@ -141,13 +162,14 @@ const LAMBDA_PROFILE_HINT = "accountRead changes only from the profile that publ
   "or send a token of that profile as ownerToken.";
 const settingsSchema = {
   ...ownerAddress,
-  id: ownerAddress.id.describe("ID from the publication receipt, or a secret's 10-character ref"),
+  id: ownerAddress.id.describe(`${ID_TEXT}, or a secret's 10-character ref`),
   manageUrl: ownerAddress.manageUrl.describe("Private management link of a publication or secret; use in place of the address and owner token"),
   kind: z.enum([...PUBLICATION_KINDS, "secret"]).optional().describe("Publication kind, or secret: then only title, note and tags"),
   note: z.string().max(500).optional().describe("Secrets only. Your own note; \"\" clears it"),
   action: z.enum(["make_private", "make_public", "rotate_link", "reset_manage_link", "revoke_reader_access"]).optional()
-    .describe("Use alone. make_private and make_public move it to a new address; make_private and rotate_link end the old address " +
-      "and any link name for good; make_private detaches a custom domain"),
+    .describe("Use alone, only when the user asks for exactly this. rotate_link gives a new address and the old link stops working: " +
+      "only when the user asks for a new link; listing or unlisting is `listed`, not an action. make_private and make_public move it to a new address; " +
+      "make_private and rotate_link end the old address and any link name for good; make_private detaches a custom domain"),
   ...ordinaryFields,
 };
 type Changes = Pick<Extract<BridgeInputs["publication_settings"], { namespace: string }>, keyof typeof ordinaryFields | "action">;
@@ -285,13 +307,15 @@ function registerSettings(context: CompactContext) {
   context.register("publication_settings", {
     title: "Change publication settings",
     description: "Change listing, badge, title, tags, password, storage, hosting, link name, comments, Page data or server code switches on an owned publication. " +
-      "Use a disruptive action alone. Ask before make_private or make_public: the current address stops working " +
+      "Use a disruptive action alone. Ask before make_private, make_public or rotate_link: the current address stops working " +
       "(after make_public it leads to the new one for 30 days). A secret ({\"kind\":\"secret\",\"id\":<ref>} or its manage link) takes title, note and tags only.",
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
     inputSchema: settingsSchema,
     oauthScopes: ["publications:read", "publications:write", "page-data:read", "page-data:write"],
-  }, async ({ kind, namespace, id, manageUrl, ownerToken, note, ...changes }) => {
-    const secret = selectSecret(context, { kind, namespace, id, manageUrl, ownerToken });
+  }, async ({ link, kind, namespace, id, manageUrl, ownerToken, note, ...changes }) => {
+    const conflict = linkConflict({ link, kind, namespace, id, manageUrl });
+    if (conflict) return context.refuse("change publication settings", conflict);
+    const secret = link === undefined ? selectSecret(context, { kind, namespace, id, manageUrl, ownerToken }) : undefined;
     if (secret && "refusal" in secret) return context.refuse("change secret", secret.refusal);
     if (secret) {
       const { title, tags } = changes;
@@ -318,7 +342,9 @@ function registerSettings(context: CompactContext) {
       return refuse("expectedVersion requires deliveryMode.", 'Send both, for example {"deliveryMode":"subdomain","expectedVersion":2}.');
     }
     if (!action && !steps.length) return refuse("No change was supplied.", 'Send a change such as {"listed":false} with the target and proof.');
-    const address = resolveOwnerAddress(context, { kind, namespace, id, manageUrl, ownerToken }, PUBLICATION_KINDS, true);
+    const address = link !== undefined ? await linkedOwnerAddress(context, { link, ownerToken }, PUBLICATION_KINDS)
+      : resolveOwnerAddress(context, { kind, namespace, id, manageUrl, ownerToken }, PUBLICATION_KINDS, true);
+    if ("miss" in address) return readMiss(context, operation);
     if ("refusal" in address) return context.refuse(operation, address.refusal);
     const { target, proof } = address;
     const page = target.kind === "html" || target.kind === "site";
@@ -399,6 +425,7 @@ function registerSettings(context: CompactContext) {
 
 const domainSchema = {
   action: z.enum(["list", "get", "add", "attach", "check", "detach", "remove"]).default("list"),
+  link: ownerAddress.link,
   kind: z.enum(PAGE_KINDS).optional(),
   namespace: ownerAddress.namespace,
   id: ownerAddress.id,
@@ -417,15 +444,30 @@ function registerDomains(context: CompactContext) {
     inputSchema: domainSchema,
     hidden: ["manageUrl"],
     oauthScopes: ["domains:read", "domains:write"],
-  }, async ({ action, kind, namespace, id, hostname, ownerToken, manageUrl }) => {
+  }, async ({ action, link, kind, namespace, id, hostname, ownerToken, manageUrl }) => {
     if (manageUrl !== undefined) return context.refuse(`${action} custom domain`, {
       why: "A management link does not identify the profile that holds the hostname.",
       next: "Connect the owning account or supply an ownerToken held by its profile.",
     });
     const fields = [kind, namespace, id].filter((value) => value !== undefined).length;
+    if (link !== undefined && fields > 0) return context.refuse(`${action} custom domain`, LINK_MIXED);
     const invalidTarget = fields > 0 && fields !== 3;
-    const target = kind && namespace && id ? { kind, namespace, id } : undefined;
     const refuse = (next: string) => context.refuse(`${action} custom domain`, { why: "The address does not match the action.", next });
+    if (link !== undefined && !["attach", "get", "check", "remove"].includes(action)) {
+      return refuse(`Use {"action":"${action}","hostname":"schedule.example.org"} without link.`);
+    }
+    let target = kind && namespace && id ? { kind, namespace, id } : undefined;
+    if (link !== undefined) {
+      if (action === "attach" && !hostname || action !== "attach" && hostname) {
+        return refuse(action === "attach" ? 'Use {"action":"attach","hostname":"schedule.example.org","link":"<the page link>"}.'
+          : `Use {"action":"${action}","link":"<the page link>"} or the hostname alone.`);
+      }
+      const linked = await linkedOwnerAddress(context, { link, ownerToken }, PAGE_KINDS, {
+        why: "A profile credential is required.", next: "Connect the owning account or send its ownerToken. A link by itself never grants management." });
+      if ("miss" in linked) return readMiss(context, `${action} custom domain`);
+      if ("refusal" in linked) return context.refuse(`${action} custom domain`, linked.refusal);
+      target = { ...linked.target, kind: linked.target.kind as typeof PAGE_KINDS[number] };
+    }
     if (invalidTarget) return refuse('Supply all of kind, namespace and id, for example {"kind":"site","namespace":"public","id":"DEMO123458"}.');
     if (action === "list" && (target || hostname)) return refuse('Use {"action":"list"} for all domains or action "get" for a specific one.');
     if ((action === "add" || action === "detach") && (!hostname || target)) {

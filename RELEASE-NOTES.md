@@ -1,5 +1,11 @@
 # Release Notes
 
+## MCP 3.8.0 — Any BrewPage link just works
+
+- Give your assistant any BrewPage address, whether a subdomain, a named link or your own domain, and it reads the page the way your browser opens it. No owner token needed to read.
+- Changing or deleting still needs your account or the page's owner token; a link alone never manages a page.
+- When a link does not open, the assistant now says so plainly instead of guessing other addresses.
+
 ## MCP 3.7.0 — Run your own copy of the server
 
 - You can now run your own copy of the BrewPage MCP server, for example on a Yandex Cloud VM: one container, a ready compose file, and it publishes to brewpage.app as before.

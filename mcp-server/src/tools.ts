@@ -8,6 +8,7 @@ import { bridgeOutcomeUnknown, COMPACT_TOOL_NAMES, isClientAbort, isTimeout, typ
 import { registerAccountGuides, selfHostedSignInHint } from "./compact/account-guides.js";
 import { ACCOUNT_LINK_NEEDS_ACCOUNT, DEFAULT_ACCOUNT_ORIGIN, fromAccountLink } from "./compact/account-url.js";
 import { legacyAccountScopes, signedLegacyCall, type CompactDispatch } from "./compact/legacy-account.js";
+import { READ_MISS } from "./compact/links.js";
 import { registerPageData } from "./compact/page-data.js";
 import { registerPublications } from "./compact/publications.js";
 import { registerSettingsDomains, settingsConfirmed, SETTINGS_OUTCOME_UNKNOWN } from "./compact/settings-domains.js";
@@ -61,6 +62,7 @@ export function serverInstructions(profile: Profile = LOCAL): string {
 export const COMPACT_INSTRUCTIONS = [
   "Explicitly public/listed publication: namespace:\"public\"; ordinary link-only: omit namespace. JSON/KV and ineligible formats stay unlisted; report actual access.",
   "publish defaults to HTML. Return the exact link; reuse owner proof.",
+  "Links: pass any BrewPage address (subdomain, link name, brewpage.app/<ns>/<id>, custom domain) as `link`, whole; never split a host into namespace/id. Reading needs only what a browser needs (link, password if asked); managing needs owner proof. get_guide topic=links on doubt.",
   "Supplied material/authority and verified private owner-only host/recovery context are enough for ordinary publish: no ownership/publishing guide. Resolve missing material/authority/private tool boundary/recovery before writing; read guides for actual gaps.",
   "Save newly issued ownerToken and manageUrl in verified private storage. If storage is unavailable and the conversation is verified owner-only, give the owner both exact issued values, label each private and tell them to save them now. Keep credentials out of shared output.",
   "Visitor input: read get_guide topic=page-data first. New HTML titles go in <title>. Bind handlers synchronously; await bp.state() and config inside them so the first click saves. Use the guide SDK and requested collection/key/value; publish HTML and state in one call. Own hostname: domain or domains.",
@@ -75,7 +77,7 @@ const UNGATED_INSTRUCTIONS = COMPACT_INSTRUCTIONS.replace("For account ownership
   "Self-hosted server: never send requireAccount; pass ownerToken per call (this server has no access token, so it cannot sign in).");
 /** How the owner-token banner and 403 hint name a stored self-hosted sign-in. */
 const STORED_TOKEN_SENT = "this server's signed-in token";
-const NEW_GUIDE_TOPICS = new Set(["publishing", "limits", "stats", "account", "lambda"]);
+const NEW_GUIDE_TOPICS = new Set(["publishing", "limits", "stats", "account", "lambda", "links"]);
 const MANAGED_HTML_TOOL = "publish_html";
 
 /** Closed class of a failed tool call; the only thing a failure reports outside its answer. */
@@ -966,7 +968,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
     compact.set(name, { schema, run });
     const old = legacy.get(name);
     const current = (args: unknown) => isPlainObject(args) && (name === "delete_page_data"
-      ? authority === "account" || Object.hasOwn(args, "kind")
+      ? authority === "account" || Object.hasOwn(args, "kind") || Object.hasOwn(args, "link")
       : catalog === "compact" || NEW_GUIDE_TOPICS.has(String(args.topic)) || (args.topic === "templates" && typeof args.q === "string"));
     const combined: StandardSchemaWithJSON = old ? { "~standard": { ...schema["~standard"],
       validate: (args) => (current(args) ? schema : old.schema)["~standard"].validate(args),
@@ -1046,6 +1048,13 @@ export function createServer(options: ServerOptions = {}): McpServer {
 
   /** Failure of a call refused before HTTP. */
   const refused = (operation: string, refusal: Refusal): ToolAnswer => failure(operation, "refused", refusal.why, refusal.next);
+
+  /** One reader miss for get_page, the same for missing, hidden, deleted and expired content. */
+  function legacyReadMiss(operation: string): ToolAnswer {
+    options.onFailure?.("api_not_found");
+    return textResult(`Failed to ${operation}: ${READ_MISS.why}\nNext: Re-check namespace and id exactly as a receipt or list returned them, ` +
+      "add `password` if the page has one. Never read namespace or id off a host name. Tell the user it does not open; do not retry with guessed ids.", true);
+  }
 
   function ownerFailure(operation: string, status: number, data: unknown, fromEnv: boolean, headers?: Headers, extraHints: string[] = []): ToolAnswer {
     return failure(operation, status, data, ownerNext(operation, status, data, fromEnv, extraHints, tokenSent), headers);
@@ -1390,6 +1399,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
         if (type === "kv" && key === undefined) return refused(operation, NO_KV_KEY);
         const path = type === "json" ? apiPath("json", namespace, id) : apiPath("kv", namespace, id, key!);
         const { ok, status, data, headers: answerHeaders } = await apiRequest("GET", path, undefined, headers);
+        if (type === "json" && (status === 404 || status === 410)) return legacyReadMiss(operation);
         if (!ok) return failure(operation, status, data, status === 401 || status === 403 ? PASSWORD_NEXT : undefined, answerHeaders);
         const read = readPart(JSON.stringify(data), offset);
         if ("refusal" in read) return refused(operation, read.refusal);
@@ -1404,6 +1414,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
         "text"
       );
 
+      if (status === 404 || status === 410) return legacyReadMiss("fetch page");
       if (!ok) return failure("fetch page", status, parsedAnswer(data), status === 401 || status === 403 ? PASSWORD_NEXT : undefined, responseHeaders);
       const read = readPart(data as string, offset);
       if ("refusal" in read) return refused("fetch page", read.refusal);

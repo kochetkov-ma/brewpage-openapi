@@ -4,6 +4,7 @@ import { bridgeOutcomeUnknown } from "./auth.js";
 import { isClientAbort, type ApiAnswer, type BridgeInputs, type CompactContext, type PublicationKind, type Refusal, type Target } from "./context.js";
 import { matchesHtmlHeadTitle } from "./html-title.js";
 import { publishSecret, secretItemAnswer, secretListPath, selectSecret, SECRET_MAX_VIEWS, SECRET_NOTE_MAX, SECRET_TTLS } from "./secret.js";
+import { ID_TEXT, linkConflict, NAMESPACE_TEXT, OWNER_PROOF_NEEDED, ownerLink, PASSWORD_ASK, readerLink, readMiss, resolveLink, type ResolvedLink } from "./links.js";
 import { LINK_NAME_KINDS, linkNameNeedsProfile } from "./settings-domains.js";
 
 const NAMESPACES = /^[a-z0-9-]{1,32}$/;
@@ -18,12 +19,15 @@ const GALLERY_DEFAULT_NOTICE = 'Public gallery shown: no account or owner token 
 const ownerToken = z.string().trim().min(1).optional().describe("Owner token of the publication. Keep it private.");
 const kind = z.enum(KINDS).optional();
 const targetFields = {
+  link: ownerLink,
   kind: z.enum([...KINDS, "secret"]).optional().describe("Publication kind returned by publish or list; secret with its ref as id"),
-  namespace: z.string().regex(NAMESPACES).optional(),
-  id: z.string().regex(PUBLICATION_ID).optional().describe("Publication id, or a secret's 10-character ref"),
+  namespace: z.string().regex(NAMESPACES).optional().describe(NAMESPACE_TEXT),
+  id: z.string().regex(PUBLICATION_ID).optional().describe(`${ID_TEXT}, or a secret's 10-character ref`),
   manageUrl: z.string().optional().describe("Private management link instead of kind, namespace, id and ownerToken, where supported"),
   ownerToken,
 };
+/** Owner views of read_publication: the same proof rule as a change. */
+const OWNER_VIEW_NEEDED = { why: "Reading content needs only the link; this owner view needs owner proof.", next: OWNER_PROOF_NEEDED.next };
 const key = z.string().refine((value) => value.trim().length > 0 && [...value].length <= 255 && !value.includes("\0") &&
   !value.startsWith("__brewpage_") && ![".", "..", "hosting"].includes(value), "Use a valid, non-reserved KV key")
   .optional().describe("KV key, excluding the reserved key hosting");
@@ -149,16 +153,14 @@ function retainedEntryPath(entry: string, files: NonNullable<MaterialFields["fil
 type TargetFields = z.infer<z.ZodObject<typeof targetFields>>;
 type SelectedTarget = { target: Target; headers: Record<string, string> };
 
-function selectTarget(ctx: CompactContext, args: TargetFields, proof: "reader" | "owner"): SelectedTarget | Refusal {
+function selectTarget(ctx: CompactContext, args: TargetFields, proof: "reader" | "owner", ownerRefusal: Refusal = OWNER_PROOF_NEEDED): SelectedTarget | Refusal {
   const { kind, namespace, id, manageUrl, ownerToken } = args;
   if (kind === "secret") return { why: "This operation is unavailable for a secret.", next: "Use read_publication, publication_settings or delete_publication." };
   if (manageUrl !== undefined) {
     if (kind !== undefined || namespace !== undefined || id !== undefined || ownerToken !== undefined) {
       return { why: "`manageUrl` was mixed with a target or owner token.", next: "Use the private management link alone." };
     }
-    if (proof === "reader") {
-      return { why: "This reader route cannot use a management link.", next: "Send kind, namespace and id, with the reader password if required." };
-    }
+    // Every caller passes "owner" with a management link, so a reader branch here would be unreachable.
     const managed = ctx.manageTarget(manageUrl);
     if ("refusal" in managed) return managed.refusal;
     const { key, ...target } = managed;
@@ -171,10 +173,30 @@ function selectTarget(ctx: CompactContext, args: TargetFields, proof: "reader" |
     return { why: "The publication target is incomplete.", next: 'Use the receipt fields, for example {"kind":"html","namespace":"public","id":"DEMO123456"}.' };
   }
   const token = ctx.authority === "unsigned" ? ctx.ownerToken(ownerToken).token : undefined;
-  if (proof === "owner" && ctx.authority === "unsigned" && !token) {
-    return { why: "Owner authorization is required.", next: "Supply ownerToken or the private manageUrl for this publication." };
-  }
+  if (proof === "owner" && ctx.authority === "unsigned" && !token) return ownerRefusal;
   return { target: { kind, namespace, id }, headers: token ? { "X-Owner-Token": token } : {} };
+}
+
+type LinkSelected = SelectedTarget & { resolved?: ResolvedLink };
+
+/** selectTarget, or a `link` resolved anonymously; owner proof is checked before the resolver call. */
+async function selectLinkOrTarget(ctx: CompactContext, args: TargetFields, proof: "reader" | "owner",
+  ownerRefusal: Refusal = OWNER_PROOF_NEEDED): Promise<LinkSelected | Refusal | { miss: true }> {
+  if (args.link === undefined) return selectTarget(ctx, args, proof, ownerRefusal);
+  const conflict = linkConflict(args);
+  if (conflict) return conflict;
+  const token = ctx.authority === "unsigned" ? ctx.ownerToken(args.ownerToken).token : undefined;
+  if (proof === "owner" && ctx.authority === "unsigned" && !token) return ownerRefusal;
+  const result = await resolveLink(ctx, args.link);
+  if ("miss" in result) return result;
+  if ("refusal" in result) return result.refusal;
+  const { kind, namespace, id } = result.resolved;
+  return { target: { kind, namespace, id }, headers: token ? { "X-Owner-Token": token } : {}, resolved: result.resolved };
+}
+
+/** Reader answers that read as one miss: never says whether the publication exists. */
+function readerMissed(status: number): boolean {
+  return status === 404 || status === 410;
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -567,9 +589,10 @@ function listAnswer(ctx: CompactContext, answer: ApiAnswer, scope: "mine" | "gal
 function registerRead(ctx: CompactContext): void {
   ctx.register("read_publication", {
     title: "Read a BrewPage publication", annotations: READ_ONLY,
-    description: "Read content, owner source, owner settings, statistics or server code for a publication. Site content returns its manifest or named path. File content returns a download reference. KV without key lists keys. Continue long content with the returned offset. A secret ({\"kind\":\"secret\",\"id\":<ref>} or its manage link) returns its state, views and open times, never its content.",
+    description: "Read content, owner source, owner settings, statistics or server code for a publication. Content: anyone who can open it reads it with its link (plus password if asked); no owner token needed, and reading never needs publishing. Source, settings, stats and lambda need owner proof. Site content returns its manifest or named path. File content returns a download reference. KV without key lists keys. Continue long content with the returned offset. A secret ({\"kind\":\"secret\",\"id\":<ref>} or its manage link) returns its state, views and open times, never its content.",
     inputSchema: {
       ...targetFields,
+      link: readerLink,
       view: z.enum(["content", "source", "settings", "stats", "lambda"]).optional()
         .describe("Default content. HTML source, settings, stats and lambda are owner reads; lambda: server code of a page or site with switches, counters, usage and the newest runs with logs"),
       key, path: z.string().min(1).optional().describe("Relative site file path. Omit for the owner manifest"),
@@ -580,11 +603,14 @@ function registerRead(ctx: CompactContext): void {
     },
     oauthScopes: ["publications:read", "page-data:read"],
   }, async (args) => {
-    const { view = "content", key, path, password, offset, range, tz, manageUrl } = args;
-    const secret = selectSecret(ctx, args);
+    const { view = "content", key, password, offset, range, tz, manageUrl } = args;
+    const conflict = linkConflict(args);
+    if (conflict) return ctx.refuse("read publication", conflict);
+    const byLink = args.link !== undefined;
+    const secret = byLink ? undefined : selectSecret(ctx, args);
     if (secret && "refusal" in secret) return ctx.refuse("read secret", secret.refusal);
     if (secret) {
-      const extra = Object.entries({ view: args.view === "content" ? undefined : args.view, key, path, password, offset, range, tz })
+      const extra = Object.entries({ view: args.view === "content" ? undefined : args.view, key, path: args.path, password, offset, range, tz })
         .find(([, value]) => value !== undefined);
       if (extra) return ctx.refuse("read secret", { why: `\`${extra[0]}\` is unavailable for a secret: reads give its details, never its content.`, next: "Send the secret target alone." });
       const answer = ctx.authority === "account" && !secret.headers["X-Manage-Key"]
@@ -592,24 +618,31 @@ function registerRead(ctx: CompactContext): void {
         : await ctx.api("GET", ctx.apiPath("secrets", "owner", secret.ref), undefined, secret.headers);
       return secretItemAnswer(ctx, "read secret", answer);
     }
-    const manifest = view === "content" && path === undefined && (args.kind === "site" || manageUrl !== undefined);
-    const selected = selectTarget(ctx, args, view !== "content" || manifest || manageUrl !== undefined ? "owner" : "reader");
+    const manifest = view === "content" && args.path === undefined && (args.kind === "site" || manageUrl !== undefined);
+    const selected = await selectLinkOrTarget(ctx, args, view !== "content" || manifest || manageUrl !== undefined ? "owner" : "reader", OWNER_VIEW_NEEDED);
+    if ("miss" in selected) return readMiss(ctx, "read publication");
     if ("why" in selected) return ctx.refuse("read publication", selected);
-    const { target } = selected;
+    const { target, resolved } = selected;
     const { kind, namespace, id } = target;
+    const path = args.path ?? (kind === "site" ? resolved?.path : undefined);
+    // A link's content read takes the reader route in every mode, as a browser would; a site root reads its entry.
+    const anonymous = resolved !== undefined && view === "content";
+    const siteEntry = anonymous && kind === "site" && path === undefined;
     // A management link only names the target of a content read: the reader route gets no key (it takes none).
     const linkReader = manageUrl !== undefined && view === "content" && !(kind === "site" && path === undefined);
     const ownerRead = view !== "content" || manifest && !linkReader;
     const headers = linkReader ? {} : selected.headers;
+    const shown = resolved ? { kind, link: resolved.link } : undefined;
     const misplaced = Object.entries({
       key: view !== "content" || kind !== "kv" ? key : undefined,
-      path: view !== "content" || kind !== "site" ? path : undefined,
+      path: view !== "content" || kind !== "site" ? args.path : undefined,
       password: ownerRead ? password : undefined,
       range: view !== "stats" ? range : undefined,
       tz: view !== "stats" ? tz : undefined,
       offset: view === "content" && kind === "file" ? offset : undefined,
     }).find(([, value]) => value !== undefined);
     if (misplaced) return ctx.refuse("read publication", { why: `\`${misplaced[0]}\` is unavailable for ${kind} ${view}.`, next: "Use the target and view alone, then add an option supported by that view." });
+    if (anonymous && resolved.passwordRequired && !password && !headers["X-Owner-Token"]) return ctx.refuse("read publication", PASSWORD_ASK);
     if (view === "source" && kind !== "html") {
       return ctx.refuse("read publication", { why: "`source` is available for HTML publications.", next: "Use view=content for this publication." });
     }
@@ -621,15 +654,19 @@ function registerRead(ctx: CompactContext): void {
           : ctx.withQuery(ctx.apiPath(namespace, id, "lambda", "runs"), [["offset", offset]]), undefined, headers);
       return lambdaRead(ctx, answer, headers, offset);
     }
-    if (ctx.authority === "account" && !linkReader && (ownerRead || namespace !== "public")) {
+    if (ctx.authority === "account" && !linkReader && !anonymous && (ownerRead || namespace !== "public")) {
       const answer = await ctx.bridge("read_publication", { ...target, view, key, path, range, tz, password });
-      if (view === "source") return readSource(ctx, answer, {}, offset);
-      if (answer.ok && view === "content" && (kind === "html" || kind === "site" && path !== undefined)) {
-        if (typeof answer.data === "string") return readText(ctx, answer.data, offset);
-        const { content, ...details } = record(answer.data);
-        if (typeof content === "string") return readText(ctx, content, offset, details);
+      // A signed-in reader who does not own the page still reads what its link opens: one retry on the reader route.
+      const retryReader = !ownerRead && !answer.ok && [401, 403, 404, 410].includes(answer.status);
+      if (!retryReader) {
+        if (view === "source") return readSource(ctx, answer, {}, offset);
+        if (answer.ok && view === "content" && (kind === "html" || kind === "site" && path !== undefined)) {
+          if (typeof answer.data === "string") return readText(ctx, answer.data, offset);
+          const { content, ...details } = record(answer.data);
+          if (typeof content === "string") return readText(ctx, content, offset, details);
+        }
+        return readRecord(ctx, answer, {}, offset);
       }
-      return readRecord(ctx, answer, {}, offset);
     }
 
     const base = [SEGMENTS[kind], namespace, id];
@@ -653,27 +690,36 @@ function registerRead(ctx: CompactContext): void {
       if (response.status === 308 && response.headers.get("Location") === `${ctx.apiPath("html", namespace, id)}?dl=1`) {
         return ctx.refuse("read file", { why: "The selected file address was converted to an HTML publication.", next: "Read the same namespace and id with kind=html." });
       }
+      if (readerMissed(response.status)) return readMiss(ctx, "read publication");
       if (!response.ok) return failure(ctx, "read file", await responseRecord(response), readerHeaders);
-      return readText(ctx, JSON.stringify(binaryDetails(response.headers, new URL(downloadPath, ctx.publicOrigin).href)));
+      return readText(ctx, JSON.stringify({ ...shown, ...binaryDetails(response.headers, new URL(downloadPath, ctx.publicOrigin).href) }));
     }
-    if (kind === "site" && path !== undefined) {
-      const parts = path.split("/");
+    if (kind === "site" && (path !== undefined || siteEntry)) {
+      const parts = path?.split("/") ?? [];
       if (parts.some((part) => !part || part === "." || part === ".." || part.includes("\\"))) {
         return ctx.refuse("read site file", { why: "`path` is not a relative site file path.", next: 'Use a manifest path such as "assets/main.css".' });
       }
-      const filePath = ctx.apiPath(...base, "files", ...parts);
+      // An empty file path serves the site's entry file.
+      const filePath = siteEntry ? `${ctx.apiPath(...base, "files")}/` : ctx.apiPath(...base, "files", ...parts);
       const response = await ctx.raw(filePath, { method: "GET", headers: readerHeaders });
+      if (readerMissed(response.status)) {
+        await response.body?.cancel();
+        return readMiss(ctx, "read publication");
+      }
       if (!response.ok) return failure(ctx, "read site file", await responseRecord(response), readerHeaders);
-      if (isTextType(response.headers.get("Content-Type"))) return readText(ctx, await response.text(), offset);
+      if (isTextType(response.headers.get("Content-Type"))) return readText(ctx, await response.text(), offset, shown);
       await response.body?.cancel();
-      return readText(ctx, JSON.stringify(binaryDetails(response.headers, new URL(filePath, ctx.publicOrigin).href)));
+      return readText(ctx, JSON.stringify({ ...shown, ...binaryDetails(response.headers, new URL(filePath, ctx.publicOrigin).href) }));
     }
     const resource = ctx.apiPath(...base, ...(kind === "kv" && key !== undefined ? [key] : []));
     const answer = await ctx.api("GET", resource, undefined, readerHeaders, kind === "html" ? "text" : "json");
-    if (kind !== "html" || !answer.ok) return readRecord(ctx, answer, readerHeaders, offset);
-    return readText(ctx, String(answer.data), offset, {
-      kind, namespace, id, link: answer.headers.get("X-Canonical-Link") ?? undefined,
-      contentType: answer.headers.get("Content-Type"),
+    // A missing KV key in an open store is an ordinary answer; every other reader miss reads the same.
+    if (readerMissed(answer.status) && !(kind === "kv" && key !== undefined)) return readMiss(ctx, "read publication");
+    if (!answer.ok) return readRecord(ctx, answer, readerHeaders, offset);
+    if (kind !== "html") return shown ? readText(ctx, JSON.stringify(answer.data) ?? "null", offset, shown) : readRecord(ctx, answer, readerHeaders, offset);
+    const canonical = answer.headers.get("X-Canonical-Link") ?? undefined;
+    return readText(ctx, String(answer.data), offset, shown ? { ...shown, link: canonical ?? shown.link, contentType: answer.headers.get("Content-Type") } : {
+      kind, namespace, id, link: canonical, contentType: answer.headers.get("Content-Type"),
     });
   });
 }
@@ -707,16 +753,19 @@ function readSource(ctx: CompactContext, answer: ApiAnswer, headers: Record<stri
 function registerUpdates(ctx: CompactContext): void {
   ctx.register("update_publication", {
     title: "Replace BrewPage publication content", annotations: DESTRUCTIVE,
-    description: "Replace an existing publication using its kind and target or private manageUrl. A site update fully replaces its file bundle. File updates fetch a public HTTP(S) URL. KV writes one key. lambda without content or files changes only the server code. A missing publication is never created.",
+    description: "Replace an existing publication named by its link, its kind and target, or its private manageUrl; needs owner proof (connected owning account, ownerToken or manageUrl). A site update fully replaces its file bundle. File updates fetch a public HTTP(S) URL. KV writes one key. lambda without content or files changes only the server code. A missing publication is never created.",
     inputSchema: { ...targetFields, ...materialFields,
       entry: materialFields.entry.describe("Required for sites. Keep the existing entryFile unless changing it."),
       format: materialFields.format.describe("Omit to keep the saved format. Send html when replacing with HTML.") },
     oauthScopes: ["publications:write", "page-data:read", "page-data:write"],
   }, async (args, cachedCall) => {
-    if (selectSecret(ctx, args)) {
+    const conflict = linkConflict(args);
+    if (conflict) return ctx.refuse("update publication", conflict);
+    if (args.link === undefined && selectSecret(ctx, args)) {
       return ctx.refuse("update publication", { why: "A secret's content can't be replaced.", next: "Change title, note or tags with publication_settings, or create a new secret." });
     }
-    const selected = selectTarget(ctx, args, "owner");
+    const selected = await selectLinkOrTarget(ctx, args, "owner");
+    if ("miss" in selected) return readMiss(ctx, "update publication");
     if ("why" in selected) return ctx.refuse("update publication", selected);
     const { target, headers } = selected;
     const { kind, namespace, id } = target;
@@ -777,7 +826,9 @@ function registerUpdates(ctx: CompactContext): void {
     inputSchema: { ...targetFields, key },
     oauthScopes: ["publications:write"],
   }, async (args) => {
-    const secret = selectSecret(ctx, args);
+    const conflict = linkConflict(args);
+    if (conflict) return ctx.refuse("delete publication", conflict);
+    const secret = args.link === undefined ? selectSecret(ctx, args) : undefined;
     if (secret && "refusal" in secret) return ctx.refuse("delete secret", secret.refusal);
     if (secret) {
       if (args.key !== undefined) return ctx.refuse("delete secret", { why: "`key` is only available for a KV target.", next: "Send the secret target alone." });
@@ -789,7 +840,8 @@ function registerUpdates(ctx: CompactContext): void {
       return { ...ctx.text(`Deleted secret ${secret.ref}: its link no longer opens and its record left your list.`),
         structuredContent: { kind: "secret", ref: secret.ref, deleted: true } };
     }
-    const selected = selectTarget(ctx, args, "owner");
+    const selected = await selectLinkOrTarget(ctx, args, "owner");
+    if ("miss" in selected) return readMiss(ctx, "delete publication");
     if ("why" in selected) return ctx.refuse("delete publication", selected);
     const { target, headers } = selected;
     const { kind, namespace, id } = target;

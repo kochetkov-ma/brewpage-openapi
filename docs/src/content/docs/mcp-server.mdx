@@ -8,7 +8,7 @@ order: 3
 
 Last updated: 2026-12-04
 
-`brewpage-mcp` 3.7.0 provides 13 tools to publish and manage HTML, Markdown, JSON, KV, files, multi-file sites and visitor entries. It runs locally over stdio (Node.js 20 or newer) or remotely over Streamable HTTP. Start with `publish`; saved 2.x and 1.x calls remain callable. [Compact tool and local account setup](https://github.com/kochetkov-ma/brewpage-openapi/tree/main/mcp-server)
+`brewpage-mcp` 3.8.0 provides 13 tools to publish and manage HTML, Markdown, JSON, KV, files, multi-file sites and visitor entries. It runs locally over stdio (Node.js 20 or newer) or remotely over Streamable HTTP. Start with `publish`; saved 2.x and 1.x calls remain callable. [Compact tool and local account setup](https://github.com/kochetkov-ma/brewpage-openapi/tree/main/mcp-server)
 
 ## Installation
 
@@ -60,7 +60,7 @@ Local fallback (stdio, needs Node.js; the same tools): add to Claude Desktop's `
   "mcpServers": {
     "brewpage": {
       "command": "npx",
-      "args": ["-y", "brewpage-mcp@3.7.0"]
+      "args": ["-y", "brewpage-mcp@3.8.0"]
     }
   }
 }
@@ -71,7 +71,7 @@ Local fallback (stdio, needs Node.js; the same tools): add to Claude Desktop's `
 The remote command above is the default. Sign in (recommended): type `/mcp`, pick **brewpage** and choose **Authenticate**, or run `claude mcp login brewpage` in a terminal. Local fallback: register a project-scoped stdio server:
 
 ```bash
-claude mcp add --transport stdio --scope project brewpage -- npx -y brewpage-mcp@3.7.0
+claude mcp add --transport stdio --scope project brewpage -- npx -y brewpage-mcp@3.8.0
 ```
 
 This writes `.mcp.json` in the project root; user-scoped registration uses `--scope user`. See the [official Claude Code MCP guide](https://code.claude.com/docs/en/mcp).
@@ -79,7 +79,7 @@ This writes `.mcp.json` in the project root; user-scoped registration uses `--sc
 ### One-liner
 
 ```bash
-npx -y brewpage-mcp@3.7.0
+npx -y brewpage-mcp@3.8.0
 ```
 
 This starts a stdio server for an MCP client, not an interactive publishing shell. Other clients can use the same `npx` command and pinned arguments.
@@ -92,7 +92,7 @@ The 13 compact tools are the default list. A publication is addressed by `kind`,
 |------|-------------------------------------|
 | `publish` | Create a page (`content`, optional `format`), a site (`kind: "site"`, `files`, `entry`), a file (`kind: "file"`, `url`), JSON (`json`) or KV (`key`, `value`); `public: true` lists it; optional `password`, `ttlDays`, `tags`, `domain`, `linkName`, `template`; Page data with `state`, server code with `lambda` (the text of `lambda.js`); `kind: "secret"` with `title` and `text` shares a one-time secret |
 | `list_publications` | List your publications (`scope: "mine"`, filters `kind`, `status`, `tag`, `q`, `expiring`, `cursor`) or search the public gallery (`scope: "gallery"`) |
-| `read_publication` | Read `view`: `content` (default), `source`, `settings`, `stats` or `lambda` (server code, switches, counters and the newest runs; older runs by the returned `offset`); long content continues by `offset` |
+| `read_publication` | `link` (any browser address, whole) reads content with no owner proof; read `view`: `content` (default), `source`, `settings`, `stats` or `lambda` (server code, switches, counters and the newest runs; older runs by the returned `offset`); long content continues by `offset` |
 | `update_publication` | Replace the content of a publication you own; a site update replaces the whole file set (send every file and the `entry`); `state` changes Page data, `lambda` alone changes only the server code, `lambda: null` removes it |
 | `publication_settings` | Change only what you send: `listed`, `badgeHidden`, `title`, `tags`, `password`, `extend`, `deliveryMode`, `linkName`, `comments`, `state`, `lambda: {enabled}` (server code on or off); one `action` alone: `make_private`, `make_public`, `rotate_link`, `reset_manage_link`, `revoke_reader_access` |
 | `delete_publication` | Delete a publication you own; for KV, `key` deletes one key |
@@ -102,7 +102,7 @@ The 13 compact tools are the default list. A publication is addressed by `kind`,
 | `delete_page_data` | Delete entries (`docIds`), uploads (`fileIds`), a time range (`after`, `before`) or the whole list (`all: true`) |
 | `account` | `action`: `status`, `tokens`, `bind_token`, `mint_token`, `rename_token`, `revoke_token`, `revoke_others`, `claim`, `unclaim` |
 | `notifications` | `action`: `list`, `unread_count`, `mark_read`, `get_settings`, `set_settings`, `get_page_switch`, `set_page_switch` |
-| `get_guide` | `topic`: `publishing`, `page-data`, `lambda`, `templates` (with `q`), `custom-domain`, `limits`, `stats` or `account` |
+| `get_guide` | `topic`: `publishing`, `page-data`, `lambda`, `templates` (with `q`), `custom-domain`, `links`, `limits`, `stats` or `account` |
 
 ## Legacy tool reference
 
