@@ -4,12 +4,12 @@ import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { RETIRED_ARGUMENT, RETIRED_TOOLS, retiredNote } from "./compat.js";
 import { connectionRequired, localSignIn, toolAuthority, type Bridge } from "./compact/auth.js";
-import { bridgeOutcomeUnknown, COMPACT_TOOL_NAMES, isClientAbort, isTimeout, type CompactContext, type CompactToolName, type Scope, type SelfHostedAccount, type Target, type ToolAnswer, type ToolShape, type ToolSpec } from "./compact/context.js";
+import { bridgeOutcomeUnknown, COMPACT_TOOL_NAMES, isClientAbort, isTimeout, type CompactContext, type CompactToolName, type FailureReason, type Refusal as CompactRefusal, type Scope, type SelfHostedAccount, type Target, type ToolAnswer, type ToolShape, type ToolSpec } from "./compact/context.js";
 import { registerAccountGuides, selfHostedSignInHint } from "./compact/account-guides.js";
 import { ACCOUNT_LINK_NEEDS_ACCOUNT, DEFAULT_ACCOUNT_ORIGIN, fromAccountLink } from "./compact/account-url.js";
 import { legacyAccountScopes, signedLegacyCall, type CompactDispatch } from "./compact/legacy-account.js";
-import { READ_MISS } from "./compact/links.js";
-import { linkFromTargetFields, settleTarget } from "./compact/target-tolerance.js";
+import { NO_GUESSING, READ_MISS } from "./compact/links.js";
+import { linkFromTargetFields, MANAGE_URL_WINS, publicDefaultAllowed, settleTarget } from "./compact/target-tolerance.js";
 import { registerPageData } from "./compact/page-data.js";
 import { registerPublications } from "./compact/publications.js";
 import { registerSettingsDomains, settingsConfirmed, SETTINGS_OUTCOME_UNKNOWN } from "./compact/settings-domains.js";
@@ -81,8 +81,7 @@ const STORED_TOKEN_SENT = "this server's signed-in token";
 const NEW_GUIDE_TOPICS = new Set(["publishing", "limits", "stats", "account", "lambda", "links"]);
 const MANAGED_HTML_TOOL = "publish_html";
 
-/** Closed class of a failed tool call; the only thing a failure reports outside its answer. */
-export type FailureReason = "input" | "source" | "api_auth" | "api_not_found" | "api_4xx" | "api_429" | "api_5xx" | "other";
+export type { FailureReason };
 
 export interface ServerOptions {
   /** Called once per failed tool call with its class; never an argument, a token or answer text. */
@@ -166,8 +165,8 @@ const TYPE_SEGMENTS: Record<string, string> = { html: "html", site: "sites", fil
 
 const STATE_CREATE_DESCRIPTION = "Page data config; `{}` = on with defaults";
 const STATE_UPDATE_DESCRIPTION = "Named lists are added or updated; `null` turns Page data off";
-/** A call refused before HTTP: `why` ends line 1 of the failure, `next` is its `Next:` line. */
-interface Refusal { why: string; next: string }
+/** A refused call: `why` ends line 1 of the failure, `next` is its `Next:` line, `reason` its class (default input). */
+type Refusal = CompactRefusal;
 const STATE_NOT_AN_OBJECT: Refusal = { why: "`state` is not a JSON object.",
   next: "send `state` as an object such as {\"collections\":{\"answers\":{\"mode\":\"private\"}}}; {} is enough." };
 /** `state` as an object, JSON text of one, or null; the server validates the keys. */
@@ -962,8 +961,10 @@ export function createServer(options: ServerOptions = {}): McpServer {
       const linked = fromAccountLink(name, sent, accountOrigin);
       if (linked && "refusal" in linked) return refused(name, linked.refusal);
       if (linked && authority !== "account") return refused(name, ACCOUNT_LINK_NEEDS_ACCOUNT);
-      const settled = tolerant && !linked ? settleTarget(sent, (link) => compactManageTarget(link, publicOrigin)) : { args: linked ? linked.args : sent, notices: [] };
-      const { args, notices } = settled;
+      const settled = tolerant && !linked ? settleTarget(sent, (link) => compactManageTarget(link, publicOrigin),
+        (args) => publicDefaultAllowed(name, args, authority)) : { args: linked ? linked.args : sent, notices: [] };
+      if ("refusal" in settled) return refused(name, settled.refusal);
+      const { args } = settled;
       const selection = toolAuthority(name, args, accountOrigin);
       if (selection.accountOnly && authority !== "account") {
         if (args.ownerToken !== undefined || args.manageUrl !== undefined) {
@@ -972,6 +973,8 @@ export function createServer(options: ServerOptions = {}): McpServer {
         return missingAccount(selection.scopes);
       }
       const answer = await answered(name, () => handler(args as z.infer<z.ZodObject<Shape>>, cachedCall));
+      // The ignored-token notice goes only with an answer that succeeded by manageUrl.
+      const notices = settled.notices.filter((notice) => !answer.isError || notice !== MANAGE_URL_WINS);
       if (!notices.length || answer.content[0]?.type !== "text") return answer;
       return { ...answer, content: [{ ...answer.content[0], text: [answer.content[0].text, ...notices].join("\n") }, ...answer.content.slice(1)] };
     };
@@ -1050,20 +1053,21 @@ export function createServer(options: ServerOptions = {}): McpServer {
   }
 
   /** The one failure answer: what failed with the answer verbatim, one `Next:` line, then batch lines; reports the closed reason. */
-  function failure(operation: string, source: FailureSource, answer: unknown, next?: string, headers?: Headers, batchLines: string[] = []): ToolAnswer {
-    options.onFailure?.(failureReason(source));
+  function failure(operation: string, source: FailureSource, answer: unknown, next?: string, headers?: Headers, batchLines: string[] = [],
+    reason?: FailureReason): ToolAnswer {
+    options.onFailure?.(reason ?? failureReason(source));
     const said = typeof source === "number" ? JSON.stringify(answer) + retryAfterText(source, headers) : String(answer);
     return textResult([`Failed to ${operation} (${source}): ${said}`, `Next: ${next ?? defaultNext(source)}`, ...batchLines].join("\n"), true);
   }
 
   /** Failure of a call refused before HTTP. */
-  const refused = (operation: string, refusal: Refusal): ToolAnswer => failure(operation, "refused", refusal.why, refusal.next);
+  const refused = (operation: string, refusal: Refusal): ToolAnswer => failure(operation, "refused", refusal.why, refusal.next, undefined, [], refusal.reason);
 
   /** One reader miss for get_page, the same for missing, hidden, deleted and expired content. */
   function legacyReadMiss(operation: string): ToolAnswer {
     options.onFailure?.("api_not_found");
     return textResult(`Failed to ${operation}: ${READ_MISS.why}\nNext: Re-check namespace and id exactly as a receipt or list returned them, ` +
-      "add `password` if the page has one. Never read namespace or id off a host name. Tell the user it does not open; do not retry with guessed ids.", true);
+      `add \`password\` if the page has one. Never read namespace or id off a host name. Tell the user it does not open; ${NO_GUESSING}`, true);
   }
 
   function ownerFailure(operation: string, status: number, data: unknown, fromEnv: boolean, headers?: Headers, extraHints: string[] = []): ToolAnswer {
@@ -2375,6 +2379,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
     },
     text: textResult,
     refuse: refused,
+    report: (reason) => options.onFailure?.(reason),
     ownerToken: ownerTokenFor,
     manageTarget: (link) => compactManageTarget(link, publicOrigin),
     async fetchSource(url) {

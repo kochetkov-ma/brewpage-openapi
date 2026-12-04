@@ -40,7 +40,10 @@ export interface ToolAnswer {
   _meta?: Record<string, unknown>;
   structuredContent?: Record<string, unknown>;
 }
-export interface Refusal { why: string; next: string }
+/** Closed class of a failed tool call; the only thing a failure reports outside its answer. */
+export type FailureReason = "input" | "source" | "api_auth" | "api_not_found" | "api_4xx" | "api_429" | "api_5xx" | "other";
+/** `reason`: failure class when the refusal reflects an API answer, default input. */
+export interface Refusal { why: string; next: string; reason?: FailureReason }
 export interface ApiAnswer { ok: boolean; status: number; data: unknown; headers: Headers }
 export type OwnerProof = { ownerToken: string } | { manageKey: string };
 export function bridgeOutcomeUnknown({ status, data }: ApiAnswer): boolean {
@@ -162,6 +165,8 @@ export interface CompactContext {
   withQuery(path: string, params: Array<[string, string | number | undefined]>): string;
   text(message: string, isError?: boolean): ToolAnswer;
   refuse(operation: string, refusal: Refusal): ToolAnswer;
+  /** Reports a failure class for an answer built with `text`. */
+  report(reason: FailureReason): void;
   ownerToken(explicit?: string): { token?: string; fromEnv: boolean };
   manageTarget(link: string): (Target & { key: string }) | { refusal: Refusal };
   fetchSource(url: string): Promise<Blob>;

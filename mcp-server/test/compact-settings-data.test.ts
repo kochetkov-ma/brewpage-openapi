@@ -456,7 +456,7 @@ const resolveUrl = `/api/links/resolve?${new URLSearchParams({ url: pageLink })}
 const resolved = () => Response.json({ kind: "html", namespace: "public", id, link: pageLink, passwordRequired: false, path: null });
 const MISS = "This link does not open for reading: it may be mistyped, password-protected, hidden, deleted or expired.\n" +
   "Next: Re-check the exact link, add `password` if the page has one. If kind, namespace and id came from a link's host name, send the whole link as `link` " +
-  "(get_guide topic=links). Tell the user the link does not open; do not retry with guessed ids.";
+  "(get_guide topic=links). Tell the user the link does not open; never guess another address: it may open someone else's page.";
 
 test("Settings, domains and Page data take a browser link as the target and still need owner proof", async (t) => {
   const rows = [

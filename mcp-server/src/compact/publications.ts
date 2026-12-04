@@ -5,7 +5,8 @@ import { isClientAbort, type ApiAnswer, type BridgeInputs, type CompactContext, 
 import { matchesHtmlHeadTitle } from "./html-title.js";
 import { publishSecret, secretItemAnswer, secretListPath, selectSecret, SECRET_MAX_VIEWS, SECRET_NOTE_MAX, SECRET_TTLS } from "./secret.js";
 import { KV_NAMESPACE_NEEDED } from "./target-tolerance.js";
-import { ID_OR_REF_TEXT, linkConflict, NAMESPACE_TEXT, OWNER_PROOF_NEEDED, ownerLink, PASSWORD_ASK, readerLink, readMiss, resolveLink, TARGET_NEXT, type ResolvedLink } from "./links.js";
+import { ID_OR_REF_TEXT, linkConflict, NAMESPACE_TEXT, OWNER_PROOF_NEEDED, ownerLink, PASSWORD_ASK, readerLink, readMiss, resolveLink, statusReason, TARGET_NEXT,
+  type ResolvedLink } from "./links.js";
 import { LINK_NAME_KINDS, linkNameNeedsProfile } from "./settings-domains.js";
 
 const NAMESPACES = /^[a-z0-9-]{1,32}$/;
@@ -159,13 +160,13 @@ function selectTarget(ctx: CompactContext, args: TargetFields, proof: "reader" |
   const { kind, namespace, id, manageUrl, ownerToken } = args;
   if (kind === "secret") return { why: "This operation is unavailable for a secret.", next: "Use read_publication, publication_settings or delete_publication." };
   if (manageUrl !== undefined) {
-    // Matching fields and a token beside the link were dropped before the handler: what is left contradicts it.
-    if (kind !== undefined || namespace !== undefined || id !== undefined || ownerToken !== undefined) {
-      return { why: "kind, namespace or id contradict `manageUrl`.", next: "Use the private management link alone." };
-    }
     // Every caller passes "owner" with a management link, so a reader branch here would be unreachable.
     const managed = ctx.manageTarget(manageUrl);
     if ("refusal" in managed) return managed.refusal;
+    // Matching fields and a token beside a valid link were dropped before the handler: what is left contradicts it.
+    if (kind !== undefined || namespace !== undefined || id !== undefined || ownerToken !== undefined) {
+      return { why: "kind, namespace or id contradict `manageUrl`.", next: "Use the private management link alone." };
+    }
     const { key, ...target } = managed;
     if (!NAMESPACES.test(target.namespace)) {
       return { why: "The management link has an invalid namespace.", next: "Supply the exact private management link from the latest publication receipt." };
@@ -189,13 +190,21 @@ async function selectLinkOrTarget(ctx: CompactContext, args: TargetFields, proof
   if (args.link === undefined) return selectTarget(ctx, args, proof, ownerRefusal);
   const conflict = linkConflict(args);
   if (conflict) return conflict;
-  const token = ctx.authority === "unsigned" ? ctx.ownerToken(args.ownerToken).token : undefined;
+  // A link read goes as a browser would: only a token the caller sent, never a default or stored one.
+  const token = ctx.authority !== "unsigned" ? undefined : proof === "reader" ? args.ownerToken : ctx.ownerToken(args.ownerToken).token;
   if (proof === "owner" && ctx.authority === "unsigned" && !token) return ownerRefusal;
   const result = await resolveLink(ctx, args.link);
   if ("miss" in result) return result;
   if ("refusal" in result) return result.refusal;
   const { kind, namespace, id } = result.resolved;
   return { target: { kind, namespace, id }, headers: token ? { "X-Owner-Token": token } : {}, resolved: result.resolved };
+}
+
+/** Target with the namespace and id of `Content-Location: /api/<type>/<ns>/<id>`, sent when the API found it under another address. */
+function located(target: Target, headers: Headers): Target {
+  const sent = headers.get("Content-Location");
+  const item = sent && URL.canParse(sent, "https://x") ? /^\/api\/[a-z]+\/([a-z0-9-]{1,32})\/([A-Za-z0-9]{10})$/.exec(new URL(sent, "https://x").pathname) : null;
+  return item ? { ...target, namespace: item[1], id: item[2] } : target;
 }
 
 /** Reader answers that read as one miss: never says whether the publication exists. */
@@ -208,6 +217,7 @@ function record(value: unknown): Record<string, unknown> {
 }
 
 function failure(ctx: CompactContext, operation: string, answer: ApiAnswer, proof: Record<string, string> = {}) {
+  ctx.report(statusReason(answer.status));
   const details = typeof answer.data === "string" ? record(parseJson(answer.data)) : record(answer.data);
   const hideProof = (value: unknown) => typeof value === "string" ? Object.values(proof).filter(Boolean)
     .reduce((message, secret) => message.replaceAll(secret, "[redacted]"), value) : undefined;
@@ -607,14 +617,12 @@ function registerRead(ctx: CompactContext): void {
     },
     oauthScopes: ["publications:read", "page-data:read"],
   }, async (args) => {
-    const { view = "content", key, password, offset, range, tz, manageUrl } = args;
-    const conflict = linkConflict(args);
-    if (conflict) return ctx.refuse("read publication", conflict);
+    const { view = "content", offset, range, tz, manageUrl } = args;
     const byLink = args.link !== undefined;
     const secret = byLink ? undefined : selectSecret(ctx, args);
     if (secret && "refusal" in secret) return ctx.refuse("read secret", secret.refusal);
     if (secret) {
-      const extra = Object.entries({ view: args.view === "content" ? undefined : args.view, key, path: args.path, password, offset, range, tz })
+      const extra = Object.entries({ view: args.view === "content" ? undefined : args.view, key: args.key, path: args.path, password: args.password, offset, range, tz })
         .find(([, value]) => value !== undefined);
       if (extra) return ctx.refuse("read secret", { why: `\`${extra[0]}\` is unavailable for a secret: reads give its details, never its content.`, next: "Send the secret target alone." });
       const answer = ctx.authority === "account" && !secret.headers["X-Manage-Key"]
@@ -629,6 +637,9 @@ function registerRead(ctx: CompactContext): void {
     const { target, resolved } = selected;
     const { kind, namespace, id } = target;
     const path = args.path ?? (kind === "site" ? resolved?.path : undefined);
+    // A KV link's path is its key; a link's `?p=` is its reader password.
+    const key = args.key ?? (kind === "kv" ? resolved?.path : undefined);
+    const password = args.password ?? (view === "content" ? resolved?.linkPassword : undefined);
     // A link's content read takes the reader route in every mode, as a browser would; a site root reads its entry.
     const anonymous = resolved !== undefined && view === "content";
     const siteEntry = anonymous && kind === "site" && path === undefined;
@@ -646,7 +657,23 @@ function registerRead(ctx: CompactContext): void {
       offset: view === "content" && kind === "file" ? offset : undefined,
     }).find(([, value]) => value !== undefined);
     if (misplaced) return ctx.refuse("read publication", { why: `\`${misplaced[0]}\` is unavailable for ${kind} ${view}.`, next: "Use the target and view alone, then add an option supported by that view." });
-    if (anonymous && resolved.passwordRequired && !password && !headers["X-Owner-Token"]) return ctx.refuse("read publication", PASSWORD_ASK);
+    const bridgeRead = (answer: ApiAnswer) => {
+      if (view === "source") return readSource(ctx, answer, {}, offset);
+      if (answer.ok && view === "content" && (kind === "html" || kind === "site" && path !== undefined)) {
+        if (typeof answer.data === "string") return readText(ctx, answer.data, offset);
+        const { content, ...details } = record(answer.data);
+        if (typeof content === "string") return readText(ctx, content, offset, details);
+      }
+      return readRecord(ctx, answer, {}, offset);
+    };
+    if (anonymous && resolved.passwordRequired && !password) {
+      // An owner reads their own protected page through the account; anyone else needs its password.
+      if (ctx.authority === "account") {
+        const answer = await ctx.bridge("read_publication", { ...target, view, key, path });
+        if (answer.ok) return bridgeRead(answer);
+      }
+      return ctx.refuse("read publication", PASSWORD_ASK);
+    }
     if (view === "source" && kind !== "html") {
       return ctx.refuse("read publication", { why: "`source` is available for HTML publications.", next: "Use view=content for this publication." });
     }
@@ -662,15 +689,7 @@ function registerRead(ctx: CompactContext): void {
       const answer = await ctx.bridge("read_publication", { ...target, view, key, path, range, tz, password });
       // A signed-in reader who does not own the page still reads what its link opens: one retry on the reader route.
       const retryReader = !ownerRead && !answer.ok && [401, 403, 404, 410].includes(answer.status);
-      if (!retryReader) {
-        if (view === "source") return readSource(ctx, answer, {}, offset);
-        if (answer.ok && view === "content" && (kind === "html" || kind === "site" && path !== undefined)) {
-          if (typeof answer.data === "string") return readText(ctx, answer.data, offset);
-          const { content, ...details } = record(answer.data);
-          if (typeof content === "string") return readText(ctx, content, offset, details);
-        }
-        return readRecord(ctx, answer, {}, offset);
-      }
+      if (!retryReader) return bridgeRead(answer);
     }
 
     const base = [SEGMENTS[kind], namespace, id];
@@ -696,7 +715,9 @@ function registerRead(ctx: CompactContext): void {
       }
       if (readerMissed(response.status)) return readMiss(ctx, "read publication");
       if (!response.ok) return failure(ctx, "read file", await responseRecord(response), readerHeaders);
-      return readText(ctx, JSON.stringify({ ...shown, ...binaryDetails(response.headers, new URL(downloadPath, ctx.publicOrigin).href) }));
+      const at = located(target, response.headers);
+      const download = ctx.withQuery(ctx.apiPath(SEGMENTS.file, at.namespace, at.id), [["dl", 1]]);
+      return readText(ctx, JSON.stringify({ ...shown, ...binaryDetails(response.headers, new URL(download, ctx.publicOrigin).href) }));
     }
     if (kind === "site" && (path !== undefined || siteEntry)) {
       const parts = path?.split("/") ?? [];
@@ -722,8 +743,9 @@ function registerRead(ctx: CompactContext): void {
     if (!answer.ok) return readRecord(ctx, answer, readerHeaders, offset);
     if (kind !== "html") return shown ? readText(ctx, JSON.stringify(answer.data) ?? "null", offset, shown) : readRecord(ctx, answer, readerHeaders, offset);
     const canonical = answer.headers.get("X-Canonical-Link") ?? undefined;
+    const at = located(target, answer.headers);
     return readText(ctx, String(answer.data), offset, shown ? { ...shown, link: canonical ?? shown.link, contentType: answer.headers.get("Content-Type") } : {
-      kind, namespace, id, link: canonical, contentType: answer.headers.get("Content-Type"),
+      kind, namespace: at.namespace, id: at.id, link: canonical, contentType: answer.headers.get("Content-Type"),
     });
   });
 }
@@ -763,8 +785,6 @@ function registerUpdates(ctx: CompactContext): void {
       format: materialFields.format.describe("Omit to keep the saved format. Send html when replacing with HTML.") },
     oauthScopes: ["publications:write", "page-data:read", "page-data:write"],
   }, async (args, cachedCall) => {
-    const conflict = linkConflict(args);
-    if (conflict) return ctx.refuse("update publication", conflict);
     if (args.link === undefined && selectSecret(ctx, args)) {
       return ctx.refuse("update publication", { why: "A secret's content can't be replaced.", next: "Change title, note or tags with publication_settings, or create a new secret." });
     }
@@ -830,8 +850,6 @@ function registerUpdates(ctx: CompactContext): void {
     inputSchema: { ...targetFields, key },
     oauthScopes: ["publications:write"],
   }, async (args) => {
-    const conflict = linkConflict(args);
-    if (conflict) return ctx.refuse("delete publication", conflict);
     const secret = args.link === undefined ? selectSecret(ctx, args) : undefined;
     if (secret && "refusal" in secret) return ctx.refuse("delete secret", secret.refusal);
     if (secret) {
@@ -847,17 +865,25 @@ function registerUpdates(ctx: CompactContext): void {
     const selected = await selectLinkOrTarget(ctx, args, "owner");
     if ("miss" in selected) return readMiss(ctx, "delete publication");
     if ("why" in selected) return ctx.refuse("delete publication", selected);
-    const { target, headers } = selected;
+    const { target, headers, resolved } = selected;
     const { kind, namespace, id } = target;
     if (args.key !== undefined && kind !== "kv") {
       return ctx.refuse("delete publication", { why: "`key` is only available for a KV target.", next: "Use the desired KV target and key, or omit key to delete the selected non-KV publication." });
     }
-    const path = ctx.apiPath(SEGMENTS[kind], namespace, id, ...(args.key === undefined ? [] : [args.key]));
-    const answer = await attemptWrite(() => ctx.authority === "account" ? ctx.bridge("delete_publication", { ...target, key: args.key })
+    // A KV link with a key path names that key, never the whole store; a site link's path never narrows a delete.
+    const linkKey = kind === "kv" ? resolved?.path : undefined;
+    if (args.key !== undefined && linkKey !== undefined && args.key !== linkKey) {
+      return ctx.refuse("delete publication", { why: "`key` differs from the KV key the link names.",
+        next: "Send the link alone to delete the key it names, or the store's link without a key path plus key." });
+    }
+    const key = args.key ?? linkKey;
+    const path = ctx.apiPath(SEGMENTS[kind], namespace, id, ...(key === undefined ? [] : [key]));
+    const answer = await attemptWrite(() => ctx.authority === "account" ? ctx.bridge("delete_publication", { ...target, key })
       : ctx.api("DELETE", path, undefined, headers));
     if (!answer.ok) return failure(ctx, "delete publication", answer, headers);
     if (ctx.authority === "account" && answer.status !== 204) return failure(ctx, "delete publication", writeOutcomeUnknown());
-    return { ...ctx.text(`Deleted ${kind} ${namespace}/${id}${args.key === undefined ? "" : ` key ${JSON.stringify(args.key)}`}.`),
-      structuredContent: { ...target, key: args.key, deleted: true } };
+    const at = located(target, answer.headers);
+    return { ...ctx.text(`Deleted ${kind} ${at.namespace}/${at.id}${key === undefined ? "" : ` key ${JSON.stringify(key)}`}.`),
+      structuredContent: { ...at, key, deleted: true } };
   });
 }

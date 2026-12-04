@@ -101,9 +101,9 @@ export function resolveOwnerAddress(context: CompactContext, args: OwnerAddress,
   ownerRefusal: Refusal = OWNER_PROOF_NEEDED) {
   const { kind, namespace, id, manageUrl, ownerToken } = args;
   if (manageUrl !== undefined) {
-    if (ownerToken !== undefined) return { refusal: { why: "Both manageUrl and ownerToken were supplied.", next: "Send one owner proof." } };
     const parsed = context.manageTarget(manageUrl);
     if ("refusal" in parsed) return parsed;
+    if (ownerToken !== undefined) return { refusal: { why: "Both manageUrl and ownerToken were supplied.", next: "Send one owner proof." } };
     if (!ownerAddress.namespace.safeParse(parsed.namespace).success || !kinds.includes(parsed.kind) || (kind !== undefined && kind !== parsed.kind) ||
       (namespace !== undefined && namespace !== parsed.namespace) || (id !== undefined && id !== parsed.id)) {
       return { refusal: { why: "manageUrl does not match the publication target.", next: "Send the correct management link by itself." } };
