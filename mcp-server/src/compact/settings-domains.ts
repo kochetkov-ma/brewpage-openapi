@@ -2,7 +2,7 @@ import { z } from "zod";
 import { bridgeOutcomeUnknown, isClientAbort, type ApiAnswer, type BridgeInputs, type CompactContext, type OwnerProof, type PublicationKind, type Refusal, type Target } from "./context.js";
 // Functions only: secret.js imports this module too, so no value of it may run at load time here.
 import { secretItemAnswer, selectSecret } from "./secret.js";
-import { ID_TEXT, LINK_MIXED, linkConflict, NAMESPACE_TEXT, OWNER_PROOF_NEEDED, ownerLink, readMiss, resolveLink } from "./links.js";
+import { ID_OR_REF_TEXT, ID_TEXT, LINK_MIXED, linkConflict, NAMESPACE_TEXT, OWNER_PROOF_NEEDED, ownerLink, readMiss, resolveLink } from "./links.js";
 
 const PUBLICATION_KINDS = ["html", "site", "file", "json", "kv"] as const;
 const PAGE_KINDS = ["html", "site"] as const;
@@ -163,7 +163,7 @@ const LAMBDA_PROFILE_HINT = "accountRead changes only from the profile that publ
   "or send a token of that profile as ownerToken.";
 const settingsSchema = {
   ...ownerAddress,
-  id: ownerAddress.id.describe(`${ID_TEXT}, or a secret's 10-character ref`),
+  id: ownerAddress.id.describe(ID_OR_REF_TEXT),
   manageUrl: ownerAddress.manageUrl.describe("Private management link of a publication or secret; use in place of the address and owner token"),
   kind: z.enum([...PUBLICATION_KINDS, "secret"]).optional().describe("Publication kind, or secret: then only title, note and tags"),
   note: z.string().max(500).optional().describe("Secrets only. Your own note; \"\" clears it"),

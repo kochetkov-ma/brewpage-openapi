@@ -4,7 +4,7 @@ import { bridgeOutcomeUnknown } from "./auth.js";
 import { isClientAbort, type ApiAnswer, type BridgeInputs, type CompactContext, type PublicationKind, type Refusal, type Target } from "./context.js";
 import { matchesHtmlHeadTitle } from "./html-title.js";
 import { publishSecret, secretItemAnswer, secretListPath, selectSecret, SECRET_MAX_VIEWS, SECRET_NOTE_MAX, SECRET_TTLS } from "./secret.js";
-import { ID_TEXT, linkConflict, NAMESPACE_TEXT, OWNER_PROOF_NEEDED, ownerLink, PASSWORD_ASK, readerLink, readMiss, resolveLink, TARGET_NEXT, type ResolvedLink } from "./links.js";
+import { ID_OR_REF_TEXT, linkConflict, NAMESPACE_TEXT, OWNER_PROOF_NEEDED, ownerLink, PASSWORD_ASK, readerLink, readMiss, resolveLink, TARGET_NEXT, type ResolvedLink } from "./links.js";
 import { LINK_NAME_KINDS, linkNameNeedsProfile } from "./settings-domains.js";
 
 const NAMESPACES = /^[a-z0-9-]{1,32}$/;
@@ -22,7 +22,7 @@ const targetFields = {
   link: ownerLink,
   kind: z.enum([...KINDS, "secret"]).optional().describe("Publication kind returned by publish or list; secret with its ref as id"),
   namespace: z.string().regex(NAMESPACES).optional().describe(NAMESPACE_TEXT),
-  id: z.string().regex(PUBLICATION_ID).optional().describe(`${ID_TEXT}, or a secret's 10-character ref`),
+  id: z.string().regex(PUBLICATION_ID).optional().describe(ID_OR_REF_TEXT),
   manageUrl: z.string().optional().describe("Private management link instead of kind, namespace, id and ownerToken, where supported"),
   ownerToken,
 };

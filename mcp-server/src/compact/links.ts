@@ -11,6 +11,9 @@ export const ownerLink = z.string().trim().min(1).max(2048).optional().describe(
 export const NAMESPACE_TEXT = "Namespace exactly as a receipt or list returned it: public for public pages, else the link-only word. " +
   "With a link send `link`, never rebuild namespace or id from it (get_guide topic=links)";
 export const ID_TEXT = "Publication id exactly as a receipt or list returned it, never part of a host name; with a link send `link` (get_guide topic=links)";
+/** `id` that also takes a secret's ref. */
+export const ID_OR_REF_TEXT = "Publication id exactly as a receipt or list returned it, or a secret's 10-character ref; never part of a host name: " +
+  "with a link send `link` (get_guide topic=links)";
 /** Guide pointer every link and owner-proof refusal ends with. */
 const LINKS_TOPIC = "Unsure? get_guide topic=links.";
 
