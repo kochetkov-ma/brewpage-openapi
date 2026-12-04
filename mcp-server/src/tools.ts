@@ -903,7 +903,8 @@ export function createServer(options: ServerOptions = {}): McpServer {
   const userAgent = options.userAgent ?? userAgentFor(profile);
   const defaultOwnerToken = options.ownerToken;
   // A deployment-pinned standalone token is still the env value; only a stored sign-in is named differently.
-  const tokenSent = options.selfHosted?.source === "stored" ? STORED_TOKEN_SENT : OWNER_TOKEN_ENV;  const fetchSource = options.fetchSource ?? ((url: string) => plainFetchSource(url, userAgent));
+  const tokenSent = options.selfHosted?.source === "stored" ? STORED_TOKEN_SENT : OWNER_TOKEN_ENV;
+  const fetchSource = options.fetchSource ?? ((url: string) => plainFetchSource(url, userAgent));
   const compactSource = options.compactFetchSource ?? options.fetchSource ?? ((url: string, signal?: AbortSignal) => plainFetchSource(url, userAgent, signal));
   const publicOrigin = options.publicOrigin ?? baseUrl;
   const accountOrigin = new URL(options.accountOrigin ?? DEFAULT_ACCOUNT_ORIGIN).origin;
