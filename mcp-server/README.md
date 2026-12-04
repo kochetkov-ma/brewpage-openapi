@@ -786,8 +786,6 @@ The management link grants control of one publication. Use it as `manageUrl` on 
 | `BREWPAGE_HTTP_MODE` | `hosted` | `standalone` for a self-hosted copy: API base defaults to `https://brewpage.app`, proxy CIDRs become optional (caller = TCP peer unless it is a listed proxy), no account sign-in (account-only calls get a plain error; `Authorization` is never forwarded), `BREWPAGE_MCP_BRIDGE_SERVICE_SECRET` refused |
 | `BREWPAGE_HTTP_AUTH_TOKEN` | unset | Standalone only, 32-512 token characters: every `/mcp` request must send `Authorization: Bearer <token>`, else `401`. Set it whenever the port is public |
 
-Self-hosting on a VM (Yandex Cloud compose file, owner and profile tokens, client headers): [yandex-cloud/README.md](yandex-cloud/README.md).
-
 ## Links
 
 - [brewpage.app](https://brewpage.app) -- Live platform
