@@ -6,6 +6,10 @@ order: 5
 
 # Changelog
 
+## MCP 3.6.1 — listing and reading work on the first try
+
+`list_publications` with no `scope`, no account, no owner token and no mine-only argument (`kind`, `status`, `tag`, `expiring`, `cursor`, `limit`, `ended`) lists the public gallery; the text opens with a notice that your own publications need `ownerToken` or a connected account. An explicit `scope: "mine"` still asks for owner proof, and a connected account or owner token keeps listing your own publications. `read_publication` with only `manageUrl` reads the content through the reader route (the key is not sent there); a site link without `path` still returns the owner manifest. 13 tools; names and arguments unchanged.
+
 ## MCP 3.6.0 — BrewPage chooses the private namespace
 
 A create without `namespace` (or with an empty one) sends no `ns`: BrewPage chooses the private namespace instead of a new random `priv-*` one per publication, and the result returns it. Still unlisted and opened only by its link. The 2.1.2 tools no longer print the `namespace-defaulted` notice beside their own `Private:` line. 13 tools; names and arguments unchanged.

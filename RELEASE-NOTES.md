@@ -1,5 +1,10 @@
 # Release Notes
 
+## MCP 3.6.1 — Listing and reading work on the first try
+
+- Asking for a list without signing in or giving an owner token now shows the public gallery, with a note that your own publications need an account or token.
+- A management link alone now reads the page's content, as it already did for settings and statistics.
+
 ## MCP 3.6.0 — No more random private namespaces
 
 - Publishing without a namespace no longer makes up a new random private namespace for each page: BrewPage chooses it, and the result tells you which one. Such pages stay private: unlisted, opened only by their link.
