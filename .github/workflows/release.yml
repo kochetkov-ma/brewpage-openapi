@@ -360,7 +360,7 @@ jobs:
     needs: [qualification, release]
     if: github.event_name == 'workflow_dispatch' && needs.release.result == 'success'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 35
     permissions:
       contents: read
       id-token: write
@@ -410,7 +410,7 @@ jobs:
           PKG_NAME=$(jq -r .name mcp-server/package.json)
           PKG_VERSION=$(jq -r .version mcp-server/package.json)
           URL="https://registry.npmjs.org/${PKG_NAME}/${PKG_VERSION}"
-          DEADLINE=$((SECONDS + 600))
+          DEADLINE=$((SECONDS + 1500))
           while true; do
             CODE=$(curl -s -o "$RUNNER_TEMP/npm-release.json" -w '%{http_code}' --max-time 20 "$URL" || true)
             if [[ "$CODE" == 200 ]]; then
@@ -420,7 +420,7 @@ jobs:
               break
             fi
             if (( SECONDS >= DEADLINE )); then
-              echo "::error::npm did not serve ${PKG_NAME}@${PKG_VERSION} within 10 minutes (last HTTP ${CODE})"
+              echo "::error::npm did not serve ${PKG_NAME}@${PKG_VERSION} within 25 minutes (last HTTP ${CODE})"
               exit 1
             fi
             echo "HTTP ${CODE} for ${URL}; retrying in 15 s"

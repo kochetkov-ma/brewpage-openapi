@@ -63,7 +63,7 @@ jobs:
       contents: write
       id-token: write
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -149,7 +149,7 @@ jobs:
           PKG_VERSION: ${{ steps.pack.outputs.version }}
         run: |
           set -euo pipefail
-          DEADLINE=$((SECONDS + 600))
+          DEADLINE=$((SECONDS + 1500))
           while true; do
             SEEN=$(npm view "${PKG_NAME}@${PKG_VERSION}" version 2> /dev/null || true)
             if [[ "$SEEN" == "$PKG_VERSION" ]]; then
@@ -157,7 +157,7 @@ jobs:
               break
             fi
             if (( SECONDS >= DEADLINE )); then
-              echo "::error::npm did not serve ${PKG_NAME}@${PKG_VERSION} within 10 minutes"
+              echo "::error::npm did not serve ${PKG_NAME}@${PKG_VERSION} within 25 minutes"
               exit 1
             fi
             echo "not served yet; retrying in 15 s"
