@@ -6,7 +6,7 @@ order: 3
 
 # MCP Server
 
-Last updated: 2026-12-02
+Last updated: 2026-12-04
 
 `brewpage-mcp` 3.6.1 provides 13 tools to publish and manage HTML, Markdown, JSON, KV, files, multi-file sites and visitor entries. It runs locally over stdio (Node.js 20 or newer) or remotely over Streamable HTTP. Start with `publish`; saved 2.x and 1.x calls remain callable. [Compact tool and local account setup](https://github.com/kochetkov-ma/brewpage-openapi/tree/main/mcp-server)
 
@@ -84,6 +84,26 @@ npx -y brewpage-mcp@3.6.1
 
 This starts a stdio server for an MCP client, not an interactive publishing shell. Other clients can use the same `npx` command and pinned arguments.
 
+## Compact tool reference
+
+The 13 compact tools are the default list. A publication is addressed by `kind`, `namespace`, `id` and `ownerToken`, or by its management link alone as `manageUrl`; a connected account needs no token.
+
+| Tool | What it does and its main arguments |
+|------|-------------------------------------|
+| `publish` | Create a page (`content`, optional `format`), a site (`kind: "site"`, `files`, `entry`), a file (`kind: "file"`, `url`), JSON (`json`) or KV (`key`, `value`); `public: true` lists it; optional `password`, `ttlDays`, `tags`, `domain`, `linkName`, `template`; Page data with `state`, server code with `lambda` (the text of `lambda.js`); `kind: "secret"` with `title` and `text` shares a one-time secret |
+| `list_publications` | List your publications (`scope: "mine"`, filters `kind`, `status`, `tag`, `q`, `expiring`, `cursor`) or search the public gallery (`scope: "gallery"`) |
+| `read_publication` | Read `view`: `content` (default), `source`, `settings`, `stats` or `lambda` (server code, switches, counters and the newest runs; older runs by the returned `offset`); long content continues by `offset` |
+| `update_publication` | Replace the content of a publication you own; a site update replaces the whole file set (send every file and the `entry`); `state` changes Page data, `lambda` alone changes only the server code, `lambda: null` removes it |
+| `publication_settings` | Change only what you send: `listed`, `badgeHidden`, `title`, `tags`, `password`, `extend`, `deliveryMode`, `linkName`, `comments`, `state`, `lambda: {enabled}` (server code on or off); one `action` alone: `make_private`, `make_public`, `rotate_link`, `reset_manage_link`, `revoke_reader_access` |
+| `delete_publication` | Delete a publication you own; for KV, `key` deletes one key |
+| `domains` | `action`: `list`, `get`, `add`, `attach`, `check`, `detach` or `remove` a custom domain (`hostname`, target `kind`, `namespace`, `id`) |
+| `read_page_data` | Without `collection`: Page data settings and usage; with it: entries (`order`, `limit`, `cursor`), `countBy` totals, `include: "files"` uploads; `format: "csv"` or `fileId` answers how to download |
+| `write_page_data` | Write up to 20 author entries (`collection`, `docs` of `{key, value, version}`) without republishing |
+| `delete_page_data` | Delete entries (`docIds`), uploads (`fileIds`), a time range (`after`, `before`) or the whole list (`all: true`) |
+| `account` | `action`: `status`, `tokens`, `bind_token`, `mint_token`, `rename_token`, `revoke_token`, `revoke_others`, `claim`, `unclaim` |
+| `notifications` | `action`: `list`, `unread_count`, `mark_read`, `get_settings`, `set_settings`, `get_page_switch`, `set_page_switch` |
+| `get_guide` | `topic`: `publishing`, `page-data`, `lambda`, `templates` (with `q`), `custom-domain`, `limits`, `stats` or `account` |
+
 ## Legacy tool reference
 
 | Tool | Description |
@@ -153,7 +173,7 @@ By default each visitor reads and writes only their own entries (`private`). A `
 
 `publish` and `update_publication` take `state` for a page or a site; such a page gets its own address `https://<label>.brewpage.app`. The receipt line `Page data: on.` confirms BrewPage stored the settings (the REST answer `stateApplied: true`); any other Page data line names the next step, so the assistant does not repeat the write. `publication_settings` with `state` changes the rules later: named lists merge, the others stay, `state: null` turns Page data off and keeps the entries. `write_page_data` writes author entries without republishing; `delete_page_data` removes entries (`docIds`) or uploaded files (`fileIds`), everything in a time range, or the whole list (`all: true`).
 
-`read_page_data` without `collection` shows the settings and usage. With `collection` it pages through the entries (`order` `-createdAt`, `createdAt`, `-updatedAt`, `updatedAt`, `-index`, `index`; `limit` 1-100); `countBy` answers totals per value of a field with declared `choices`; `include: "files"` lists uploads; `format: "csv"` downloads the list.
+`read_page_data` without `collection` shows the settings and usage. With `collection` it pages through the entries (`order` `-createdAt`, `createdAt`, `-updatedAt`, `updatedAt`, `-index`, `index`; `limit` 1-100); `countBy` answers totals per value of a field with declared `choices`; `include: "files"` lists uploads. `format: "csv"` (the whole list) and `fileId` (one upload) answer how to download, not the bytes: a GET with your owner token or management key in a header, or the Data tab behind the management link; the data itself never comes back in the chat.
 
 ```
 read_page_data(manageUrl="<management link>", collection="votes", countBy="choice")
@@ -188,34 +208,38 @@ When creation returns an existing publication, it keeps its actual link, cohort,
 
 ## Publish and Update
 
-Ask your assistant to publish the content, save the returned owner token, and share the returned primary link. `publish_html`, `publish_file`, `publish_json`, and `publish_kv` accept `password` and `ttlDays` (days: up to 30 days without an account, up to 90 with a free profile; a default applies when omitted). `publish_file` takes a source `url` (a public http(s) address, not a local path) and optional `namespace` and `filename`.
+Ask your assistant to publish the content, keep the returned owner token and management link private, and share the returned primary link. `publish` takes `kind` (default `html`) with its material: `content` for a page, `files` (a non-empty array of `{path, content}`, `entry` defaults to `index.html`) for a site, `url` for a file (a public http(s) address, not a local path), `json`, or `key` and `value` for KV. It accepts `password` and `ttlDays` (days: up to 30 days without an account, up to 90 with a free profile; a default applies when omitted). `update_publication` replaces the content of a publication you own; for a site it replaces the full file set, removing files absent from the upload, and needs the existing `entry`. Saved `publish_html` and `update_html` calls still run ([legacy reference](#legacy-tool-reference)).
 
 ```text
-publish_html(content="<h1>Report</h1>", format="html", ttlDays=15)
-publish_html(files=[{"path":"index.html","content":"<link rel='stylesheet' href='/style.css'><h1>Site</h1>"},{"path":"style.css","content":"body{font-family:sans-serif}"}])
-update_html(namespace="public", id="aBcDeFgHiJ", ownerToken="tok_...", files=[{"path":"index.html","content":"<h1>Updated site</h1>"}])
-get_page(type="json", namespace="public", id="aBcDeFgHiJ")
+publish(content="<h1>Report</h1>", ttlDays=15)
+publish(kind="site", files=[{"path":"index.html","content":"<link rel='stylesheet' href='/style.css'><h1>Site</h1>"},{"path":"style.css","content":"body{font-family:sans-serif}"}])
+update_publication(kind="site", namespace="public", id="aBcDeFgHiJ", ownerToken="tok_...", entry="index.html", files=[{"path":"index.html","content":"<h1>Updated site</h1>"}])
+read_publication(kind="json", namespace="public", id="aBcDeFgHiJ")
 ```
 
-`publish_html` takes exactly one of `content` (a page) or `files` (a site: a non-empty array of `{path, content}`); `entry` defaults to `index.html`; `format`, `filename` and `showTopBar` belong to a page. `update_html` requires `namespace`, `id`, and `ownerToken` and the same choice of `content` or `files`; for a site it replaces the full file set, removing files absent from the upload, and keeps the existing expiry. It also accepts `entry` and `tags` (replace the stored tags, `[]` clears, omitted keeps them).
-
-Call `get_limits` before publishing a large or multi-file site. A request is at most 25 MiB; a site at most 200 files, 5 MiB per file and 20 MiB in total; each path at most 380 characters. System files such as `.DS_Store` and `__MACOSX/` are skipped and never count; files with an unsupported extension or a too-long path are skipped and reported in notices. Without `entry`, the root `index.html` is the entry, else the shallowest HTML file. A site limit hit answers 400 with a message naming the limit, as does a PDF/Office file that is unreadable or password-protected; 413 means the request is over 25 MiB, has too many files and form fields, or a file name/path is too long; 422 means no servable file is left; 503 means busy: retry after `Retry-After` seconds (failed publish tools print it).
+Call `get_guide(topic="limits")` before publishing a large or multi-file site. A request is at most 25 MiB; a site at most 200 files, 5 MiB per file and 20 MiB in total; each path at most 380 characters. System files such as `.DS_Store` and `__MACOSX/` are skipped and never count; files with an unsupported extension or a too-long path are skipped and reported in notices. Without `entry`, the root `index.html` is the entry, else the shallowest HTML file. A site limit hit answers 400 with a message naming the limit, as does a PDF/Office file that is unreadable or password-protected; 413 means the request is over 25 MiB, has too many files and form fields, or a file name/path is too long; 422 means no servable file is left; 503 means busy: retry after `Retry-After` seconds (failed publish tools print it).
 
 ### Change Settings
 
-`set_publication` changes settings of a publication you own; only the arguments you send change and the link stays. Required inputs: `type` (`html`, `site`, `file`, `json`, or `kv`), `namespace`, `id`, `ownerToken`, and at least one of: `listed` (list or unlist a public publication in the gallery and sitemap), `badgeHidden` (hide or show the BrewPage badge, up to 5 hidden per profile), `title` (rename an HTML page or site, 1-200 characters; empty restores the title from the content), `password` (set it, or `null` to remove it; HTML pages, sites and files), `extend` (`true` keeps the publication for the longest time the profile allows), `deliveryMode`. Badge and title need the owner token in a BrewPage profile. Several settings in one call run one after another; the answer lists each outcome and stops at the first failure.
+`publication_settings` changes settings of a publication you own; only the arguments you send change and the link stays. Address it by `kind` (`html`, `site`, `file`, `json`, or `kv`), `namespace`, `id` and `ownerToken`, or by `manageUrl` alone, and send at least one of: `listed` (list or unlist a public publication in the gallery and sitemap), `badgeHidden` (hide or show the BrewPage badge, up to 5 hidden per profile), `title` (at most 200 characters; empty restores the title from the content), `tags`, `password` (set it, or `null` to remove it; HTML pages, sites and files), `extend` (`true` keeps the publication for the longest time the profile allows), `deliveryMode`, `linkName`, `comments`, `state` (Page data rules; `null` turns it off and keeps the entries) or `lambda` (`{"enabled": false}` stops the server code, `null` reports its switches). Several settings in one call run one after another; the answer lists each outcome and stops at the first failure. A disruptive `action` (`make_private`, `make_public`, `rotate_link`, `reset_manage_link`, `revoke_reader_access`) goes alone and changes the address or access. Saved `set_publication` and `make_private` calls still run.
 
 `deliveryMode` moves an eligible NEW publication (not a site, not a non-public `html`-format HTML page) between Promotion and Dedicated subdomain. Sites and non-public `html`-format HTML pages are always on their subdomain, and OLD links keep their address. The result states the mode in effect, with a `Delivery notice:` line when a reason applies; a paused change answers 503. Always use the returned primary link; the reserved publication host survives both directions.
 
 ```text
-set_publication(type="html", namespace="public", id="aBcDeFgHiJ", ownerToken="tok_...", listed=false, title="Trip notes")
-set_publication(type="html", namespace="priv-abc123", id="aBcDeFgHiJ", ownerToken="tok_...", password="s3cret", extend=true)
-set_publication(type="html", namespace="public", id="aBcDeFgHiJ", ownerToken="tok_...", deliveryMode="subdomain")
+publication_settings(kind="html", namespace="public", id="aBcDeFgHiJ", ownerToken="tok_...", listed=false, title="Trip notes")
+publication_settings(kind="html", namespace="priv-abc123", id="aBcDeFgHiJ", ownerToken="tok_...", password="s3cret", extend=true)
+publication_settings(kind="html", namespace="public", id="aBcDeFgHiJ", ownerToken="tok_...", deliveryMode="subdomain")
+publication_settings(manageUrl="<management link>", lambda={"enabled": false})
 ```
 
 ### Delete a Resource
 
-`delete_resource` takes `namespace`, `id`, `type` (`html`, `site`, `kv`, `json` or `file`) and `ownerToken` (default `BREWPAGE_OWNER_TOKEN`, local server only); path segments are URL-encoded.
+`delete_publication` permanently deletes a publication you own, addressed by `kind` (`html`, `site`, `file`, `json` or `kv`), `namespace`, `id` and `ownerToken` (default `BREWPAGE_OWNER_TOKEN`, local server only), or by `manageUrl` alone. For KV, `key` deletes one key (the last key removes the store); without `key` the whole store goes. Saved `delete_resource` calls still run.
+
+```text
+delete_publication(kind="html", namespace="public", id="aBcDeFgHiJ", ownerToken="tok_...")
+delete_publication(kind="kv", namespace="public", id="aBcDeFgHiJ", ownerToken="tok_...", key="draft")
+```
 
 ## Owner Token Reminder
 
