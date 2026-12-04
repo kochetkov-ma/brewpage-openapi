@@ -17,6 +17,8 @@ import { COMPACT_TOOL_NAMES, LEGACY_TOOL_NAMES, type Scope } from "./compact/con
 import { createServer, OWNER_TOKEN_ENV, REMOTE, USER_AGENT, userAgentFor, type FailureReason } from "./tools.js";
 import { classifyClient, UsageMetrics, type ClientClass } from "./metrics.js";
 import { DEFAULT_STATE_DIR, openOwnerTokenStore, OWNER_TOKEN_SHAPE } from "./standalone-token.js";
+import { DeviceLink } from "./standalone-link.js";
+import { DEFAULT_ACCOUNT_ORIGIN } from "./compact/account-url.js";
 
 const MIB = 1024 * 1024;
 /** Fits the largest site (25 MiB backend request: 20 MiB of inline text plus JSON escaping).
@@ -199,6 +201,8 @@ function loadConfig() {
     authToken: authToken === undefined ? undefined : Buffer.from(authToken),
     ownerToken,
     stateDir: process.env.BREWPAGE_MCP_STATE_DIR || DEFAULT_STATE_DIR,
+    /** Shown on the BrewPage approval page; set by the deployer only, never derived from the host. */
+    clientLabel: process.env.BREWPAGE_MCP_CLIENT_LABEL?.trim() || undefined,
     trustedProxies: blockList(parseCidrs("BREWPAGE_TRUSTED_PROXY_CIDRS", !standalone)),
     /** Platform egress (one IP, many users): global pools only, no per-client caps or download budget. */
     sharedEgress: parseCidrs("BREWPAGE_SHARED_EGRESS_CIDRS", false),
@@ -496,6 +500,8 @@ class Pool {
 async function main(): Promise<void> {
   const config = loadConfig();
   const store = config.standalone ? await openOwnerTokenStore(config.stateDir, config.ownerToken) : undefined;
+  const link = store && new DeviceLink({ baseUrl: config.backendUrl, accountOrigin: new URL(config.accountOrigin ?? DEFAULT_ACCOUNT_ORIGIN).origin,
+    userAgent: REMOTE_USER_AGENT, save: store.save, clientLabel: config.clientLabel });
   const toolNames = new Set<string>([...LEGACY_TOOL_NAMES, ...COMPACT_TOOL_NAMES]);
   const light = new Pool(MAX_LIGHT_IN_FLIGHT, MAX_LIGHT_PER_CLIENT);
   const standard = new Pool(MAX_IN_FLIGHT, MAX_PER_CLIENT);
@@ -713,8 +719,9 @@ async function main(): Promise<void> {
         fetchSource: download,
         compactFetchSource: download,
         fetch: callBackend,
-        ...(store ? { ownerToken: store.current(), selfHosted: {
+        ...(store && link ? { ownerToken: store.current(), selfHosted: {
           gated: config.authToken !== undefined, source: store.source(), save: store.save, clear: store.clear,
+          startLink: () => link.start(), linkStatus: () => link.status(), cancelLink: () => link.cancel(),
         } } : {}),
       });
       const request = await toWebRequest(req, message, { signal: abort.signal });

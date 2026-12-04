@@ -1056,6 +1056,22 @@ for (const scenario of [
   });
 }
 
+test("standalone sign_out deletes an existing stored token and the next publish is anonymous", { timeout: 15_000 }, async (t) => {
+  // GIVEN a gated standalone server signed in with a stored profile token.
+  const f = await fixture(t, "", { mode: "standalone", catalog: "compact", authToken: DEPLOYER,
+    respond: ({ url }) => ({ status: 200, body: url === "/api/limits" ? { reach: "profile" } : LIMITS }) });
+  await callText(f, BEARER, "account", { action: "sign_in", token: PROFILE_TOKEN });
+  const before = stored(f.stateDir);
+  // WHEN the user signs the server out and publishes.
+  const signOut = await callText(f, BEARER, "account", { action: "sign_out" });
+  const sent = f.requests.length;
+  await callText(f, BEARER, "publish", { content: "<p>x</p>" });
+  // THEN the file is gone and the publish carries no owner token.
+  assert.deepEqual({ before, signOut, after: stored(f.stateDir), token: f.requests.slice(sent).map(({ headers }) => headers["x-owner-token"]) },
+    { before: { mode: "600", text: `${PROFILE_TOKEN}\n` }, signOut: { isError: false, text: "Signed out: the stored profile token was deleted from this server." },
+      after: null, token: [undefined] }, "sign_out removes the stored token");
+});
+
 test("standalone deployment token starts gated, is sent on publish and pins sign_in and sign_out", { timeout: 15_000 }, async (t) => {
   // GIVEN a gated standalone server with BREWPAGE_OWNER_TOKEN.
   const f = await fixture(t, "", { mode: "standalone", catalog: "compact", authToken: DEPLOYER, ownerToken: PROFILE_TOKEN });
@@ -1076,7 +1092,7 @@ for (const scenario of [
   { label: "hosted", mode: undefined, trusted: "127.0.0.1/32", headers: XFF, actions: 9, instructions: COMPACT_INSTRUCTIONS },
   { label: "standalone", mode: "standalone", trusted: "", headers: {}, actions: 11,
     instructions: COMPACT_INSTRUCTIONS.replace("For account ownership, use the BrewPage HTTP connection and set requireAccount=true.",
-      "Self-hosted server: never send requireAccount. For the user's BrewPage profile, account action=status gives the steps; account action=sign_in stores a profile token.") },
+      "Self-hosted server: never send requireAccount. For the user's BrewPage profile, call account action=sign_in without a token and give the user the returned link; account action=status shows progress.") },
 ]) {
   test(`${scenario.label} catalog: account offers ${scenario.actions} actions and its own instructions`, { timeout: 15_000 }, async (t) => {
     // GIVEN the compact catalog in the scenario's mode.

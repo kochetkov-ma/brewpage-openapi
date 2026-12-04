@@ -7,7 +7,8 @@ import { PUBLISHING_GUIDE } from "../guides/publishing.js";
 import { withGuideReference } from "../guides/reference.js";
 import { TEMPLATES_MCP_GUIDE } from "../guides/templates.js";
 import { localSignIn } from "./auth.js";
-import { bridgeOutcomeUnknown, type ApiAnswer, type BridgeInputs, type CompactContext, type ToolAnswer } from "./context.js";
+import { bridgeOutcomeUnknown, type ApiAnswer, type BridgeInputs, type CompactContext, type SelfHostedAccount, type ToolAnswer } from "./context.js";
+import type { LinkState, PendingLink } from "../standalone-link.js";
 
 const ANONYMOUS_STATUS = "Anonymous BrewPage context: publishing works now; each publication is kept by its ownerToken in this client only. " +
   "Signing in is recommended when the user wants pages in their BrewPage account, visible on any device and in every signed-in client; anonymous publishing needs nothing.";
@@ -24,11 +25,17 @@ const ACCOUNT_ACTIONS = ["status", "tokens", "bind_token", "mint_token", "rename
 const SELF_HOSTED_ACTIONS = [...ACCOUNT_ACTIONS, "sign_in", "sign_out"] as const;
 type AccountAction = typeof SELF_HOSTED_ACTIONS[number];
 const TOKENS_PAGE = "https://account.brewpage.app/tokens";
-const SELF_HOSTED_SIGN_IN_STEPS = `To publish into the user's BrewPage profile: the user opens ${TOKENS_PAGE}, clicks New token, keeps the Publish scope ` +
-  "and pastes the token here; then call account with action=sign_in and that token. " +
-  "Alternative without this server: connect https://brewpage.app/mcp, which signs in through the client.";
+const PASTE_STEPS = `the user opens ${TOKENS_PAGE}, clicks New token, keeps the Publish scope and pastes the token here; ` +
+  "then call account with action=sign_in and that token.";
+const SELF_HOSTED_SIGN_IN_STEPS = "To publish into the user's BrewPage profile: call account with action=sign_in and no token; " +
+  "it returns a link the user opens and approves (Allow). " +
+  `Fallback: ${PASTE_STEPS} Alternative without this server: connect https://brewpage.app/mcp, which signs in through the client.`;
 const SELF_HOSTED_ANONYMOUS = "Anonymous on this self-hosted BrewPage MCP server: publishing works now; each publication is kept by its ownerToken in this client only. " +
   SELF_HOSTED_SIGN_IN_STEPS;
+const LINK_OUTCOME: Partial<Record<LinkState["kind"], string>> = {
+  denied: "The last sign-in link was denied on BrewPage.",
+  expired: "The last sign-in link expired before it was approved.",
+};
 const PINNED = { why: "the owner token is pinned by deployment (BREWPAGE_OWNER_TOKEN).", next: "Change or remove it in this server's settings." };
 /** Appended to get_guide topic=account on a self-hosted server. */
 const SELF_HOSTED_ACCOUNT_GUIDE = "\n\nSelf-hosted server (this connection): no OAuth and no requireAccount. account action=status shows whether it is signed in. " +
@@ -79,25 +86,64 @@ function accountResult(context: CompactContext, action: typeof ACCOUNT_ACTIONS[n
   return context.text(JSON.stringify(selected));
 }
 
+/** Text of a pending link: the prefilled link first, then the manual code; the minted token never appears. */
+function pendingText(link: PendingLink, again: boolean): string {
+  const minutes = Math.max(1, Math.round((link.expiresAt - Date.now()) / 60_000));
+  return `${again ? "Still waiting for the user. " : ""}Give the user this sign-in link for BrewPage: ${link.url}\n` +
+    `Or open ${link.manualUrl} on another device and type the code ${link.userCode}. ` +
+    `Ask the user to check that the page shows this code, then press Allow. The link works for about ${minutes} min. ` +
+    "After that, call account action=status or action=sign_in again (it waits briefly for the approval). Do not send requireAccount.";
+}
+
+function signedInText(account: string | undefined): string {
+  return `Signed in on this server${account ? ` as ${account}` : ""}: publications through this server now go to that BrewPage profile; ` +
+    "a per-call ownerToken still overrides it. Do not send requireAccount.";
+}
+
+/** sign_in without a token: refuse when already signed in; else start or wait on a device link. */
+async function linkSignIn(context: CompactContext, selfHosted: SelfHostedAccount): Promise<ToolAnswer> {
+  if (selfHosted.source === "stored") {
+    return context.refuse("sign in", { why: "this server is already signed in with a stored profile token.", next: "Call account action=sign_out first, then sign_in again." });
+  }
+  const again = selfHosted.linkStatus().kind === "pending";
+  const result = await selfHosted.startLink();
+  switch (result.kind) {
+    case "pending": return context.text(pendingText(result.link, again));
+    case "approved": return context.text(signedInText(result.account));
+    case "denied": return context.refuse("sign in", { why: `the user denied the link${result.code ? ` (${result.code})` : ""}.`,
+      next: result.code === "ACCOUNT_TOKEN_LIMIT" ? `The profile has no room for another token: revoke one at ${TOKENS_PAGE}, then sign_in again.` : "Call sign_in again only if the user asks." });
+    case "expired": return context.refuse("sign in", { why: "the sign-in link expired before it was approved.", next: "Call account action=sign_in again for a new link." });
+    case "unsupported": return context.refuse("sign in", { why: "BrewPage does not offer sign-in by link here yet.", next: `Paste a token instead: ${PASTE_STEPS}` });
+    case "failed":
+    case "refused": return context.refuse("sign in", { why: result.reason, next: `Try again shortly, or paste a token: ${PASTE_STEPS}` });
+    default: return context.refuse("sign in", { why: "no sign-in link is pending.", next: "Call account action=sign_in again." });
+  }
+}
+
 /** sign_in stores a Publish profile token behind the deployer gate; sign_out deletes it. */
 async function selfHostedSignIn(context: CompactContext, action: "sign_in" | "sign_out", token: string | undefined): Promise<ToolAnswer> {
   const selfHosted = context.selfHosted!;
   if (selfHosted.source === "deployment") return context.refuse(action === "sign_in" ? "sign in" : "sign out", PINNED);
   if (action === "sign_out") {
-    return context.text(await selfHosted.clear() ? "Signed out: the stored profile token was deleted from this server." : "No stored profile token on this server.");
+    const pending = selfHosted.linkStatus().kind === "pending";
+    selfHosted.cancelLink();
+    if (await selfHosted.clear()) return context.text("Signed out: the stored profile token was deleted from this server.");
+    return context.text(pending ? "Sign-in by link cancelled; no profile token is stored on this server." : "No stored profile token on this server.");
   }
   if (!selfHosted.gated) {
     return context.refuse("sign in", { why: "this server has no BREWPAGE_HTTP_AUTH_TOKEN, so a stored token would let anyone who reaches it publish as the user.",
       next: "Pass ownerToken per call, or ask the server's deployer to set BREWPAGE_HTTP_AUTH_TOKEN." });
   }
-  if (token === undefined || !/^[A-Za-z0-9]{32}$/.test(token)) {
-    return context.refuse("sign in", { why: "no profile token was sent (32 letters and digits).", next: SELF_HOSTED_SIGN_IN_STEPS });
+  if (token === undefined) return linkSignIn(context, selfHosted);
+  if (!/^[A-Za-z0-9]{32}$/.test(token)) {
+    return context.refuse("sign in", { why: "the token is not a BrewPage owner token (32 letters and digits).", next: `Send no token to sign in by link, or: ${PASTE_STEPS}` });
   }
   const answer = await context.api("GET", "/api/limits", undefined, { "X-Owner-Token": token });
   if (!answer.ok) return apiResult(context, "sign in", answer);
   if (record(answer.data).reach !== "profile") {
     return context.refuse("sign in", { why: `the token is not in a BrewPage profile; create one at ${TOKENS_PAGE}.`, next: SELF_HOSTED_SIGN_IN_STEPS });
   }
+  selfHosted.cancelLink();
   await selfHosted.save(token);
   return context.text(`Signed in on this server with profile token …${token.slice(-4)} (stored). Every publication through this server now goes to that profile; ` +
     "a per-call ownerToken still overrides it. Do not send requireAccount.");
@@ -150,9 +196,12 @@ function registerAccount(context: CompactContext): void {
     const proof = context.ownerToken(ownerToken).token;
     if (action === "status" && context.selfHosted) {
       const own = context.ownerToken();
+      const link = context.selfHosted.linkStatus();
+      if (link.kind === "pending") return context.text(`Sign-in by link is pending. ${pendingText(link.link, false)}`);
+      if (link.kind === "approved") return context.text(signedInText(link.account));
       return context.text(own.token && context.selfHosted.source
         ? `Signed in on this server with profile token …${own.token.slice(-4)} (${context.selfHosted.source === "stored" ? "stored" : "from deployment"}); do not send requireAccount.`
-        : SELF_HOSTED_ANONYMOUS);
+        : [LINK_OUTCOME[link.kind], SELF_HOSTED_ANONYMOUS].filter(Boolean).join(" "));
     }
     if (action === "status") return context.text(`${proof ? OWNER_TOKEN_STATUS : ANONYMOUS_STATUS} ${SIGN_IN_HOW[context.transport]}`);
     if (proof && action === "bind_token" && token) return context.legacy("bind_token", { token, ownerToken: proof });

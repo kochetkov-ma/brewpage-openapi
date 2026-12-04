@@ -1,5 +1,6 @@
 import type { ToolAnnotations } from "@modelcontextprotocol/server";
 import type { z } from "zod";
+import type { LinkStart, LinkState } from "../standalone-link.js";
 
 export const LEGACY_TOOL_NAMES = [
   "publish_html", "publish_file", "delete_resource", "get_page", "get_stats", "update_html", "publish_json",
@@ -139,6 +140,10 @@ export interface SelfHostedAccount {
   source?: "deployment" | "stored";
   save(token: string): Promise<void>;
   clear(): Promise<boolean>;
+  /** Sign-in by link: starts one, or waits on the pending one; the poller stores the token. */
+  startLink(): Promise<LinkStart>;
+  linkStatus(): LinkState;
+  cancelLink(): void;
 }
 
 export interface CompactContext {

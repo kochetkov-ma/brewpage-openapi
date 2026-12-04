@@ -69,7 +69,7 @@ export const COMPACT_INSTRUCTIONS = [
 ].join("\n");
 /** Standalone HTTP: same lines, the account line points at this server's own sign-in. */
 const SELF_HOSTED_INSTRUCTIONS = COMPACT_INSTRUCTIONS.replace("For account ownership, use the BrewPage HTTP connection and set requireAccount=true.",
-  "Self-hosted server: never send requireAccount. For the user's BrewPage profile, account action=status gives the steps; account action=sign_in stores a profile token.");
+  "Self-hosted server: never send requireAccount. For the user's BrewPage profile, call account action=sign_in without a token and give the user the returned link; account action=status shows progress.");
 /** How hints name the configured default token. */
 export const ENV_TOKEN_ORIGIN = `the ${OWNER_TOKEN_ENV} value in this server's settings`;
 const STORED_TOKEN_ORIGIN = "the profile token this self-hosted server is signed in with";
