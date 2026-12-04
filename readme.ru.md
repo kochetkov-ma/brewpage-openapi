@@ -85,11 +85,15 @@ claude mcp add --transport http brewpage --scope user https://brewpage.app/mcp
   "mcpServers": {
     "brewpage": {
       "command": "npx",
-      "args": ["-y", "brewpage-mcp@3.6.1"]
+      "args": ["-y", "brewpage-mcp@3.7.0"]
     }
   }
 }
 ```
+
+### Yandex Cloud
+
+Свою копию MCP-сервера можно запустить на ВМ Yandex Cloud с Container Optimized Image: вставьте [`mcp-server/yandex-cloud/docker-compose.yaml`](mcp-server/yandex-cloud/docker-compose.yaml) как Docker Compose-спецификацию ВМ и подключите `http://<адрес-ВМ>:3000/mcp`. Сервер обращается к публичному API `https://brewpage.app`. На своей копии нет OAuth (он остаётся на `https://brewpage.app/mcp`, где ничего не нужно разворачивать); вход в профиль выполняется по ссылке, которую вы подтверждаете на account.brewpage.app (или по её коду на account.brewpage.app/link), либо токеном Publish, вставленным в чат или заданным при развёртывании. Токен доступа, вход, выход и HTTPS: [инструкция](mcp-server/yandex-cloud/README.md#русский).
 
 ## Ресурсы
 

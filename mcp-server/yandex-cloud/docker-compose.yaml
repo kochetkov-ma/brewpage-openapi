@@ -1,33 +1,21 @@
 version: '3.7'
 # Yandex Cloud Container Solution (COS docker-compose metadata): MCP Streamable HTTP at http://<vm>:3000/mcp.
-# The server calls the public https://brewpage.app API; the proxy supplies the client address it requires.
+# Self-hosted copy of the BrewPage MCP server; it calls the public https://brewpage.app API. Guide: README.md here.
 services:
   mcp:
     container_name: brewpage-mcp
-    image: ghcr.io/kochetkov-ma/brewpage-mcp:3.6.1
+    image: ghcr.io/kochetkov-ma/brewpage-mcp:3.7.0
     command: ["node", "--max-old-space-size=192", "dist/http.js"]
     restart: always
     mem_limit: 512m
-    environment:
-      BREWPAGE_BACKEND_URL: https://brewpage.app
-      BREWPAGE_PUBLIC_ORIGIN: https://brewpage.app
-      BREWPAGE_MCP_HOST: 0.0.0.0
-      BREWPAGE_MCP_PORT: "8787"
-      BREWPAGE_MCP_CATALOG: compact
-      BREWPAGE_TRUSTED_PROXY_CIDRS: 10.87.87.0/29
-    networks: [brewpage-mcp]
-  proxy:
-    container_name: brewpage-mcp-proxy
-    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
-    command: ["caddy", "reverse-proxy", "--from", ":3000", "--to", "mcp:8787"]
-    restart: always
-    mem_limit: 128m
     ports:
-      - "3000:3000"
-    depends_on: [mcp]
-    networks: [brewpage-mcp]
-networks:
-  brewpage-mcp:
-    ipam:
-      config:
-        - subnet: 10.87.87.0/29
+      - "3000:8787"
+    environment:
+      BREWPAGE_HTTP_MODE: standalone
+      # Uncomment with 32+ random letters and digits to protect the port and allow account sign_in;
+      # clients then send Authorization: Bearer <value>. BREWPAGE_OWNER_TOKEN (optional) needs it too.
+      # BREWPAGE_HTTP_AUTH_TOKEN: "<32+ random letters and digits>"
+    volumes:
+      - brewpage-mcp-state:/var/lib/brewpage-mcp
+volumes:
+  brewpage-mcp-state:

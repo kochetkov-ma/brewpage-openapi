@@ -6,6 +6,10 @@ order: 5
 
 # Changelog
 
+## MCP 3.7.0 — self-hosted standalone HTTP mode
+
+`BREWPAGE_HTTP_MODE=standalone` runs `node dist/http.js` as your own server: the API base defaults to `https://brewpage.app`, no proxy is needed, and `BREWPAGE_HTTP_AUTH_TOKEN` (optional) requires `Authorization: Bearer <token>` on every request. With that token set, the `account` tool adds `sign_in` (no `token`: a link to `https://account.brewpage.app/link` the user approves; with `token`: a pasted Publish profile token) and `sign_out`; the token is stored in `BREWPAGE_MCP_STATE_DIR` (0600) or pinned with `BREWPAGE_OWNER_TOKEN`. No OAuth in standalone mode. Yandex Cloud compose file and guide: `mcp-server/yandex-cloud/`. Hosted and stdio servers are unchanged; 13 tools.
+
 ## MCP 3.6.1 — listing and reading work on the first try
 
 `list_publications` with no `scope`, no account, no owner token and no mine-only argument (`kind`, `status`, `tag`, `expiring`, `cursor`, `limit`, `ended`) lists the public gallery; the text opens with a notice that your own publications need `ownerToken` or a connected account. An explicit `scope: "mine"` still asks for owner proof, and a connected account or owner token keeps listing your own publications. `read_publication` with only `manageUrl` reads the content through the reader route (the key is not sent there); a site link without `path` still returns the owner manifest. 13 tools; names and arguments unchanged.

@@ -1,5 +1,12 @@
 # Release Notes
 
+## MCP 3.7.0 — Run your own copy of the server
+
+- You can now run your own copy of the BrewPage MCP server, for example on a Yandex Cloud VM: one container, a ready compose file, and it publishes to brewpage.app as before.
+- Sign your own copy in to your BrewPage profile with a link: open it, check the code and press Allow. Typing the code on another device or pasting a Publish token works too.
+- An access token keeps your copy private to your own assistants.
+- Nothing changes for the hosted server at https://brewpage.app/mcp or for local installs.
+
 ## MCP 3.6.1 — Listing and reading work on the first try
 
 - Asking for a list without signing in or giving an owner token now shows the public gallery, with a note that your own publications need an account or token.
