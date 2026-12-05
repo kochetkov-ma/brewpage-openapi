@@ -8,7 +8,7 @@ import { bridgeOutcomeUnknown, COMPACT_TOOL_NAMES, isClientAbort, isTimeout, typ
 import { registerAccountGuides, selfHostedSignInHint } from "./compact/account-guides.js";
 import { ACCOUNT_LINK_NEEDS_ACCOUNT, DEFAULT_ACCOUNT_ORIGIN, fromAccountLink } from "./compact/account-url.js";
 import { legacyAccountScopes, signedLegacyCall, type CompactDispatch } from "./compact/legacy-account.js";
-import { NO_GUESSING, READ_MISS } from "./compact/links.js";
+import { NO_GUESSING, NO_PROOF_NO_CALL, READ_MISS } from "./compact/links.js";
 import { linkFromTargetFields, MANAGE_URL_WINS, publicDefaultAllowed, settleTarget } from "./compact/target-tolerance.js";
 import { registerPageData } from "./compact/page-data.js";
 import { registerPublications } from "./compact/publications.js";
@@ -63,16 +63,20 @@ export function serverInstructions(profile: Profile = LOCAL): string {
 export const COMPACT_INSTRUCTIONS = [
   "Explicitly public/listed publication: namespace:\"public\"; ordinary link-only: omit namespace. JSON/KV and ineligible formats stay unlisted; report actual access.",
   "publish defaults to HTML. Return the exact link; reuse owner proof.",
-  "Links: pass any BrewPage address (subdomain, link name, brewpage.app/<ns>/<id>, custom domain) as `link`, whole; never split a host into namespace/id. Reading needs only what a browser needs (link, password if asked); managing needs owner proof. Without owner proof (connected owning account, ownerToken or manageUrl), do not call owner tools: ask the user for one. get_guide topic=links on doubt. Full reference: https://brewpage.app/llms.txt",
+  `Links: pass any BrewPage address (subdomain, link name, brewpage.app/<ns>/<id>, custom domain) as \`link\`, whole; never split a host into namespace/id. Reading needs only what a browser needs (link, password if asked); managing needs owner proof. ${NO_PROOF_NO_CALL} get_guide topic=links on doubt. Full reference: https://brewpage.app/llms.txt`,
   "Supplied material/authority and verified private owner-only host/recovery context are enough for ordinary publish: no ownership/publishing guide. Resolve missing material/authority/private tool boundary/recovery before writing; read get_guide (publishing, account) for actual gaps.",
   "Save newly issued ownerToken and manageUrl in verified private storage. If storage is unavailable and the conversation is verified owner-only, give the owner both exact issued values, label each private and tell them to save them now. Keep credentials out of shared output.",
   "Visitor input: read get_guide topic=page-data first. New HTML titles go in <title>. Bind handlers synchronously; await bp.state() and config inside them so the first click saves. Use the guide SDK and requested collection/key/value; publish HTML and state in one call. Own hostname: domain or domains.",
   "Server code (lambda.js): read get_guide topic=lambda first.",
   "For account ownership, use the BrewPage HTTP connection and set requireAccount=true.",
 ].join("\n");
+/** Stdio server with env BREWPAGE_OWNER_TOKEN: that token is owner proof, so owner tools run without asking. */
+const DEFAULT_TOKEN_PROOF = "This server has a default owner token (BREWPAGE_OWNER_TOKEN), which counts as owner proof: owner tools use it when no ownerToken or manageUrl is sent, so call them without asking the user for a token; ask only if a call is refused.";
+const DEFAULT_TOKEN_INSTRUCTIONS = COMPACT_INSTRUCTIONS.replace(NO_PROOF_NO_CALL, DEFAULT_TOKEN_PROOF);
 /** Standalone HTTP: same lines, the account line points at this server's own sign-in. */
 const SELF_HOSTED_INSTRUCTIONS = COMPACT_INSTRUCTIONS.replace("For account ownership, use the BrewPage HTTP connection and set requireAccount=true.",
-  "Self-hosted server: never send requireAccount. For the user's BrewPage profile, call account action=sign_in without a token and give the user the returned link; account action=status shows progress.");
+  "Self-hosted server: never send requireAccount. For the user's BrewPage profile, call account action=sign_in without a token and give the user the returned link; account action=status shows progress. " +
+  "Once account action=status shows this server signed in (stored or from deployment), its token counts as owner proof: owner tools use it when no ownerToken or manageUrl is sent.");
 /** Open standalone server: no sign-in is possible, so only per-call proof is offered. */
 const UNGATED_INSTRUCTIONS = COMPACT_INSTRUCTIONS.replace("For account ownership, use the BrewPage HTTP connection and set requireAccount=true.",
   "Self-hosted server: never send requireAccount; pass ownerToken per call (this server has no access token, so it cannot sign in).");
@@ -898,6 +902,13 @@ function advertised<Args>(validator: z.ZodType<Args>, hidden: ReadonlyArray<stri
   };
 }
 
+/** [notes] appended to a structured answer's `guidance` too: hosts may show the model only structuredContent. */
+function guided(answer: ToolAnswer, notes: readonly string[]): ToolAnswer {
+  if (!answer.structuredContent) return answer;
+  const { guidance } = answer.structuredContent;
+  return { ...answer, structuredContent: { ...answer.structuredContent, guidance: [...(typeof guidance === "string" ? [guidance] : []), ...notes].join(" ") } };
+}
+
 /** Fresh server with the profile's tools; stdio builds one, stateless HTTP one per request. */
 export function createServer(options: ServerOptions = {}): McpServer {
   const baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -919,7 +930,8 @@ export function createServer(options: ServerOptions = {}): McpServer {
   const server = new McpServer({
     name: "brewpage-mcp",
     version: VERSION,
-  }, { instructions: catalog === "compact" ? (options.selfHosted ? (signInHint ? SELF_HOSTED_INSTRUCTIONS : UNGATED_INSTRUCTIONS) : COMPACT_INSTRUCTIONS) : serverInstructions(profile) });
+  }, { instructions: catalog !== "compact" ? serverInstructions(profile) : options.selfHosted ? (signInHint ? SELF_HOSTED_INSTRUCTIONS : UNGATED_INSTRUCTIONS)
+    : defaultOwnerToken !== undefined ? DEFAULT_TOKEN_INSTRUCTIONS : COMPACT_INSTRUCTIONS });
   const registered = new Set<string>();
   const legacyCatalog = new Map<string, Tool>();
   const compactCatalog = new Map<CompactToolName, Tool>();
@@ -976,7 +988,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
       // The ignored-token notice goes only with an answer that succeeded by manageUrl.
       const notices = settled.notices.filter((notice) => !answer.isError || notice !== MANAGE_URL_WINS);
       if (!notices.length || answer.content[0]?.type !== "text") return answer;
-      return { ...answer, content: [{ ...answer.content[0], text: [answer.content[0].text, ...notices].join("\n") }, ...answer.content.slice(1)] };
+      return guided({ ...answer, content: [{ ...answer.content[0], text: [answer.content[0].text, ...notices].join("\n") }, ...answer.content.slice(1)] }, notices);
     };
     compact.set(name, { schema, run });
     const old = legacy.get(name);
@@ -1030,7 +1042,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
       const note = retiredNote(retired, name);
       if (!note) return answer;
       const last = answer.content.at(-1)!;
-      return { ...answer, content: [...answer.content.slice(0, -1), { ...last, text: `${last.text}\n${note}` }] };
+      return guided({ ...answer, content: [...answer.content.slice(0, -1), { ...last, text: `${last.text}\n${note}` }] }, [note]);
     };
     legacy.set(name, { schema, run });
     legacyCatalog.set(name, descriptor(name, listing, schema));

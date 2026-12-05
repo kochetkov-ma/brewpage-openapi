@@ -171,7 +171,8 @@ const settingsSchema = {
   note: z.string().max(500).optional().describe("Secrets only. Your own note; \"\" clears it"),
   action: z.enum(["make_private", "make_public", "rotate_link", "reset_manage_link", "revoke_reader_access"]).optional()
     .describe("Use alone, only when the user asks for exactly this. Hide from gallery and search, same link: `listed:false`, never an action. " +
-      "make_private, make_public and rotate_link give a NEW address and the old link stops working: only when the user asks for a private page or a new link; " +
+      "make_private and rotate_link give a NEW address and the old link stops working; make_public gives a NEW public address and the old private link " +
+      "forwards there for 30 days: only when the user asks for a private or public page or a new link; " +
       "make_private and rotate_link also end any link name for good; make_private detaches a custom domain"),
   ...ordinaryFields,
 };
@@ -310,8 +311,9 @@ function registerSettings(context: CompactContext) {
   context.register("publication_settings", {
     title: "Change publication settings",
     description: "Hide from gallery and search, same link: `listed:false`. Also badge, title, tags, password, storage, hosting, link name, comments, " +
-      "Page data or server code switches on an owned publication. `make_private`, `make_public` and `rotate_link` give a NEW address and the old link " +
-      "stops working: only when the user asks for a private page or a new link; send an action alone. A secret ({\"kind\":\"secret\",\"id\":<ref>} or its manage link) takes title, note and tags only.",
+      "Page data or server code switches on an owned publication. `make_private` and `rotate_link` give a NEW address and the old link stops working; " +
+      "`make_public` gives a NEW public address and the old private link forwards there for 30 days: only when the user asks for a private or public page " +
+      "or a new link; send an action alone. A secret ({\"kind\":\"secret\",\"id\":<ref>} or its manage link) takes title, note and tags only.",
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
     inputSchema: settingsSchema,
     oauthScopes: ["publications:read", "publications:write", "page-data:read", "page-data:write"],

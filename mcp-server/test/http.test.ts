@@ -1153,7 +1153,8 @@ for (const scenario of [
   { label: "hosted", mode: undefined, trusted: "127.0.0.1/32", headers: XFF, authToken: undefined, actions: 9, instructions: COMPACT_INSTRUCTIONS },
   { label: "standalone", mode: "standalone", trusted: "", headers: BEARER, authToken: DEPLOYER, actions: 11,
     instructions: COMPACT_INSTRUCTIONS.replace("For account ownership, use the BrewPage HTTP connection and set requireAccount=true.",
-      "Self-hosted server: never send requireAccount. For the user's BrewPage profile, call account action=sign_in without a token and give the user the returned link; account action=status shows progress.") },
+      "Self-hosted server: never send requireAccount. For the user's BrewPage profile, call account action=sign_in without a token and give the user the returned link; account action=status shows progress. " +
+      "Once account action=status shows this server signed in (stored or from deployment), its token counts as owner proof: owner tools use it when no ownerToken or manageUrl is sent.") },
 ]) {
   test(`${scenario.label} catalog: account offers ${scenario.actions} actions and its own instructions`, { timeout: 15_000 }, async (t) => {
     // GIVEN the compact catalog in the scenario's mode.

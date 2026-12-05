@@ -519,3 +519,63 @@ test("The links guide topic and server instructions explain reading versus manag
       "Without owner proof (connected owning account, ownerToken or manageUrl), do not call owner tools: ask the user for one. get_guide topic=links on doubt. Full reference: https://brewpage.app/llms.txt"] },
     "The links topic should serve the synced guide and the instructions should name it");
 });
+
+test("The owner-proof instruction line follows whether the server has a default owner token", async (t) => {
+  const links = "Links: pass any BrewPage address (subdomain, link name, brewpage.app/<ns>/<id>, custom domain) as `link`, whole; " +
+    "never split a host into namespace/id. Reading needs only what a browser needs (link, password if asked); managing needs owner proof. ";
+  const tail = " get_guide topic=links on doubt. Full reference: https://brewpage.app/llms.txt";
+  const rows = [
+    { name: "no default token", options: {},
+      line: `${links}Without owner proof (connected owning account, ownerToken or manageUrl), do not call owner tools: ask the user for one.${tail}` },
+    { name: "env default token", options: { ownerToken: "A".repeat(32) },
+      line: `${links}This server has a default owner token (BREWPAGE_OWNER_TOKEN), which counts as owner proof: owner tools use it when no ownerToken ` +
+        `or manageUrl is sent, so call them without asking the user for a token; ask only if a call is refused.${tail}` },
+  ];
+  for (const row of rows) await t.test(row.name, async (sub) => {
+    // GIVEN a stdio-style compact server with or without a default owner token
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const server = createServer({ fetch: fixture().fetch, ...row.options });
+    const client = new Client({ name: "compact-default-token-test", version: "1.0.0" });
+    sub.after(async () => { await client.close(); await server.close(); });
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+
+    // WHEN the client reads the instructions
+    const cue = client.getInstructions()?.split("\n").filter((line) => line.startsWith("Links:"));
+
+    // THEN only a server holding a token tells the agent to use it instead of asking
+    assert.deepEqual(cue, [row.line], "The owner-proof line should match the server's default token");
+  });
+});
+
+test("tools/list words address-changing actions and author entries exactly", async (t) => {
+  // GIVEN the compact catalog
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const server = createServer({ fetch: fixture().fetch });
+  const client = new Client({ name: "compact-descriptions-test", version: "1.0.0" });
+  t.after(async () => { await client.close(); await server.close(); });
+  await server.connect(serverTransport);
+  await client.connect(clientTransport);
+
+  // WHEN the agent lists the tools
+  const { tools } = await client.listTools();
+  const described = (name: string) => tools.find((tool) => tool.name === name);
+  const settings = described("publication_settings");
+  const action = (settings?.inputSchema.properties?.action as { description?: string } | undefined)?.description;
+
+  // THEN make_public says the old private link forwards, and page-data writes name author entries
+  assert.deepEqual({ settings: settings?.description, action, write: described("write_page_data")?.description, delete: described("delete_page_data")?.description }, {
+    settings: "Hide from gallery and search, same link: `listed:false`. Also badge, title, tags, password, storage, hosting, link name, comments, " +
+      "Page data or server code switches on an owned publication. `make_private` and `rotate_link` give a NEW address and the old link stops working; " +
+      "`make_public` gives a NEW public address and the old private link forwards there for 30 days: only when the user asks for a private or public page " +
+      "or a new link; send an action alone. A secret ({\"kind\":\"secret\",\"id\":<ref>} or its manage link) takes title, note and tags only.",
+    action: "Use alone, only when the user asks for exactly this. Hide from gallery and search, same link: `listed:false`, never an action. " +
+      "make_private and rotate_link give a NEW address and the old link stops working; make_public gives a NEW public address and the old private link " +
+      "forwards there for 30 days: only when the user asks for a private or public page or a new link; " +
+      "make_private and rotate_link also end any link name for good; make_private detaches a custom domain",
+    write: "Author entries of a page's Page data list (the list visitors save into): save up to 20 in one list. Use the last read version to replace only that version. " +
+      "Unsure? get_guide topic=page-data.",
+    delete: "Saved entries of a page, from visitors or the author: permanently delete entries or uploaded files from one list. " +
+      "Select docIds, fileIds, a timestamp range or all=true. Unsure? get_guide topic=page-data.",
+  }, "Listed texts must match the approved wording");
+});
