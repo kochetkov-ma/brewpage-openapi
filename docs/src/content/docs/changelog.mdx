@@ -8,7 +8,7 @@ order: 5
 
 ## MCP 3.8.1 — default-token instructions, make_public wording, guidance fixes
 
-Compact instructions on a stdio server with `BREWPAGE_OWNER_TOKEN` say the token counts as owner proof; standalone instructions say a signed-in or pinned token does. `publication_settings`: `make_public` gives a new public address and the old private address forwards there for 30 days; actions run only when the user asks for a private or public page or a new link. `write_page_data` and `delete_page_data` descriptions name author entries. HTML source answers name `read_page_data` before the content. `guidance` drops positional words and the account management URL (its own field) and now carries the manageUrl-wins, namespace-defaulted and old-tool-name notices. 13 tools; names and arguments unchanged.
+Compact instructions on a stdio server with `BREWPAGE_OWNER_TOKEN` say the token counts as owner proof; standalone instructions say a signed-in or pinned token does. `publication_settings`: after `make_public` the old private address forwards to the new public one for 30 days; actions run only when the user asks for a private page, a public page or a new link. `write_page_data` and `delete_page_data` descriptions name author entries. HTML source answers name `read_page_data` before the content. `guidance` drops positional words (except link-name and server-code lines, which point at the receipt's link or notice) and the account management URL (its own field) and now carries the manageUrl-wins, namespace-defaulted and old-tool-name notices. 13 tools; names and arguments unchanged.
 
 ## MCP 3.8.0 — `link` names a publication by its browser address
 
