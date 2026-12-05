@@ -181,7 +181,7 @@ function registerRead(context: CompactContext) {
 function registerWrite(context: CompactContext) {
   context.register("write_page_data", {
     title: "Write author entries",
-    description: `Author entries of a page's Page data list (the list visitors save into): save up to 20 in one list. Use the last read version to replace only that version. ${PAGE_DATA_TOPIC}`,
+    description: `Saved visitor entries of a page: save up to 20 author entries in one Page data list. Use the last read version to replace only that version. ${PAGE_DATA_TOPIC}`,
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
     inputSchema: {
       ...PAGE_ADDRESS,
@@ -230,7 +230,7 @@ function registerWrite(context: CompactContext) {
 function registerDelete(context: CompactContext) {
   context.register("delete_page_data", {
     title: "Delete page data entries",
-    description: `Saved entries of a page, from visitors or the author: permanently delete entries or uploaded files from one list. Select docIds, fileIds, a timestamp range or all=true. ${PAGE_DATA_TOPIC}`,
+    description: `Saved visitor entries of a page: permanently delete entries or uploaded files from one list. Select docIds, fileIds, a timestamp range or all=true. ${PAGE_DATA_TOPIC}`,
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
     inputSchema: {
       ...PAGE_ADDRESS,

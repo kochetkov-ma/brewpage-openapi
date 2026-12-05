@@ -548,7 +548,7 @@ test("The owner-proof instruction line follows whether the server has a default 
   });
 });
 
-test("tools/list words address-changing actions and author entries exactly", async (t) => {
+test("tools/list keeps the eval-tested 3.8.0 settings and page-data wording exactly", async (t) => {
   // GIVEN the compact catalog
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const server = createServer({ fetch: fixture().fetch });
@@ -563,7 +563,7 @@ test("tools/list words address-changing actions and author entries exactly", asy
   const settings = described("publication_settings");
   const action = (settings?.inputSchema.properties?.action as { description?: string } | undefined)?.description;
 
-  // THEN address-changing actions keep the eval-tested 3.8.0 wording, and page-data writes name author entries
+  // THEN address-changing actions and page-data writes keep the eval-tested 3.8.0 wording
   assert.deepEqual({ settings: settings?.description, action, write: described("write_page_data")?.description, delete: described("delete_page_data")?.description }, {
     settings: "Hide from gallery and search, same link: `listed:false`. Also badge, title, tags, password, storage, hosting, link name, comments, " +
       "Page data or server code switches on an owned publication. `make_private`, `make_public` and `rotate_link` give a NEW address and the old link " +
@@ -571,9 +571,9 @@ test("tools/list words address-changing actions and author entries exactly", asy
     action: "Use alone, only when the user asks for exactly this. Hide from gallery and search, same link: `listed:false`, never an action. " +
       "make_private, make_public and rotate_link give a NEW address and the old link stops working: only when the user asks for a private page or a new link; " +
       "make_private and rotate_link also end any link name for good; make_private detaches a custom domain",
-    write: "Author entries of a page's Page data list (the list visitors save into): save up to 20 in one list. Use the last read version to replace only that version. " +
+    write: "Saved visitor entries of a page: save up to 20 author entries in one Page data list. Use the last read version to replace only that version. " +
       "Unsure? get_guide topic=page-data.",
-    delete: "Saved entries of a page, from visitors or the author: permanently delete entries or uploaded files from one list. " +
+    delete: "Saved visitor entries of a page: permanently delete entries or uploaded files from one list. " +
       "Select docIds, fileIds, a timestamp range or all=true. Unsure? get_guide topic=page-data.",
   }, "Listed texts must match the approved wording");
 });
