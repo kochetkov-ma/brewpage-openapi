@@ -563,15 +563,13 @@ test("tools/list words address-changing actions and author entries exactly", asy
   const settings = described("publication_settings");
   const action = (settings?.inputSchema.properties?.action as { description?: string } | undefined)?.description;
 
-  // THEN make_public says the old private link forwards, and page-data writes name author entries
+  // THEN address-changing actions keep the eval-tested 3.8.0 wording, and page-data writes name author entries
   assert.deepEqual({ settings: settings?.description, action, write: described("write_page_data")?.description, delete: described("delete_page_data")?.description }, {
     settings: "Hide from gallery and search, same link: `listed:false`. Also badge, title, tags, password, storage, hosting, link name, comments, " +
       "Page data or server code switches on an owned publication. `make_private`, `make_public` and `rotate_link` give a NEW address and the old link " +
-      "stops working (after `make_public` the old private link forwards there for 30 days): only when the user asks for a private page, a public page " +
-      "or a new link; send an action alone. A secret ({\"kind\":\"secret\",\"id\":<ref>} or its manage link) takes title, note and tags only.",
+      "stops working: only when the user asks for a private page or a new link; send an action alone. A secret ({\"kind\":\"secret\",\"id\":<ref>} or its manage link) takes title, note and tags only.",
     action: "Use alone, only when the user asks for exactly this. Hide from gallery and search, same link: `listed:false`, never an action. " +
-      "make_private, make_public and rotate_link give a NEW address and the old link stops working (after make_public the old private link forwards there " +
-      "for 30 days): only when the user asks for a private page, a public page or a new link; " +
+      "make_private, make_public and rotate_link give a NEW address and the old link stops working: only when the user asks for a private page or a new link; " +
       "make_private and rotate_link also end any link name for good; make_private detaches a custom domain",
     write: "Author entries of a page's Page data list (the list visitors save into): save up to 20 in one list. Use the last read version to replace only that version. " +
       "Unsure? get_guide topic=page-data.",

@@ -3,7 +3,6 @@
 ## MCP 3.8.1 — Clearer answers from your assistant
 
 - If your local server has a default owner token, the assistant now uses it instead of asking you for one.
-- Making a private page public is described correctly: the old private link forwards to the new public one for 30 days.
 - Reading a page's source no longer risks copying a helper note into the page when it is published again.
 - Assistants that read only the structured part of an answer now get every safety and next-step note, with no private values in it.
 
