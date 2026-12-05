@@ -687,6 +687,32 @@ for (const scenario of [
   });
 }
 
+const HASH = /^[A-Za-z0-9+/]{22}$/;
+
+test("log lines group by daily-salted client and session hashes, never the address, User-Agent or client name", { timeout: 15_000 }, async (t) => {
+  // GIVEN the HTTP entry.
+  const f = await fixture(t);
+  const from = (agent: string, ip = "203.0.113.9") => ({ "X-Forwarded-For": ip, "User-Agent": agent });
+  const limits = toolCall("get_limits", {});
+  const modern = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: MODERN_META });
+  // WHEN one address calls with agent A (twice), agent B, a 2026 named call and a GET; a second address calls; a foreign Origin is refused first.
+  const sent: Array<[Record<string, string>, string, string?]> = [[from("agent-a"), "POST", limits], [from("agent-a"), "POST", TOOLS_LIST],
+    [from("agent-b"), "POST", limits], [from("agent-a", "198.51.100.4"), "POST", limits],
+    [{ ...from("agent-a"), "MCP-Protocol-Version": MODERN, "Mcp-Method": "tools/list" }, "POST", modern], [from("agent-a"), "GET"],
+    [{ ...from("agent-a"), Origin: "https://fixture.invalid" }, "POST", limits]];
+  for (const [index, [headers, method, body]] of sent.entries()) {
+    await f.post(headers, method, body);
+    await f.until(() => f.logs.length === index + 1);
+  }
+  // THEN equal inputs share a hash, a refusal before the address is read has none, and no raw value reaches any line.
+  const firstSeen = (values: unknown[]) => values.map((value) => value === null ? null : values.indexOf(value));
+  const output = JSON.stringify([...f.logs, ...f.events]);
+  assert.deepEqual({ clients: firstSeen(f.logs.map(({ client }) => client)), sessions: firstSeen(f.logs.map(({ session }) => session)),
+    shapes: f.logs.slice(0, 6).every(({ client, session }) => HASH.test(String(client)) && HASH.test(String(session))),
+    leaked: ["203.0.113", "198.51.100", "agent-", "http-test"].filter((raw) => output.includes(raw)) },
+  { clients: [0, 0, 0, 3, 0, 0, null], sessions: [0, 0, 2, 3, 4, 0, null], shapes: true, leaked: [] }, "client = address, session = address + agent + 2026 name");
+});
+
 test("the log line of a page-data call has the tool name and status, never the list, entry, value, key or link", { timeout: 15_000 }, async (t) => {
   // GIVEN the HTTP entry and a remote client holding a management link.
   const f = await fixture(t);
@@ -695,13 +721,14 @@ test("the log line of a page-data call has the tool name and status, never the l
   const result = await client.callTool({ name: "set_page_data", arguments: { manageUrl: MANAGE_LINK, collection: "secret-list",
     docs: [{ key: "secret-entry", value: { note: "secret-value" } }] } }) as { isError?: boolean };
   await f.until(() => f.logs.some(({ tool }) => tool === "set_page_data"));
-  // THEN the key travels only to the backend and the log line holds method, tool, status and outcome alone.
-  const { ts: _ts, ms: _ms, ...line } = f.logs.find(({ tool }) => tool === "set_page_data")!;
+  // THEN the key travels only to the backend and the log line holds method, tool, status, outcome and the two hashes alone.
+  const { ts: _ts, ms: _ms, client: hashed, session, ...line } = f.logs.find(({ tool }) => tool === "set_page_data")!;
   const output = JSON.stringify([...f.logs, ...f.events]);
   const write = f.requests.at(-1)!;
-  assert.deepEqual({ isError: result.isError, line, leaked: ["secret-list", "secret-entry", "secret-value", MANAGE_KEY, "/manage/", "priv-abc123"].filter((secret) => output.includes(secret)),
+  assert.deepEqual({ isError: result.isError, line, hashes: [hashed, session].map((value) => HASH.test(String(value))),
+    leaked: ["secret-list", "secret-entry", "secret-value", MANAGE_KEY, "/manage/", "priv-abc123"].filter((secret) => output.includes(secret)),
     write: { method: write.method, url: write.url, key: write.headers["x-manage-key"], owner: write.headers["x-owner-token"] } },
-  { isError: undefined, line: { http: "POST", method: "tools/call", tool: "set_page_data", status: 200, outcome: "ok" }, leaked: [],
+  { isError: undefined, line: { http: "POST", method: "tools/call", tool: "set_page_data", status: 200, outcome: "ok" }, hashes: [true, true], leaked: [],
     write: { method: "PUT", url: "/api/priv-abc123/aBcDeFgHiJ/state/secret-list/secret-entry", key: MANAGE_KEY, owner: undefined } },
   "page-data log line carries no private content");
 });

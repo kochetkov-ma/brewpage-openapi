@@ -92,10 +92,16 @@ export class UsageMetrics {
   /** One tools/call; `address` only feeds the daily distinct set as a keyed hash. */
   toolCall(tool: string, client: ClientClass, outcome: string, address: string): void {
     bump(this.toolCalls, `${this.toolLabel(tool)}\t${client}\t${outcomeClass(outcome)}`);
-    this.roll();
+    const key = this.key(address);
     const seen = this.daily.get(client)!;
     if ([...this.daily.values()].reduce((sum, set) => sum + set.size, 0) >= MAX_DAILY_CLIENTS) return;
-    seen.add(createHmac("sha256", this.salt).update(address).digest("base64").slice(0, 22));
+    seen.add(key);
+  }
+
+  /** Short keyed hash under the day's in-memory salt: equal within a UTC day and process, unlinkable across them. */
+  key(value: string): string {
+    this.roll();
+    return createHmac("sha256", this.salt).update(value).digest("base64").slice(0, 22);
   }
 
   render(): string {

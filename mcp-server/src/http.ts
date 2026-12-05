@@ -72,10 +72,12 @@ const METHOD_NOT_FOUND = -32601;
 const SERVER_ERROR = -32000;
 
 type LogFields = Record<string, string | number | null>;
-/** Per-request usage facts for metrics; `address` is never logged, only hashed into the daily set. */
+/** Per-request usage facts for metrics; `address` and `sessionKey` are never logged, only as daily-salted hashes. */
 interface Usage {
   client?: ClientClass;
   address?: string;
+  /** Client address, User-Agent and per-request client name: the stateless transport has no session id. */
+  sessionKey?: string;
   /** Closed class the failure builder reported for this call. */
   reason?: FailureReason;
   /** Name asked by a call to no tool; reaches only the bounded labeler. */
@@ -91,6 +93,12 @@ function declaredSoftware(params: unknown): string | undefined {
   const { clientInfo, _meta } = (params ?? {}) as { clientInfo?: { name?: unknown } | null; _meta?: Record<string, { name?: unknown } | null> | null };
   const name = clientInfo?.name ?? _meta?.[CLIENT_INFO_META]?.name;
   return typeof name === "string" ? name.slice(0, MAX_LOGGED_METHOD).toLowerCase() : undefined;
+}
+
+/** Client name a 2026 request carries in `_meta`; 2025 sends it on initialize only, so it stays out of their session key. */
+function requestClientName(params: unknown): string {
+  const name = (params as { _meta?: Record<string, { name?: unknown } | null> | null } | null | undefined)?._meta?.[CLIENT_INFO_META]?.name;
+  return typeof name === "string" ? name.slice(0, MAX_LOGGED_METHOD) : "";
 }
 
 /** Closed reason of a failed tools/call: the builder's report, else `input` for a failure the SDK raised, `other` for a crash. */
@@ -547,11 +555,13 @@ async function main(): Promise<void> {
     const peer = peerAddress(req);
     const proxied = isIP(peer) !== 0 && config.trustedProxies.check(peer, isIP(peer) === 6 ? "ipv6" : "ipv4");
     if (!proxied && !(config.standalone && isIP(peer) !== 0)) return rpcError(res, 403, SERVER_ERROR, "Forbidden.");
+    const client = proxied ? clientAddress(req) : peer;
+    usage.address = client;
+    if (client !== undefined) usage.sessionKey = `${client}\n${req.headers["user-agent"] ?? ""}\n`;
     if (config.authToken && !deployerAuthorized(req.headersDistinct.authorization, config.authToken)) {
       return rpcError(res, 401, SERVER_ERROR, "Unauthorized: send Authorization: Bearer <BREWPAGE_HTTP_AUTH_TOKEN>.");
     }
     if (req.method !== "POST") return rpcError(res, 405, SERVER_ERROR, "Method not allowed.", { Allow: "POST" });
-    const client = proxied ? clientAddress(req) : peer;
     if (client === undefined) return rpcError(res, 400, SERVER_ERROR, "Missing client address.");
     if (draining) return rpcError(res, 503, SERVER_ERROR, "Shutting down.", { "Retry-After": "5" });
     const declared = Number(req.headers["content-length"]);
@@ -626,7 +636,7 @@ async function main(): Promise<void> {
       if (entry.tool === "unknown") usage.asked = toolName;
       if (rpc.method === "initialize" || rpc.method === "server/discover") usage.software = declaredSoftware(rpc.params);
       usage.client = classifyClient(egress, (req.headers["user-agent"] ?? "").slice(0, MAX_LOGGED_METHOD));
-      usage.address = client;
+      usage.sessionKey = `${client}\n${req.headers["user-agent"] ?? ""}\n${requestClientName(rpc.params)}`;
       const isLight = rpc.method !== "tools/call" || (typeof toolName === "string" && LIGHT_TOOLS.has(toolName));
       const file = toolName === "publish_file" || ((toolName === "publish" || toolName === "update_publication") && toolArgs.kind === "file");
       if (file && slot !== heavy && !(await acquire(heavy))) return busy();
@@ -788,7 +798,7 @@ async function main(): Promise<void> {
 
   const httpServer = createHttpServer((req, res) => {
     const started = performance.now();
-    const entry: LogFields = { http: req.method ?? "", method: null, tool: null, status: 0, outcome: null, ms: 0 };
+    const entry: LogFields = { http: req.method ?? "", method: null, tool: null, status: 0, outcome: null, ms: 0, client: null, session: null };
     const usage: Usage = {};
     const logged = !(req.url ?? "").startsWith("/healthz") && !(req.url ?? "").startsWith("/metrics");
     const closedEarly = new Promise<boolean>((resolve) => res.once("close", () => resolve(!res.writableFinished)));
@@ -808,6 +818,8 @@ async function main(): Promise<void> {
       if (early) entry.outcome = "client_closed";
       else entry.outcome ??= res.statusCode < 400 ? "ok" : `http_${res.statusCode}`;
       entry.ms = Math.round(performance.now() - started);
+      if (usage.address !== undefined) entry.client = metrics.key(usage.address);
+      if (usage.sessionKey !== undefined) entry.session = metrics.key(usage.sessionKey);
       const reason = typeof entry.tool === "string" ? failureReasonOf(usage.reason, entry.outcome) : undefined;
       if (reason !== undefined) entry.reason = reason;
       log(entry);

@@ -1,5 +1,10 @@
 # Release Notes
 
+## MCP 3.8.2 — Better insight into where assistants get stuck
+
+- The hosted server can now tell separate assistants apart in its logs without keeping any address, browser or token, so we can find and fix the steps where they fail.
+- Tools, answers and the local server are unchanged.
+
 ## MCP 3.8.1 — Clearer answers from your assistant
 
 - If your local server has a default owner token, the assistant now uses it instead of asking you for one.

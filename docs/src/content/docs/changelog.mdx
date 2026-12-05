@@ -6,6 +6,10 @@ order: 5
 
 # Changelog
 
+## MCP 3.8.2 — client and session keys in remote log lines
+
+Each remote request log line adds `client` (hash of the caller address) and `session` (hash of address, User-Agent and the client name a 2026-07-28 request carries; the stateless transport has no session id): 22-character keyed hashes under the daily random salt of `brewpage_mcp_clients_today`, equal within one UTC day and process, `null` for a request refused before the address was read. No IP, User-Agent or token is logged. 13 tools; names, arguments, answers and the stdio server unchanged.
+
 ## MCP 3.8.1 — default-token instructions, source note, guidance fixes
 
 Compact instructions on a stdio server with `BREWPAGE_OWNER_TOKEN` say the token counts as owner proof; standalone instructions say a signed-in or pinned token does. HTML source answers name `read_page_data` before the content. `guidance` drops positional words (except link-name and server-code lines, which point at the receipt's link or notice) and the account management URL (its own field) and now carries the manageUrl-wins, namespace-defaulted and old-tool-name notices. 13 tools; names and arguments unchanged.

@@ -46,17 +46,17 @@ Claude Code: `claude mcp add --transport http brewpage --scope user https://brew
 
 ### Local (npx)
 
-For clients that start a local stdio server, pin the package version. Version 3.8.1 lists the [13 compact tools](#tools) and accepts cached legacy calls.
+For clients that start a local stdio server, pin the package version. Version 3.8.2 lists the [13 compact tools](#tools) and accepts cached legacy calls.
 
 ```bash
-npx -y brewpage-mcp@3.8.1
+npx -y brewpage-mcp@3.8.2
 ```
 
 Requires Node.js 20 or newer.
 
-On macOS, run `npx -y brewpage-mcp@3.8.1 login` to open BrewPage consent and save the grant in Keychain. With `login --no-browser`, open the link from your terminal and keep the command running until your browser returns to the loopback callback. Restart the MCP client to use the connection. Run `npx -y brewpage-mcp@3.8.1 logout` to revoke and clear the selected grant. An ordinary stdio run uses the selected grant through the same HTTPS MCP endpoint on a compatible MCP 3.x server. Run with `--anonymous` for a session without the stored account or default owner token.
+On macOS, run `npx -y brewpage-mcp@3.8.2 login` to open BrewPage consent and save the grant in Keychain. With `login --no-browser`, open the link from your terminal and keep the command running until your browser returns to the loopback callback. Restart the MCP client to use the connection. Run `npx -y brewpage-mcp@3.8.2 logout` to revoke and clear the selected grant. An ordinary stdio run uses the selected grant through the same HTTPS MCP endpoint on a compatible MCP 3.x server. Run with `--anonymous` for a session without the stored account or default owner token.
 
-The default login requests `publications:read`, `publications:write` and `account:read`: publishing, owned listings and account status in one consent, the same set the remote server asks for. Explicit `--scope` flags replace that set, so repeat `--scope` for every permission the new grant should include. For example, changing Page data settings also needs `page-data:write`: run `npx -y brewpage-mcp@3.8.1 login --scope publications:read --scope publications:write --scope account:read --scope page-data:write`, approve it and restart the client. A denied permission leaves the action pending until the owner consents.
+The default login requests `publications:read`, `publications:write` and `account:read`: publishing, owned listings and account status in one consent, the same set the remote server asks for. Explicit `--scope` flags replace that set, so repeat `--scope` for every permission the new grant should include. For example, changing Page data settings also needs `page-data:write`: run `npx -y brewpage-mcp@3.8.2 login --scope publications:read --scope publications:write --scope account:read --scope page-data:write`, approve it and restart the client. A denied permission leaves the action pending until the owner consents.
 
 Set `BREWPAGE_MCP_CATALOG=legacy` to discover the previous 25 tools in stdio. For a managed HTML-only client, set `BREWPAGE_MCP_TOOL_SELECTION=publish_html` to discover and call only the original HTML publishing tool. This narrower setting takes precedence and applies with either an account or anonymous access. Managed HTTP clients can send `BrewPage-Tool-Selection: publish_html` for the same behavior.
 
@@ -82,7 +82,7 @@ For the pinned stdio fallback, add this to `~/Library/Application Support/Claude
   "mcpServers": {
     "brewpage": {
       "command": "npx",
-      "args": ["-y", "brewpage-mcp@3.8.1"]
+      "args": ["-y", "brewpage-mcp@3.8.2"]
     }
   }
 }
@@ -105,7 +105,7 @@ Custom servers follow your ChatGPT plan and workspace settings.
 The remote command above is the default. Sign in (recommended): type `/mcp`, pick **brewpage** and choose **Authenticate**, or run `claude mcp login brewpage` in a terminal. Local fallback: register a project-scoped stdio server:
 
 ```bash
-claude mcp add --transport stdio --scope project brewpage -- npx -y brewpage-mcp@3.8.1
+claude mcp add --transport stdio --scope project brewpage -- npx -y brewpage-mcp@3.8.2
 ```
 
 This writes `.mcp.json` in the project root. Use `--scope user` for user-scoped registration. See the [official Claude Code MCP guide](https://code.claude.com/docs/en/mcp).
@@ -131,7 +131,7 @@ For the pinned stdio fallback, open **Settings > MCP** and add this configuratio
   "mcpServers": {
     "brewpage": {
       "command": "npx",
-      "args": ["-y", "brewpage-mcp@3.8.1"]
+      "args": ["-y", "brewpage-mcp@3.8.2"]
     }
   }
 }
@@ -145,7 +145,7 @@ Open the Cline MCP settings panel and add:
 {
   "brewpage": {
     "command": "npx",
-    "args": ["-y", "brewpage-mcp@3.8.1"]
+    "args": ["-y", "brewpage-mcp@3.8.2"]
   }
 }
 ```
@@ -770,7 +770,7 @@ The management link grants control of one publication. Use it as `manageUrl` on 
 - Request body up to 32 MiB (`413` above), sent at least ~250 KiB/s after the first 2 s (`408` below). Light calls (handshake, `tools/list`, small reads), writes and large calls (over 1 MiB, `publish_file`) have separate slot pools; a full pool queues a request up to 30 s before `503`. A body without `Content-Length` that grows past 1 MiB gets `503` at once when the large-call slot is busy. A slot is held until the tool finishes; a client disconnect cancels its backend calls. Per-IP caps and the `publish_file` download budget skip shared platform egress (`BREWPAGE_SHARED_EGRESS_CIDRS` plus the published lists).
 - Memory: run with `--max-old-space-size=192` and a 512 MiB container limit.
 - The hosted remote server refuses to start when `BREWPAGE_OWNER_TOKEN` is set. Pass the owner token per compatible call or use the authorized account connection. Standalone mode accepts it only together with `BREWPAGE_HTTP_AUTH_TOKEN`.
-- One JSON log line per request on stdout (method, tool, status, outcome, ms; `reason` on a failed tool call); no arguments, tokens or IPs. `SIGTERM` drains for up to 30 s.
+- One JSON log line per request on stdout (method, tool, status, outcome, ms, client, session; `reason` on a failed tool call); no arguments, tokens, IPs or User-Agents. `client` hashes the caller address and `session` hashes address, User-Agent and the client name a 2026-07-28 request carries (the stateless transport has no session id); both are 22-character keyed hashes under the same daily random salt as `brewpage_mcp_clients_today`, equal within one UTC day and process, `null` when the request was refused before the address was read. `SIGTERM` drains for up to 30 s.
 - `GET /metrics` (Prometheus text) only for peers in `BREWPAGE_METRICS_CIDRS`, else 404: `brewpage_mcp_requests_total{method,client}`, `brewpage_mcp_tool_calls_total{tool,client,outcome}`, `brewpage_mcp_tool_failures_total{tool,reason}`, `brewpage_mcp_unknown_tool_total{asked}`, `brewpage_mcp_connects_total{method,family}` and the gauge `brewpage_mcp_clients_today{client}` (distinct caller addresses with a tool call since 00:00 UTC, kept only as hashes with a random salt drawn each day; resets on restart). `client` is `claude` (an address in `BREWPAGE_SHARED_EGRESS_CIDRS` or a `Claude...` User-Agent), `chatgpt` (an address in a published egress list or an `openai-mcp`/`ChatGPT` User-Agent), else `other`; `outcome` is `ok`, `tool_error`, `error` or `client_closed`. `tool` is a listed tool, an old tool name that still executes (counted and logged under the old name), or `unknown`. `reason` is `input` (refused before any API call), `source` (the `publish_file` download), `api_auth` (401, 403), `api_not_found` (404), `api_4xx`, `api_429`, `api_5xx` (also a time-out) or `other`. `asked` (the name a call to no tool used) and `family` (the client software named in `initialize` or `server/discover`, lower-cased) are client words kept only when they are lower-case letters with `_` or `-`, at most 32 characters and at most 24 distinct values per process, else `other`. No IPs, arguments or content in any label. The stdio server keeps no counters; the BrewPage API counts its calls by `User-Agent`.
 
 | Variable | Default | Description |
