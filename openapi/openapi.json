@@ -439,6 +439,14 @@
           "error": {
             "type": "string"
           },
+          "existing": {
+            "description": "With PUBLIC_COPY_EXISTS: your public publication with the same content; open or edit it at link",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ExistingPublication"
+              }
+            ]
+          },
           "level": {
             "description": "With LINK_NAME_PAUSED: pause level 1-4; the wait is Retry-After",
             "format": "int32",
@@ -504,6 +512,32 @@
           "message",
           "status",
           "timestamp"
+        ],
+        "type": "object"
+      },
+      "ExistingPublication": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "link": {
+            "description": "Address of the publication, as in a publish answer",
+            "type": "string"
+          },
+          "namespace": {
+            "description": "Always public",
+            "type": "string"
+          },
+          "type": {
+            "description": "html, site or file",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "link",
+          "namespace",
+          "type"
         ],
         "type": "object"
       },
@@ -6672,7 +6706,7 @@
     },
     "termsOfService": "https://brewpage.app/terms",
     "title": "BrewPage API",
-    "version": "2.113.0"
+    "version": "2.113.2"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -17493,7 +17527,7 @@
                 }
               }
             },
-            "description": "NOT_PRIVATE: the publication is already public; PUBLIC_COPY_EXISTS: you already have the same content public; MOVE_UNAVAILABLE: this publication can't be made public; Old publication is read-only (code: OLD_PUBLICATION_READ_ONLY); publish anew via createUrl; or the public namespace file or document limit is reached"
+            "description": "NOT_PRIVATE: the publication is already public; PUBLIC_COPY_EXISTS: you already have the same content public at existing.link; MOVE_UNAVAILABLE: this publication can't be made public; Old publication is read-only (code: OLD_PUBLICATION_READ_ONLY); publish anew via createUrl; or the public namespace file or document limit is reached"
           },
           "429": {
             "content": {
