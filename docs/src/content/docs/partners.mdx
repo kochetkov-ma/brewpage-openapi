@@ -242,7 +242,7 @@ Votes turn likes into a contest ledger. Until BrewPage announces them, every rou
 
 | Method and path | What it does | Answer |
 |-----------------|--------------|--------|
-| `PUT /v1/campaigns/{slug}` | Create or change a campaign `{startsAt, endsAt}`; `slug` is `^[a-z0-9-]{3,32}$` | The campaign |
+| `PUT /v1/campaigns/{slug}` | Create or change your campaign `{startsAt, endsAt}`; `slug` is `^[a-z0-9-]{3,32}$`, scoped to you: another partner's campaigns are never visible | The campaign |
 | `GET /v1/campaigns/{slug}`, `GET /v1/campaigns` | One campaign, or `{items}` | `{slug, startsAt, endsAt, status, retentionUntil, policy}` |
 | `PATCH …/engagement` with `campaign` | Enter the publication in a campaign; its earlier likes inside the campaign dates join it. `null` withdraws it: votes already attached stay with the campaign and stay counted, new votes are outside the campaign; entering again attaches the page's votes inside the campaign dates, and a clash in one window keeps the earlier vote (the later one is voided `merged_duplicate`) | The settings |
 | `PUT /v1…/vote` | Cast a vote | The vote result |

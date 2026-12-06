@@ -51,7 +51,7 @@ const ROUTES = {
   [`put ${BASE}/defaults`]: ['E9', '200', [...KEYED, '400:ENGAGEMENT_INVALID']],
   [`get ${V1}/campaigns`]: ['V1', '200', KEYED],
   [`get ${CAMPAIGN}`]: ['V1', '200', CAMPAIGN_KEYED],
-  [`put ${CAMPAIGN}`]: ['V1', '200', [...CAMPAIGN_KEYED, '400:ENGAGEMENT_INVALID']],
+  [`put ${CAMPAIGN}`]: ['V1', '200', [...KEYED, '400:ENGAGEMENT_INVALID']],
   [`put ${V1}/publications/{type}/{ns}/{id}/vote`]: ['V2', '200', [...SCOPED, '400:CLIENT_IP_REQUIRED', '400:PARTNER_ACTOR_REQUIRED',
     '400:ENGAGEMENT_INVALID', '409:LIKES_CLOSED', '429:LIKE_RATE_LIMITED', ...VOTE_PUT]],
   [`delete ${V1}/publications/{type}/{ns}/{id}/vote`]: ['V2', '405', [...KEYED, '405:VOTE_FINAL']],

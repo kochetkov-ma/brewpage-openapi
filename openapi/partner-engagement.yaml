@@ -587,7 +587,7 @@ paths:
                   value:
                     items:
                       - slug: apps-2026
-                        startsAt: '2026-12-06T17:12:00Z'
+                        startsAt: '2026-12-06T17:12:48Z'
                         endsAt: '2026-12-30T20:59:00Z'
                         status: open
                         retentionUntil: '2027-03-30T20:59:00Z'
@@ -613,7 +613,7 @@ paths:
       operationId: setPartnerCampaign
       summary: V1 create or update a campaign
       description: |-
-        Sets `startsAt` and `endsAt` (`endsAt` > `startsAt`, else `400` `ENGAGEMENT_INVALID`). A slug another partner holds answers `404` `CAMPAIGN_UNAVAILABLE`.
+        Slugs are scoped per partner: creates or updates your own campaign `slug`. Sets `startsAt` and `endsAt` (`endsAt` > `startsAt`, else `400` `ENGAGEMENT_INVALID`). Another partner's campaign is never visible: GET or an E1 bind of a slug you do not hold answers `404` `CAMPAIGN_UNAVAILABLE`.
         Entries join through E1 PATCH `campaign`. `status`, `retentionUntil` and `policy` are BrewPage's; `policy.windows` sets the window per actor kind.
       tags: [partner-votes]
       requestBody:
@@ -623,7 +623,7 @@ paths:
             schema: {$ref: '#/components/schemas/CampaignRequest'}
             examples:
               apps2026:
-                value: {startsAt: '2026-12-06T17:12:00Z', endsAt: '2026-12-30T20:59:00Z'}
+                value: {startsAt: '2026-12-06T17:12:48Z', endsAt: '2026-12-30T20:59:00Z'}
       responses:
         '200': {$ref: '#/components/responses/Campaign'}
         '400':
@@ -636,7 +636,7 @@ paths:
                   value: {status: 400, error: Bad Request, message: endsAt must be after startsAt., timestamp: '2026-12-06T12:00:00Z', code: ENGAGEMENT_INVALID}
         '401': {$ref: '#/components/responses/AuthFailed'}
         '403': {$ref: '#/components/responses/PartnerDisabled'}
-        '404': {$ref: '#/components/responses/CampaignNotFound'}
+        '404': {$ref: '#/components/responses/SwitchOff'}
         '429': {$ref: '#/components/responses/PartnerRateLimited'}
   /api/partner/v1/publications/{type}/{ns}/{id}/vote:
     parameters:
@@ -821,7 +821,7 @@ paths:
               byNetwork:
                 value: {selector: {publication: site/yasna/Ab3dE5gH9k, networkKey: cc37ab04320ed53b425d10befec602efb3daf51ca59adb32e4538a2364b90c16, since: '2026-12-16T00:00:00Z'}, reason: fraud_network, note: Burst from one network.}
               byFlag:
-                value: {selector: {flagId: 0193f2c0-2b3c-7d4e-8f50-6a7b8c9d0e1f}, reason: fraud_network}
+                value: {selector: {flagId: '1842'}, reason: fraud_network}
       responses:
         '200':
           description: The void operation and the likes after it
@@ -892,7 +892,7 @@ paths:
                 page:
                   value:
                     items:
-                      - id: 0193f2c0-2b3c-7d4e-8f50-6a7b8c9d0e1f
+                      - id: '1842'
                         signal: burst
                         signalVersion: 1
                         severity: high
@@ -1087,7 +1087,7 @@ components:
       name: slug
       in: path
       required: true
-      description: Campaign slug, yours
+      description: Campaign slug, scoped to your partner
       schema: {$ref: '#/components/schemas/CampaignSlug'}
     BanKey:
       name: key
@@ -1580,7 +1580,7 @@ components:
       type: object
       required: [id, signal, signalVersion, severity, scope, evidence, firstSeen, lastSeen, state]
       properties:
-        id: {type: string}
+        id: {type: string, description: 'Opaque id (e.g. a decimal string); pass it back as `flagId`'}
         signal: {type: string, x-extensible-enum: [ratio, burst, attr_match], description: Open list}
         signalVersion: {type: integer, minimum: 0}
         severity: {type: string, x-extensible-enum: [low, medium, high], description: Open list}
@@ -1764,7 +1764,7 @@ components:
     CommentsSwitchedOff:
       value: {status: 503, error: Service Unavailable, message: Comments aren't available right now., timestamp: '2026-12-06T12:00:00Z', retryAfterSeconds: 60, code: COMMENTS_UNAVAILABLE}
     ClientIpRequired:
-      value: {status: 400, error: Bad Request, message: Send the visitor's public IP in X-Partner-Client-Ip once., timestamp: '2026-12-06T12:00:00Z', code: CLIENT_IP_REQUIRED}
+      value: {status: 400, error: Bad Request, message: Send the visitor's public IP address once in X-Partner-Client-Ip., timestamp: '2026-12-06T12:00:00Z', code: CLIENT_IP_REQUIRED}
     CampaignUnavailable:
       summary: Unknown or another partner's campaign
       value: {status: 404, error: Not Found, message: Campaign is unavailable., timestamp: '2026-12-06T12:00:00Z', code: CAMPAIGN_UNAVAILABLE}
@@ -1773,7 +1773,7 @@ components:
     Campaign:
       value:
         slug: apps-2026
-        startsAt: '2026-12-06T17:12:00Z'
+        startsAt: '2026-12-06T17:12:48Z'
         endsAt: '2026-12-30T20:59:00Z'
         status: open
         retentionUntil: '2027-03-30T20:59:00Z'
