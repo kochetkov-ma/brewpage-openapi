@@ -3,18 +3,21 @@
 openapi: 3.1.0
 info:
   title: BrewPage partner engagement API (partner-only fragment)
-  version: bp0-2026-12-06
+  version: bp1-2026-12-06
   description: |-
-    Partner-only contract for per-publication engagement: badge, likes, visitor likes, partner-authored comments, keep-alive and counts (routes E1-E5, E7-E10).
+    Partner-only contract for per-publication engagement: badge, likes, visitor likes, partner-authored comments, keep-alive and counts (routes E1-E5, E7-E10), and the vote API v1: campaigns, final votes, the vote ledger, void/restore, bans, disqualifications and flags (routes V1-V8 under `/api/partner/v1`).
 
     - Partner-only: every call sends `X-Partner-Key` from the partner's server; no browser origin (no CORS). Not part of the public `openapi.json`, not served by the docs site.
     - Unpublished: the routes ship behind the `app.engagement.enabled` switch, booted off. While it is off every route here answers like an unknown route (`404`, no `code`). Public prose (`partners.mdx`) follows when the switch goes on.
     - Source: brewpage-app spec `.claude/features/workspaces/partner-engagement/spec.md`, sections "BrewPage contract as amended" and "Contract freeze" F1-F29 (commit `65d8d88c5`). On any difference that spec wins.
     - Errors: the standard `ErrorResponse` (F7). Match on HTTP status plus `code`; messages of new codes are illustrative. Every `429` carries `Retry-After` (= `retryAfterSeconds`).
     - Scope (F13): rows whose owner is this partner's common owner or one of its users (`X-Partner-User` values), any namespace; anything else, and a row not eligible for the call, answers the same `404` `PUBLICATION_UNAVAILABLE`. Badge and likes exist on `html` and `site`; comments on `html`, `site`, `file`, `json`; `kv` answers `404`.
-    - E10 (visitor like) came after the freeze, agreed with the partner: `X-Partner-Client-Ip` names the visitor, one like per visitor network shared with the badge's own like; the partner verifies the visitor (no BrewPage human check).
-    - Rates: one per-partner bucket for these routes (`429` `PARTNER_RATE_LIMITED`); per actor (E3) or visitor network (E10) 60 like toggles an hour and 30 new likes a day (`429` `LIKE_RATE_LIMITED`, F4); per actor one comment per publication every 5 s and 100 a day (`429` `COMMENT_RATE_LIMITED`, F3).
-    - Writes are idempotent by shape (PATCH sets, PUT/DELETE set or unset, actor operations reach a target state); only E7 takes `Idempotency-Key` (F1).
+    - E10 (visitor like) came after the freeze, agreed with the partner: `X-Partner-Client-Ip` names the visitor, one vote per visitor network per window (the UTC day for campaign entries); a vote is final, shared with the badge's own vote; the partner verifies the visitor (no BrewPage human check).
+    - Vote API v1 (V1-V8, version `bp1`): source brewpage-app spec `.claude/features/workspaces/vote-ledger/spec.md` (frozen 2026-12-06, commit `aaab44110`); on any difference that spec wins; changes after the freeze are additive only. The v1 routes, campaign windows, `405` `VOTE_FINAL` on DELETE and the new answer fields ship behind the BrewPage switch `app.engagement.votes.enabled`, booted off until announced: while it is off every v1 route answers like an unknown route (`404`, no `code`), E3/E10 DELETE unlike as before and E2/E3/E10 answer without the vote fields.
+    - Votes: a vote is final (DELETE on E3, E10, V2 and the badge answers `405` `VOTE_FINAL` while votes are on); removal is a void only. `window` is `day` (UTC calendar day, `windowId` = `YYYY-MM-DD`, `nextAt` = next 00:00Z, null from campaign `endsAt`) or `season` (`windowId:"season"`, `nextAt:null`; non-campaign likes). Only BrewPage computes windows; no time zone field. Keys returned (`actorKey`, `networkKey`) are per-partner HMAC hex, never joinable across partners; no IP, prefix, ASN, user agent, BrewPage account id, human-check data, thresholds or scores are returned (only `net{orgClass, country}`).
+    - Open lists: enum-like answer fields marked `x-extensible-enum` may gain values; clients accept unknown values. v1 answers carry `Cache-Control: private, no-store`; JSON keys are camelCase.
+    - Rates: one per-partner bucket for these routes (`429` `PARTNER_RATE_LIMITED`); per actor (E3) or visitor network (E10) 60 like toggles an hour and 30 new likes a day (`429` `LIKE_RATE_LIMITED`, F4); per actor one comment per publication every 5 s and 100 a day (`429` `COMMENT_RATE_LIMITED`, F3). V1-V2 share the engagement bucket (V2 also the vote `rate` rule, `LIKE_RATE_LIMITED`); V4-V8 use a separate partner ledger bucket of 60 calls a minute (`PARTNER_RATE_LIMITED`).
+    - Writes are idempotent by shape (PATCH sets, PUT/DELETE set or unset, actor operations reach a target state); E7 takes an optional `Idempotency-Key` (F1), V5 requires one. V2 is idempotent by its natural key: a repeat answers the same event.
     - E6 is not an API operation (F19): the badge's "make your own" link is the public redirect `GET /go/yasna?p=engage&h=<page host>`, a `302` to the partner's site with a server-built `bp_page` link for a row with the badge on; every miss answers the same redirect without `bp_page`.
 servers:
   - url: https://brewpage.app
@@ -23,6 +26,8 @@ security:
 tags:
   - name: partner-engagement
     description: Partner-only engagement routes (E1-E5, E7-E10)
+  - name: partner-votes
+    description: Partner-only vote API v1 (V1-V8), behind `app.engagement.votes.enabled`
 paths:
   /api/partner/publications/{type}/{ns}/{id}/engagement:
     parameters:
@@ -53,6 +58,7 @@ paths:
         Sets only the fields sent. `comments`: `off` (or `null`), `signed_in`, `everyone` (F12); rows in namespace `public` take only `everyone`.
         `keepUntil` is write-only and moves `expiresAt` forward only, up to the partner's keep limit; an expired row answers `404` and is never revived.
         `badge`/`likes` on a `file` or `json` row, and a resulting state `badge:false` with `likes:true`, are refused (F15); one PATCH may set both false.
+        `campaign` (v1) binds the entry to one of your campaigns (V1) or unbinds it (`null`); binding attaches the entry's existing votes with `at` in [startsAt, endsAt) to the campaign, never re-counting or dropping one. An unknown or foreign slug answers `404` `CAMPAIGN_UNAVAILABLE`.
       tags: [partner-engagement]
       requestBody:
         required: true
@@ -63,6 +69,9 @@ paths:
               join:
                 summary: Join the contest
                 value: {badge: true, likes: true, comments: signed_in, keepUntil: '2027-01-07T00:00:00Z'}
+              enroll:
+                summary: Enter the campaign (v1)
+                value: {badge: true, likes: true, campaign: apps-2026}
               withdraw:
                 summary: Withdraw (badge back to the per-app switch)
                 value: {likes: false, comments: 'off'}
@@ -95,7 +104,15 @@ paths:
                 engagementInvalid: {$ref: '#/components/examples/EngagementInvalid'}
         '401': {$ref: '#/components/responses/AuthFailed'}
         '403': {$ref: '#/components/responses/PartnerDisabled'}
-        '404': {$ref: '#/components/responses/TargetNotFound'}
+        '404':
+          description: No such publication in scope, an unknown or foreign `campaign`, or engagement switched off (no code)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+              examples:
+                publicationUnavailable: {$ref: '#/components/examples/PublicationUnavailable'}
+                campaignUnavailable: {$ref: '#/components/examples/CampaignUnavailable'}
+                switchOff: {$ref: '#/components/examples/SwitchOff'}
         '429': {$ref: '#/components/responses/PartnerRateLimited'}
     delete:
       operationId: resetPartnerEngagement
@@ -122,7 +139,10 @@ paths:
       description: |-
         1-100 items, duplicates collapsed. `actor` (optional) adds `liked` per item. Reads never count a view.
         `state`: `live`, `held` (review hold, page hidden or behind a disclosure), `expired`, `unavailable`. `live`/`held` items carry every field (`description` omitted when the page has none, `liked` only with `actor`); `expired`/`unavailable` items carry the key and `state` only (F27).
+        Votes (v1, while `app.engagement.votes.enabled` is on): with the body `actor` or `X-Partner-Client-Ip`, `live`/`held` items also carry `voted` (a vote in the current window by that actor or the header IP's network), `votedBy` (`actor`, `network` or null), `window`, `windowId` and, when voted, `nextAt`.
       tags: [partner-engagement]
+      parameters:
+        - $ref: '#/components/parameters/PartnerClientIp'
       requestBody:
         required: true
         content:
@@ -156,6 +176,11 @@ paths:
                         likes: 41
                         likesBySource: {partner: 30, account: 0, visitor: 11}
                         liked: true
+                        voted: true
+                        votedBy: actor
+                        window: day
+                        windowId: '2026-12-16'
+                        nextAt: '2026-12-17T00:00:00Z'
                         comments: {n: 6, open: true}
                         expiresAt: '2027-01-07T00:00:00Z'
                         badge: true
@@ -168,18 +193,23 @@ paths:
                         likes: 0
                         likesBySource: {partner: 0, account: 0, visitor: 0}
                         liked: false
+                        voted: false
+                        votedBy: null
+                        window: season
+                        windowId: season
                         comments: {n: 0, open: false}
                         expiresAt: '2027-01-02T00:00:00Z'
                         badge: true
                       - {type: html, namespace: yasna, id: Zx8cV7bN6m, state: expired}
                     at: '2026-12-06T12:00:00Z'
         '400':
-          description: Empty batch, more than 100 items or a bad item (F17)
+          description: Empty batch, more than 100 items or a bad item (F17); `X-Partner-Client-Ip` sent more than once or not a public IP
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ErrorResponse'}
               examples:
                 engagementInvalid: {$ref: '#/components/examples/EngagementInvalid'}
+                clientIpRequired: {$ref: '#/components/examples/ClientIpRequired'}
         '401': {$ref: '#/components/responses/AuthFailed'}
         '403': {$ref: '#/components/responses/PartnerDisabled'}
         '404': {$ref: '#/components/responses/SwitchOff'}
@@ -193,20 +223,22 @@ paths:
     put:
       operationId: partnerLike
       summary: E3 like as the actor
-      description: Idempotent; no human check (the partner's signed-in user is the proof). Open only while the row has `likes:true`; a `file` or `json` row answers `404` `PUBLICATION_UNAVAILABLE` (F26).
+      description: |-
+        Idempotent; no human check (the partner's signed-in user is the proof). Open only while the row has `likes:true`; a `file` or `json` row answers `404` `PUBLICATION_UNAVAILABLE` (F26).
+        Votes on (v1): an alias of V2 with actor kind `partner_account` (`X-Partner-Actor` = `actor.id`); answers the V2 `VoteResult` (keeps `liked`, `likes`) and V2's `403` `VOTE_REFUSED` and `409` `VOTES_CLOSED`. Votes off: `{liked, likes}` only.
       tags: [partner-engagement]
       responses:
-        '200': {$ref: '#/components/responses/LikeState'}
+        '200': {$ref: '#/components/responses/LikeVoteResult'}
         '400': {$ref: '#/components/responses/ActorRequired'}
         '401': {$ref: '#/components/responses/AuthFailed'}
-        '403': {$ref: '#/components/responses/PartnerDisabled'}
+        '403': {$ref: '#/components/responses/VoteForbidden'}
         '404': {$ref: '#/components/responses/TargetNotFound'}
-        '409': {$ref: '#/components/responses/LikesClosed'}
+        '409': {$ref: '#/components/responses/VoteConflict'}
         '429': {$ref: '#/components/responses/LikeRateLimited'}
     delete:
       operationId: partnerUnlike
-      summary: E3 remove the actor's like
-      description: Idempotent; a `file` or `json` row answers `404` `PUBLICATION_UNAVAILABLE` (F26).
+      summary: E3 remove the actor's like (votes off only)
+      description: Idempotent; a `file` or `json` row answers `404` `PUBLICATION_UNAVAILABLE` (F26). While `app.engagement.votes.enabled` is on a vote is final and this answers `405` `VOTE_FINAL`.
       tags: [partner-engagement]
       responses:
         '200': {$ref: '#/components/responses/LikeState'}
@@ -214,6 +246,7 @@ paths:
         '401': {$ref: '#/components/responses/AuthFailed'}
         '403': {$ref: '#/components/responses/PartnerDisabled'}
         '404': {$ref: '#/components/responses/TargetNotFound'}
+        '405': {$ref: '#/components/responses/VoteFinal'}
         '409': {$ref: '#/components/responses/LikesClosed'}
         '429': {$ref: '#/components/responses/LikeRateLimited'}
   /api/partner/publications/{type}/{ns}/{id}/visitor-like:
@@ -225,10 +258,12 @@ paths:
     get:
       operationId: getPartnerVisitorLike
       summary: E10 read the visitor network's like state
-      description: Reads whether the visitor's network has liked the publication; a `file` or `json` row answers `404` `PUBLICATION_UNAVAILABLE`.
+      description: |-
+        Reads whether the visitor's network has liked the publication; a `file` or `json` row answers `404` `PUBLICATION_UNAVAILABLE`.
+        Votes on (v1): `{liked, likes, voted, votedBy, window, windowId, nextAt}` with `liked` == `voted` (a vote in the current window); votes off: `{liked, likes}`.
       tags: [partner-engagement]
       responses:
-        '200': {$ref: '#/components/responses/LikeState'}
+        '200': {$ref: '#/components/responses/VisitorLikeState'}
         '400': {$ref: '#/components/responses/ClientIpRequired'}
         '401': {$ref: '#/components/responses/AuthFailed'}
         '403': {$ref: '#/components/responses/PartnerDisabled'}
@@ -239,21 +274,22 @@ paths:
       operationId: partnerVisitorLike
       summary: E10 like as the visitor's network
       description: |-
-        Idempotent; one like per visitor network (IPv4 address or IPv6 /64), the same like as the badge's own (source `visitor`).
+        Idempotent; one vote per visitor network per window (the UTC day for campaign entries); a vote is final. A network is an IPv4 address or IPv6 /64; the vote is the same as the badge's own (source `visitor`).
         No human check by BrewPage: the partner verifies the visitor. Open only while the row has `likes:true`; a `file` or `json` row answers `404` `PUBLICATION_UNAVAILABLE`.
+        Votes on (v1): an alias of V2 with actor kind `anon_network`; answers the V2 `VoteResult` (keeps `liked`, `likes`; `accountUrl` on `already`) and V2's `403` `VOTE_REFUSED` and `409` `VOTES_CLOSED`. Votes off: `{liked, likes}` only.
       tags: [partner-engagement]
       responses:
-        '200': {$ref: '#/components/responses/LikeState'}
+        '200': {$ref: '#/components/responses/LikeVoteResult'}
         '400': {$ref: '#/components/responses/ClientIpRequired'}
         '401': {$ref: '#/components/responses/AuthFailed'}
-        '403': {$ref: '#/components/responses/PartnerDisabled'}
+        '403': {$ref: '#/components/responses/VoteForbidden'}
         '404': {$ref: '#/components/responses/TargetNotFound'}
-        '409': {$ref: '#/components/responses/LikesClosed'}
+        '409': {$ref: '#/components/responses/VoteConflict'}
         '429': {$ref: '#/components/responses/VisitorLikeRateLimited'}
     delete:
       operationId: partnerVisitorUnlike
-      summary: E10 remove the visitor network's like
-      description: Idempotent; a `file` or `json` row answers `404` `PUBLICATION_UNAVAILABLE`.
+      summary: E10 remove the visitor network's like (votes off only)
+      description: Idempotent; a `file` or `json` row answers `404` `PUBLICATION_UNAVAILABLE`. While `app.engagement.votes.enabled` is on a vote is final and this answers `405` `VOTE_FINAL`.
       tags: [partner-engagement]
       responses:
         '200': {$ref: '#/components/responses/LikeState'}
@@ -261,6 +297,7 @@ paths:
         '401': {$ref: '#/components/responses/AuthFailed'}
         '403': {$ref: '#/components/responses/PartnerDisabled'}
         '404': {$ref: '#/components/responses/TargetNotFound'}
+        '405': {$ref: '#/components/responses/VoteFinal'}
         '409': {$ref: '#/components/responses/LikesClosed'}
         '429': {$ref: '#/components/responses/VisitorLikeRateLimited'}
   /api/partner/publications/{type}/{ns}/{id}/comments:
@@ -446,7 +483,9 @@ paths:
     post:
       operationId: mergePartnerActor
       summary: E8 move an actor's likes and comments to another actor
-      description: Likes are deduplicated (one per publication); partner comments are re-attributed to `to`. Idempotent by target state.
+      description: |-
+        Likes are deduplicated (one per publication); partner comments are re-attributed to `to`. Idempotent by target state.
+        Vote ledger (v2.118.0): votes are re-keyed to `to`; a vote in a window `to` already voted in stays on `from`, voided as `merged_duplicate`; active bans of `from` are copied to `to`.
       tags: [partner-engagement]
       requestBody:
         required: true
@@ -475,7 +514,9 @@ paths:
     post:
       operationId: purgePartnerActor
       summary: E8 remove an actor's likes and comments
-      description: Deletes the actor's likes and turns its comments into tombstones (no author, text or actor). Idempotent by target state.
+      description: |-
+        Erases the actor from its likes and turns its comments into tombstones (no author, text or actor). Idempotent by target state.
+        Vote ledger (v2.118.0): the actor's votes are not deleted; they stay counted with the actor erased (`actor` null in V4).
       tags: [partner-engagement]
       requestBody:
         required: true
@@ -529,6 +570,456 @@ paths:
         '403': {$ref: '#/components/responses/PartnerDisabled'}
         '404': {$ref: '#/components/responses/SwitchOff'}
         '429': {$ref: '#/components/responses/PartnerRateLimited'}
+  /api/partner/v1/campaigns:
+    get:
+      operationId: listPartnerCampaigns
+      summary: V1 list your campaigns
+      tags: [partner-votes]
+      responses:
+        '200':
+          description: Your campaigns
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CampaignList'}
+              examples:
+                list:
+                  value:
+                    items:
+                      - slug: apps-2026
+                        startsAt: '2026-12-06T17:12:00Z'
+                        endsAt: '2026-12-30T20:59:00Z'
+                        status: open
+                        retentionUntil: '2027-03-30T20:59:00Z'
+                        policy: {version: 1, windows: {anon_network: day, bp_account: day, partner_account: day}, rules: [time_window, deny_list, unique, rate]}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/PartnerDisabled'}
+        '404': {$ref: '#/components/responses/SwitchOff'}
+        '429': {$ref: '#/components/responses/PartnerRateLimited'}
+  /api/partner/v1/campaigns/{slug}:
+    parameters:
+      - $ref: '#/components/parameters/Slug'
+    get:
+      operationId: getPartnerCampaign
+      summary: V1 read one campaign
+      tags: [partner-votes]
+      responses:
+        '200': {$ref: '#/components/responses/Campaign'}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/PartnerDisabled'}
+        '404': {$ref: '#/components/responses/CampaignNotFound'}
+        '429': {$ref: '#/components/responses/PartnerRateLimited'}
+    put:
+      operationId: setPartnerCampaign
+      summary: V1 create or update a campaign
+      description: |-
+        Sets `startsAt` and `endsAt` (`endsAt` > `startsAt`, else `400` `ENGAGEMENT_INVALID`). A slug another partner holds answers `404` `CAMPAIGN_UNAVAILABLE`.
+        Entries join through E1 PATCH `campaign`. `status`, `retentionUntil` and `policy` are BrewPage's; `policy.windows` sets the window per actor kind.
+      tags: [partner-votes]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CampaignRequest'}
+            examples:
+              apps2026:
+                value: {startsAt: '2026-12-06T17:12:00Z', endsAt: '2026-12-30T20:59:00Z'}
+      responses:
+        '200': {$ref: '#/components/responses/Campaign'}
+        '400':
+          description: Bad dates or slug
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+              examples:
+                engagementInvalid:
+                  value: {status: 400, error: Bad Request, message: endsAt must be after startsAt., timestamp: '2026-12-06T12:00:00Z', code: ENGAGEMENT_INVALID}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/PartnerDisabled'}
+        '404': {$ref: '#/components/responses/CampaignNotFound'}
+        '429': {$ref: '#/components/responses/PartnerRateLimited'}
+  /api/partner/v1/publications/{type}/{ns}/{id}/vote:
+    parameters:
+      - $ref: '#/components/parameters/Type'
+      - $ref: '#/components/parameters/Ns'
+      - $ref: '#/components/parameters/Id'
+    put:
+      operationId: partnerVote
+      summary: V2 cast a vote
+      description: |-
+        One vote per actor (or visitor network) and publication per window; a vote is final. `html` and `site` only (else `404` `PUBLICATION_UNAVAILABLE`); open only while the row has `likes:true` (`409` `LIKES_CLOSED`); a disqualified entry or a closed campaign answers `409` `VOTES_CLOSED`.
+        `actor.kind`: `partner_account` (needs `actor.id`, E3 actor rules, else `400` `PARTNER_ACTOR_REQUIRED`) or `anon_network` (needs `X-Partner-Client-Ip`, else `400` `CLIENT_IP_REQUIRED`); `bp_account` from a partner is `400` `ENGAGEMENT_INVALID`.
+        Idempotent by natural key: a repeat in the same window answers `outcome:"already"` with the existing event's `eventId` and `votedAt`, the same whether that vote is counted or voided. `votedAt` at or after your first attempt = your own vote. For `anon_network`, `already` also carries `accountUrl` (sign in on BrewPage to vote with an account).
+        A refused vote stores nothing and answers the generic `403` `VOTE_REFUSED`.
+      tags: [partner-votes]
+      parameters:
+        - $ref: '#/components/parameters/PartnerClientIp'
+        - $ref: '#/components/parameters/PartnerClientUa'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/VoteRequest'}
+            examples:
+              partnerAccount:
+                value: {actor: {kind: partner_account, id: 'ya:6f1c2a9e-1b2d-4c3e-9f00-1a2b3c4d5e6f'}, proof: session, surface: yasna_app, attrs: {accountCreatedAt: '2026-11-02T10:00:00Z'}}
+              anonNetwork:
+                value: {actor: {kind: anon_network}, proof: turnstile, surface: yasna_entry_page}
+      responses:
+        '200':
+          description: The vote, new (`counted`) or existing in this window (`already`)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/VoteResult'}
+              examples:
+                counted: {$ref: '#/components/examples/VoteCounted'}
+                already: {$ref: '#/components/examples/VoteAlreadyAnon'}
+        '400':
+          description: Missing client IP or actor, or a malformed body
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+              examples:
+                clientIpRequired: {$ref: '#/components/examples/ClientIpRequired'}
+                actorRequired: {$ref: '#/components/examples/ActorRequired'}
+                engagementInvalid:
+                  value: {status: 400, error: Bad Request, message: actor.kind must be partner_account or anon_network., timestamp: '2026-12-06T12:00:00Z', code: ENGAGEMENT_INVALID}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/VoteForbidden'}
+        '404': {$ref: '#/components/responses/TargetNotFound'}
+        '409': {$ref: '#/components/responses/VoteConflict'}
+        '429': {$ref: '#/components/responses/LikeRateLimited'}
+    delete:
+      operationId: partnerVoteDelete
+      summary: V2 a vote is final
+      description: Always `405` `VOTE_FINAL`; removing a vote is a void (V5).
+      tags: [partner-votes]
+      responses:
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/PartnerDisabled'}
+        '404': {$ref: '#/components/responses/SwitchOff'}
+        '405': {$ref: '#/components/responses/VoteFinal'}
+        '429': {$ref: '#/components/responses/PartnerRateLimited'}
+  /api/partner/v1/votes:
+    get:
+      operationId: listPartnerVotes
+      summary: V4 list vote events
+      description: Events of your campaigns and entries only, ordered by (`at`, `eventId`); `next` is the `cursor` of the next page, null on the last. An unknown or foreign `campaign` answers `404` `CAMPAIGN_UNAVAILABLE`.
+      tags: [partner-votes]
+      parameters:
+        - $ref: '#/components/parameters/CampaignQuery'
+        - $ref: '#/components/parameters/PublicationQuery'
+        - {name: actorKey, in: query, required: false, schema: {$ref: '#/components/schemas/VoteKey'}}
+        - {name: networkKey, in: query, required: false, schema: {$ref: '#/components/schemas/VoteKey'}}
+        - {name: actorKind, in: query, required: false, schema: {type: string, enum: [anon_network, bp_account, partner_account]}}
+        - {name: status, in: query, required: false, schema: {type: string, enum: [counted, voided]}}
+        - {name: source, in: query, required: false, schema: {type: string, enum: [bp_badge, bp_account_ui, partner]}}
+        - {name: windowId, in: query, required: false, description: '`YYYY-MM-DD` or `season`', schema: {type: string}}
+        - {name: since, in: query, required: false, description: '`at` from (inclusive)', schema: {type: string, format: date-time}}
+        - {name: until, in: query, required: false, description: '`at` before (exclusive)', schema: {type: string, format: date-time}}
+        - {name: cursor, in: query, required: false, description: '`next` of the previous page', schema: {type: string}}
+        - {name: limit, in: query, required: false, description: 'Page size 1-500, default 100', schema: {type: integer, minimum: 1, maximum: 500, default: 100}}
+      responses:
+        '200':
+          description: One page of vote events
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/VotePage'}
+              examples:
+                page:
+                  value:
+                    items:
+                      - eventId: 0193f2a4-7c1e-7b3a-9d2e-5f6a7b8c9d0e
+                        campaign: apps-2026
+                        publication: {type: site, namespace: yasna, id: Ab3dE5gH9k}
+                        at: '2026-12-16T09:30:00Z'
+                        windowId: '2026-12-16'
+                        source: partner
+                        surface: yasna_app
+                        actorKind: partner_account
+                        actorKey: d8d15044cac756439413aaa60e3fa5cf7e7c500a6433f9512c1700b7f7fc0a95
+                        actor: ya:6f1c2a9e-1b2d-4c3e-9f00-1a2b3c4d5e6f
+                        networkKey: cc37ab04320ed53b425d10befec602efb3daf51ca59adb32e4538a2364b90c16
+                        net: {orgClass: null, country: PT}
+                        proof: session
+                        status: counted
+                        voidReason: null
+                        voidedBy: null
+                        voidedAt: null
+                        voidOp: null
+                        policyVersion: 1
+                      - eventId: 0193f2a5-0a1b-7c2d-8e3f-4a5b6c7d8e9f
+                        campaign: apps-2026
+                        publication: {type: site, namespace: yasna, id: Ab3dE5gH9k}
+                        at: '2026-12-16T09:31:00Z'
+                        windowId: '2026-12-16'
+                        source: bp_badge
+                        surface: null
+                        actorKind: anon_network
+                        actorKey: cc37ab04320ed53b425d10befec602efb3daf51ca59adb32e4538a2364b90c16
+                        actor: null
+                        networkKey: cc37ab04320ed53b425d10befec602efb3daf51ca59adb32e4538a2364b90c16
+                        net: {orgClass: hosting, country: DE}
+                        proof: turnstile
+                        status: voided
+                        voidReason: fraud_network
+                        voidedBy: partner
+                        voidedAt: '2026-12-16T10:00:00Z'
+                        voidOp: 0193f2d0-3c4d-7e5f-8a60-7b8c9d0e1f2a
+                        policyVersion: 1
+                    next: eyJhdCI6IjIwMjYtMTItMTZUMDk6MzE6MDBaIn0
+        '400': {$ref: '#/components/responses/LedgerInvalid'}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/PartnerDisabled'}
+        '404': {$ref: '#/components/responses/CampaignNotFound'}
+        '429': {$ref: '#/components/responses/LedgerRateLimited'}
+  /api/partner/v1/votes/summary:
+    get:
+      operationId: summarizePartnerVotes
+      summary: V4 vote totals grouped by one key
+      description: |-
+        Your campaigns and entries only. `key` per `groupBy`: `publication` = `type/ns/id`, `network` = a `networkKey`, `actor` = an `actorKey`, `source` = the source, `hour` = the hour start (date-time), `day` = `YYYY-MM-DD` (UTC).
+      tags: [partner-votes]
+      parameters:
+        - $ref: '#/components/parameters/CampaignQuery'
+        - {name: groupBy, in: query, required: true, schema: {type: string, enum: [publication, network, actor, source, hour, day]}}
+        - $ref: '#/components/parameters/PublicationQuery'
+      responses:
+        '200':
+          description: Totals per key
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SummaryList'}
+              examples:
+                byPublication:
+                  value:
+                    items:
+                      - {key: site/yasna/Ab3dE5gH9k, counted: 41, voided: 3, firstAt: '2026-12-06T17:20:00Z', lastAt: '2026-12-16T09:30:00Z'}
+        '400': {$ref: '#/components/responses/LedgerInvalid'}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/PartnerDisabled'}
+        '404': {$ref: '#/components/responses/CampaignNotFound'}
+        '429': {$ref: '#/components/responses/LedgerRateLimited'}
+  /api/partner/v1/votes/void:
+    post:
+      operationId: voidPartnerVotes
+      summary: V5 void votes
+      description: |-
+        Voids the selected counted votes of your campaigns and entries (exactly one selector: `eventIds`, a `publication` with optional `actorKey`, `networkKey`, `since`, `until`, or a `flagId`); counts are recomputed at commit. An empty selector is `400` `ENGAGEMENT_INVALID`.
+        A voided actor or network may vote again in a later window (a ban stops later windows). Same `Idempotency-Key` and body answer the first result; a different body is `409` `IDEMPOTENCY_KEY_REUSED`.
+      tags: [partner-votes]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/VoidRequest'}
+            examples:
+              byEvents:
+                value: {selector: {eventIds: [0193f2a4-7c1e-7b3a-9d2e-5f6a7b8c9d0e]}, reason: self_like, operator: moderator-7}
+              byNetwork:
+                value: {selector: {publication: site/yasna/Ab3dE5gH9k, networkKey: cc37ab04320ed53b425d10befec602efb3daf51ca59adb32e4538a2364b90c16, since: '2026-12-16T00:00:00Z'}, reason: fraud_network, note: Burst from one network.}
+              byFlag:
+                value: {selector: {flagId: 0193f2c0-2b3c-7d4e-8f50-6a7b8c9d0e1f}, reason: fraud_network}
+      responses:
+        '200':
+          description: The void operation and the likes after it
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OpResult'}
+              examples:
+                voided:
+                  value: {opId: 0193f2d0-3c4d-7e5f-8a60-7b8c9d0e1f2a, affected: 12, likesByPublication: [{publication: {type: site, namespace: yasna, id: Ab3dE5gH9k}, likes: 29}]}
+        '400': {$ref: '#/components/responses/LedgerInvalid'}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/PartnerDisabled'}
+        '404': {$ref: '#/components/responses/SwitchOff'}
+        '409': {$ref: '#/components/responses/IdempotencyKeyReused'}
+        '429': {$ref: '#/components/responses/LedgerRateLimited'}
+  /api/partner/v1/votes/restore:
+    post:
+      operationId: restorePartnerVotes
+      summary: V5 restore voided votes
+      description: |-
+        Restores one of your own void operations (`opId`) or listed events (`eventIds`); you restore only your own operations, so votes voided by BrewPage are `skipped`. Same `Idempotency-Key` and body answer the first result; a different body is `409` `IDEMPOTENCY_KEY_REUSED`.
+      tags: [partner-votes]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RestoreRequest'}
+            examples:
+              byOp:
+                value: {opId: 0193f2d0-3c4d-7e5f-8a60-7b8c9d0e1f2a, note: Checked, a school network., operator: moderator-7}
+              byEvents:
+                value: {eventIds: [0193f2a4-7c1e-7b3a-9d2e-5f6a7b8c9d0e]}
+      responses:
+        '200':
+          description: The restore operation
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OpResult'}
+              examples:
+                restored:
+                  value: {opId: 0193f2e0-4d5e-7f60-8b70-8c9d0e1f2a3b, affected: 11, skipped: 1}
+        '400': {$ref: '#/components/responses/LedgerInvalid'}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/PartnerDisabled'}
+        '404': {$ref: '#/components/responses/SwitchOff'}
+        '409': {$ref: '#/components/responses/IdempotencyKeyReused'}
+        '429': {$ref: '#/components/responses/LedgerRateLimited'}
+  /api/partner/v1/votes/flags:
+    get:
+      operationId: listPartnerVoteFlags
+      summary: V6 list vote flags
+      description: Read-only signals BrewPage raises on your campaigns; a flag never voids anything by itself (void with `selector.flagId`). Unknown or foreign `campaign` answers `404` `CAMPAIGN_UNAVAILABLE`.
+      tags: [partner-votes]
+      parameters:
+        - $ref: '#/components/parameters/CampaignQuery'
+        - {name: state, in: query, required: false, schema: {type: string, enum: [open, dismissed, actioned]}}
+        - {name: cursor, in: query, required: false, description: '`next` of the previous page', schema: {type: string}}
+        - {name: limit, in: query, required: false, description: 'Page size 1-500, default 100', schema: {type: integer, minimum: 1, maximum: 500, default: 100}}
+      responses:
+        '200':
+          description: One page of flags
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FlagPage'}
+              examples:
+                page:
+                  value:
+                    items:
+                      - id: 0193f2c0-2b3c-7d4e-8f50-6a7b8c9d0e1f
+                        signal: burst
+                        signalVersion: 1
+                        severity: high
+                        scope: {kind: network, publication: {type: site, namespace: yasna, id: Ab3dE5gH9k}, networkKey: cc37ab04320ed53b425d10befec602efb3daf51ca59adb32e4538a2364b90c16}
+                        evidence: {eventsN: 12}
+                        firstSeen: '2026-12-16T09:00:00Z'
+                        lastSeen: '2026-12-16T09:40:00Z'
+                        state: open
+                    next: null
+        '400': {$ref: '#/components/responses/LedgerInvalid'}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/PartnerDisabled'}
+        '404': {$ref: '#/components/responses/CampaignNotFound'}
+        '429': {$ref: '#/components/responses/LedgerRateLimited'}
+  /api/partner/v1/campaigns/{slug}/bans:
+    parameters:
+      - $ref: '#/components/parameters/Slug'
+    get:
+      operationId: listPartnerVoteBans
+      summary: V7 list a campaign's bans
+      tags: [partner-votes]
+      responses:
+        '200':
+          description: Active bans
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BanList'}
+              examples:
+                list:
+                  value:
+                    items:
+                      - {key: cc37ab04320ed53b425d10befec602efb3daf51ca59adb32e4538a2364b90c16, keyKind: network, reason: Vote farm network., at: '2026-12-16T10:05:00Z'}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/PartnerDisabled'}
+        '404': {$ref: '#/components/responses/CampaignNotFound'}
+        '429': {$ref: '#/components/responses/LedgerRateLimited'}
+  /api/partner/v1/campaigns/{slug}/bans/{key}:
+    parameters:
+      - $ref: '#/components/parameters/Slug'
+      - $ref: '#/components/parameters/BanKey'
+    put:
+      operationId: banPartnerVoteKey
+      summary: V7 ban an actor or network key in a campaign
+      description: '`key` is an `actorKey` or `networkKey` returned by V4. A ban stops the key voting in later windows of the campaign; void past votes with V5.'
+      tags: [partner-votes]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/BanRequest'}
+            examples:
+              ban:
+                value: {reason: Vote farm network., operator: moderator-7}
+      responses:
+        '200':
+          description: The ban
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Ban'}
+              examples:
+                ban: {$ref: '#/components/examples/Ban'}
+        '400': {$ref: '#/components/responses/LedgerInvalid'}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/PartnerDisabled'}
+        '404': {$ref: '#/components/responses/CampaignNotFound'}
+        '429': {$ref: '#/components/responses/LedgerRateLimited'}
+    delete:
+      operationId: unbanPartnerVoteKey
+      summary: V7 lift a ban
+      description: Idempotent; later windows accept the key again.
+      tags: [partner-votes]
+      responses:
+        '204': {description: No ban on the key}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/PartnerDisabled'}
+        '404': {$ref: '#/components/responses/CampaignNotFound'}
+        '429': {$ref: '#/components/responses/LedgerRateLimited'}
+  /api/partner/v1/campaigns/{slug}/disqualifications/{type}/{ns}/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Slug'
+      - $ref: '#/components/parameters/Type'
+      - $ref: '#/components/parameters/Ns'
+      - $ref: '#/components/parameters/Id'
+    put:
+      operationId: disqualifyPartnerEntry
+      summary: V8 disqualify an entry
+      description: Voids the entry's counted votes in the campaign (reason `entry_disqualified`) as one operation; new votes on it answer `409` `VOTES_CLOSED`.
+      tags: [partner-votes]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DisqualifyRequest'}
+            examples:
+              disqualify:
+                value: {reason: Copied entry., operator: moderator-7}
+      responses:
+        '200':
+          description: The disqualify operation
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OpResult'}
+              examples:
+                disqualified:
+                  value: {opId: 0193f2f0-5e6f-7a70-8c80-9d0e1f2a3b4c, affected: 41}
+        '400': {$ref: '#/components/responses/LedgerInvalid'}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/PartnerDisabled'}
+        '404': {$ref: '#/components/responses/CampaignTargetNotFound'}
+        '429': {$ref: '#/components/responses/LedgerRateLimited'}
+    delete:
+      operationId: requalifyPartnerEntry
+      summary: V8 requalify an entry
+      description: Restores the disqualify operation's votes and reopens voting on the entry.
+      tags: [partner-votes]
+      responses:
+        '200':
+          description: The restore operation
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OpResult'}
+              examples:
+                requalified:
+                  value: {opId: 0193f300-6f70-7b80-8d90-0e1f2a3b4c5d, affected: 41, skipped: 0}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/PartnerDisabled'}
+        '404': {$ref: '#/components/responses/CampaignTargetNotFound'}
+        '429': {$ref: '#/components/responses/LedgerRateLimited'}
 components:
   securitySchemes:
     PartnerKey:
@@ -577,8 +1068,50 @@ components:
       name: X-Partner-Client-Ip
       in: header
       required: true
-      description: The visitor's public IP address, one IPv4 or IPv6 literal; one like per visitor network (IPv4 address or IPv6 /64). Redacted in logs.
+      description: The visitor's public IP address, one IPv4 or IPv6 literal; one vote per visitor network per window (the UTC day for campaign entries); a vote is final. A network is an IPv4 address or IPv6 /64. Redacted in logs.
       schema: {type: string}
+    PartnerClientIp:
+      name: X-Partner-Client-Ip
+      in: header
+      required: false
+      description: 'The visitor''s public IP address, one IPv4 or IPv6 literal, sent once (else `400` `CLIENT_IP_REQUIRED`). V2: required for `anon_network`, recommended otherwise; E2: adds the network''s vote state. Redacted in logs.'
+      schema: {type: string}
+    PartnerClientUa:
+      name: X-Partner-Client-Ua
+      in: header
+      required: false
+      description: The visitor's User-Agent, optional; only its browser family is stored. Redacted in logs.
+      schema: {type: string}
+    Slug:
+      name: slug
+      in: path
+      required: true
+      description: Campaign slug, yours
+      schema: {$ref: '#/components/schemas/CampaignSlug'}
+    BanKey:
+      name: key
+      in: path
+      required: true
+      description: An `actorKey` or `networkKey` returned by V4
+      schema: {$ref: '#/components/schemas/VoteKey'}
+    CampaignQuery:
+      name: campaign
+      in: query
+      required: false
+      description: Campaign slug (yours); unknown or foreign answers `404` `CAMPAIGN_UNAVAILABLE`
+      schema: {$ref: '#/components/schemas/CampaignSlug'}
+    PublicationQuery:
+      name: publication
+      in: query
+      required: false
+      description: One publication as `type/ns/id`
+      schema: {$ref: '#/components/schemas/PublicationPath'}
+    IdempotencyKeyRequired:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: V5 (required; missing is `400` `ENGAGEMENT_INVALID`); stored per partner, the same key and body answer the first result, a different body `409` `IDEMPOTENCY_KEY_REUSED`. Redacted in logs.
+      schema: {type: string, pattern: '^[A-Za-z0-9._-]{1,64}$'}
     PartnerUser:
       name: X-Partner-User
       in: header
@@ -589,7 +1122,7 @@ components:
       name: Idempotency-Key
       in: header
       required: false
-      description: E7 only (F1, F22); stored per partner, a repeat with the same key answers the first result (201 + the same item) whatever its body. Redacted in logs.
+      description: E7 (optional, F1, F22); stored per partner, a repeat with the same key answers the first result (201 + the same item) whatever its body. Redacted in logs.
       schema: {type: string, pattern: '^[A-Za-z0-9._-]{1,64}$'}
   headers:
     RetryAfter:
@@ -631,6 +1164,11 @@ components:
             - {type: 'null'}
           description: '`null` = `off`'
         keepUntil: {type: string, format: date-time, description: Write-only forward keep target}
+        campaign:
+          oneOf:
+            - {$ref: '#/components/schemas/CampaignSlug'}
+            - {type: 'null'}
+          description: 'v1: bind the entry to one of your campaigns; `null` unbinds. Unknown or foreign slug: `404` `CAMPAIGN_UNAVAILABLE`'
     EngagementDefaults:
       type: object
       required: [badge, likes, comments]
@@ -701,6 +1239,14 @@ components:
             account: {type: integer, minimum: 0}
             visitor: {type: integer, minimum: 0}
         liked: {type: boolean, description: Only when the request names an actor}
+        voted: {type: boolean, description: 'Votes on, with `actor` or `X-Partner-Client-Ip`: a vote in the current window by that actor or the network'}
+        votedBy:
+          type: [string, 'null']
+          x-extensible-enum: [actor, network]
+          description: 'With `voted`: who voted (`actor`, `network`) or null. Open list'
+        window: {$ref: '#/components/schemas/Window'}
+        windowId: {$ref: '#/components/schemas/WindowId'}
+        nextAt: {type: [string, 'null'], format: date-time, description: 'When voted: start of the next window; null when none'}
         comments:
           type: object
           required: [n, open]
@@ -795,6 +1341,300 @@ components:
       properties:
         likes: {type: integer, minimum: 0, description: Likes moved or removed}
         comments: {type: integer, minimum: 0, description: Comments moved or removed}
+    CampaignSlug:
+      type: string
+      pattern: '^[a-z0-9-]{3,32}$'
+    PublicationPath:
+      type: string
+      pattern: '^(html|site|file|json)/[^/]+/[A-Za-z0-9]{10}$'
+      description: '`type/ns/id` of one publication'
+    VoteKey:
+      type: string
+      pattern: '^[0-9a-f]{64}$'
+      description: Per-partner key (HMAC-SHA256 hex) of an actor or a visitor network; never joinable across partners
+    Window:
+      type: string
+      x-extensible-enum: [day, season]
+      description: '`day` = UTC calendar day; `season` = one per liker outside campaigns. Open list'
+    WindowId:
+      type: string
+      description: '`YYYY-MM-DD` (UTC) for `day`, `season` for `season`'
+    ActorKind:
+      type: string
+      x-extensible-enum: [anon_network, bp_account, partner_account]
+      description: Open list
+    Campaign:
+      type: object
+      required: [slug, startsAt, endsAt, status, retentionUntil, policy]
+      properties:
+        slug: {$ref: '#/components/schemas/CampaignSlug'}
+        startsAt: {type: string, format: date-time}
+        endsAt: {type: string, format: date-time}
+        status: {type: string, x-extensible-enum: [open, closed], description: Open list}
+        retentionUntil: {type: string, format: date-time, description: Ledger data kept until (campaign `endsAt` + 90 days)}
+        policy:
+          type: object
+          required: [version, windows, rules]
+          properties:
+            version: {type: integer, minimum: 0}
+            windows:
+              type: object
+              description: Window per actor kind (keys and values open)
+              additionalProperties: {$ref: '#/components/schemas/Window'}
+            rules:
+              type: array
+              description: Rule names, open list (e.g. time_window, deny_list, unique, rate)
+              items: {type: string}
+    CampaignRequest:
+      type: object
+      required: [startsAt, endsAt]
+      properties:
+        startsAt: {type: string, format: date-time}
+        endsAt: {type: string, format: date-time, description: After startsAt}
+    CampaignList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/Campaign'}
+    VoteRequest:
+      type: object
+      required: [actor, proof]
+      properties:
+        actor:
+          type: object
+          required: [kind]
+          properties:
+            kind: {type: string, enum: [partner_account, anon_network], description: '`bp_account` from a partner is `400`'}
+            id:
+              allOf:
+                - {$ref: '#/components/schemas/Actor'}
+              description: 'Required with `partner_account` (E3 actor rules); not sent with `anon_network`'
+        proof: {type: string, enum: [session, turnstile, none], description: How the partner verified the voter}
+        surface: {type: string, pattern: '^[a-z_]{1,24}$', description: Where the vote was cast in the partner's app}
+        attrs:
+          type: object
+          description: 'Untrusted hints; allowlist: `accountCreatedAt`'
+          properties:
+            accountCreatedAt: {type: string, format: date-time}
+    VoteResult:
+      type: object
+      required: [outcome, eventId, votedAt, liked, likes, window, windowId, nextAt]
+      properties:
+        outcome: {type: string, x-extensible-enum: [counted, already], description: '`counted` = new vote; `already` = a vote exists in this window (counted or voided). Open list'}
+        eventId: {type: string, format: uuid, description: UUIDv7 of the new or existing event}
+        votedAt: {type: string, format: date-time}
+        liked: {type: boolean}
+        likes: {type: integer, minimum: 0, description: 'Counted votes of the publication, all sources'}
+        window: {$ref: '#/components/schemas/Window'}
+        windowId: {$ref: '#/components/schemas/WindowId'}
+        nextAt: {type: [string, 'null'], format: date-time, description: Start of the next window; null when none (season, or at or after campaign `endsAt`)}
+        accountUrl: {type: string, format: uri, description: 'Only `already` for `anon_network`: BrewPage page to vote with an account'}
+    LikeVoteResult:
+      description: 'E3/E10 PUT: `VoteResult` while votes are on, `LikeState` while off'
+      anyOf:
+        - {$ref: '#/components/schemas/VoteResult'}
+        - {$ref: '#/components/schemas/LikeState'}
+    VisitorVoteState:
+      type: object
+      required: [liked, likes, voted, votedBy, window, windowId, nextAt]
+      properties:
+        liked: {type: boolean, description: Equals `voted`}
+        likes: {type: integer, minimum: 0}
+        voted: {type: boolean, description: A vote in the current window by the network}
+        votedBy: {type: [string, 'null'], x-extensible-enum: [actor, network], description: Open list}
+        window: {$ref: '#/components/schemas/Window'}
+        windowId: {$ref: '#/components/schemas/WindowId'}
+        nextAt: {type: [string, 'null'], format: date-time, description: 'When voted: start of the next window; null otherwise or when none'}
+    VisitorLikeState:
+      description: 'E10 GET: `VisitorVoteState` while votes are on, `LikeState` while off'
+      anyOf:
+        - {$ref: '#/components/schemas/VisitorVoteState'}
+        - {$ref: '#/components/schemas/LikeState'}
+    VoteRow:
+      type: object
+      required: [eventId, campaign, publication, at, windowId, source, surface, actorKind, actorKey, actor, networkKey, net, proof, status, voidReason, voidedBy, voidedAt, voidOp, policyVersion]
+      properties:
+        eventId: {type: string, format: uuid}
+        campaign: {type: [string, 'null'], description: Campaign slug; null for non-campaign likes}
+        publication: {$ref: '#/components/schemas/PublicationRef'}
+        at: {type: string, format: date-time}
+        windowId: {$ref: '#/components/schemas/WindowId'}
+        source: {type: string, x-extensible-enum: [bp_badge, bp_account_ui, partner], description: Open list}
+        surface: {type: [string, 'null'], description: 'Partner surface, `legacy` for likes before the ledger, or null'}
+        actorKind: {$ref: '#/components/schemas/ActorKind'}
+        actorKey: {$ref: '#/components/schemas/VoteKey'}
+        actor:
+          oneOf:
+            - {$ref: '#/components/schemas/Actor'}
+            - {type: 'null'}
+          description: 'Only for `partner_account` of your own partner; null otherwise and after purge'
+        networkKey:
+          oneOf:
+            - {$ref: '#/components/schemas/VoteKey'}
+            - {type: 'null'}
+        net:
+          type: object
+          required: [orgClass, country]
+          description: The only network facts shared
+          properties:
+            orgClass: {type: [string, 'null'], description: 'Organisation class of the network, open list (e.g. hosting, vpn, tor); null when not known'}
+            country: {type: [string, 'null'], description: 'ISO 3166-1 alpha-2; null when not known'}
+        proof: {type: [string, 'null'], x-extensible-enum: [session, turnstile, none], description: Open list}
+        status: {type: string, x-extensible-enum: [counted, voided], description: Open list}
+        voidReason: {type: [string, 'null'], x-extensible-enum: [fraud_network, fraud_actor, self_like, merged_duplicate, entry_disqualified, operator, withdrawn], description: Open list}
+        voidedBy: {type: [string, 'null'], description: 'Who voided (e.g. `partner`, `brewpage`); open list'}
+        voidedAt: {type: [string, 'null'], format: date-time}
+        voidOp: {type: [string, 'null'], description: '`opId` of the void operation'}
+        policyVersion: {type: integer, minimum: 0, description: '`0` for likes before the ledger'}
+    VotePage:
+      type: object
+      required: [items, next]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/VoteRow'}
+        next: {type: [string, 'null'], description: Cursor of the next page; null on the last}
+    SummaryRow:
+      type: object
+      required: [key, counted, voided, firstAt, lastAt]
+      properties:
+        key: {type: string}
+        counted: {type: integer, minimum: 0}
+        voided: {type: integer, minimum: 0}
+        firstAt: {type: string, format: date-time}
+        lastAt: {type: string, format: date-time}
+    SummaryList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/SummaryRow'}
+    VoidReason:
+      type: string
+      enum: [fraud_network, fraud_actor, self_like, merged_duplicate, entry_disqualified, operator]
+    VoidRequest:
+      type: object
+      required: [selector, reason]
+      properties:
+        selector:
+          oneOf:
+            - type: object
+              required: [eventIds]
+              additionalProperties: false
+              properties:
+                eventIds:
+                  type: array
+                  minItems: 1
+                  items: {type: string, format: uuid}
+            - type: object
+              required: [publication]
+              additionalProperties: false
+              properties:
+                publication: {$ref: '#/components/schemas/PublicationPath'}
+                actorKey: {$ref: '#/components/schemas/VoteKey'}
+                networkKey: {$ref: '#/components/schemas/VoteKey'}
+                since: {type: string, format: date-time}
+                until: {type: string, format: date-time}
+            - type: object
+              required: [flagId]
+              additionalProperties: false
+              properties:
+                flagId: {type: string}
+        reason: {$ref: '#/components/schemas/VoidReason'}
+        note: {type: string}
+        operator: {type: string, description: Your operator's label, kept with the operation}
+    RestoreRequest:
+      type: object
+      oneOf:
+        - required: [opId]
+        - required: [eventIds]
+      properties:
+        opId: {type: string}
+        eventIds:
+          type: array
+          minItems: 1
+          items: {type: string, format: uuid}
+        note: {type: string}
+        operator: {type: string}
+    OpResult:
+      type: object
+      required: [opId, affected]
+      properties:
+        opId: {type: string}
+        affected: {type: integer, minimum: 0, description: Votes changed}
+        skipped: {type: integer, minimum: 0, description: 'Restore: votes not restored (not your own operation)'}
+        likesByPublication:
+          type: array
+          description: 'Void: likes after the operation'
+          items:
+            type: object
+            required: [publication, likes]
+            properties:
+              publication: {$ref: '#/components/schemas/PublicationRef'}
+              likes: {type: integer, minimum: 0}
+    Flag:
+      type: object
+      required: [id, signal, signalVersion, severity, scope, evidence, firstSeen, lastSeen, state]
+      properties:
+        id: {type: string}
+        signal: {type: string, x-extensible-enum: [ratio, burst, attr_match], description: Open list}
+        signalVersion: {type: integer, minimum: 0}
+        severity: {type: string, x-extensible-enum: [low, medium, high], description: Open list}
+        scope:
+          type: object
+          required: [kind]
+          properties:
+            kind: {type: string, x-extensible-enum: [entry, network, event], description: Open list}
+            publication: {$ref: '#/components/schemas/PublicationRef'}
+            networkKey: {$ref: '#/components/schemas/VoteKey'}
+            eventId: {type: string, format: uuid}
+        evidence:
+          type: object
+          required: [eventsN]
+          properties:
+            eventsN: {type: integer, minimum: 0}
+            orgClass: {type: string}
+        firstSeen: {type: string, format: date-time}
+        lastSeen: {type: string, format: date-time}
+        state: {type: string, x-extensible-enum: [open, dismissed, actioned], description: Open list}
+    FlagPage:
+      type: object
+      required: [items, next]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/Flag'}
+        next: {type: [string, 'null']}
+    Ban:
+      type: object
+      required: [key, keyKind, reason, at]
+      properties:
+        key: {$ref: '#/components/schemas/VoteKey'}
+        keyKind: {type: string, x-extensible-enum: [actor, network], description: Open list}
+        reason: {type: string}
+        at: {type: string, format: date-time}
+    BanList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/Ban'}
+    BanRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason: {type: string, minLength: 1}
+        operator: {type: string, description: Your operator's label}
+    DisqualifyRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason: {type: string, minLength: 1}
+        operator: {type: string, description: Your operator's label}
     PublishNotice:
       properties:
         code:
@@ -922,6 +1762,29 @@ components:
       value: {status: 404, error: Not Found, message: Publication is unavailable, timestamp: '2026-12-06T12:00:00Z', code: PUBLICATION_UNAVAILABLE}
     CommentsSwitchedOff:
       value: {status: 503, error: Service Unavailable, message: Comments aren't available right now., timestamp: '2026-12-06T12:00:00Z', retryAfterSeconds: 60, code: COMMENTS_UNAVAILABLE}
+    ClientIpRequired:
+      value: {status: 400, error: Bad Request, message: Send the visitor's public IP in X-Partner-Client-Ip once., timestamp: '2026-12-06T12:00:00Z', code: CLIENT_IP_REQUIRED}
+    CampaignUnavailable:
+      summary: Unknown or another partner's campaign
+      value: {status: 404, error: Not Found, message: Campaign is unavailable., timestamp: '2026-12-06T12:00:00Z', code: CAMPAIGN_UNAVAILABLE}
+    LikesClosed:
+      value: {status: 409, error: Conflict, message: Likes are closed on this publication., timestamp: '2026-12-06T12:00:00Z', code: LIKES_CLOSED}
+    Campaign:
+      value:
+        slug: apps-2026
+        startsAt: '2026-12-06T17:12:00Z'
+        endsAt: '2026-12-30T20:59:00Z'
+        status: open
+        retentionUntil: '2027-03-30T20:59:00Z'
+        policy: {version: 1, windows: {anon_network: day, bp_account: day, partner_account: day}, rules: [time_window, deny_list, unique, rate]}
+    VoteCounted:
+      summary: New vote in today's window
+      value: {outcome: counted, eventId: 0193f2a4-7c1e-7b3a-9d2e-5f6a7b8c9d0e, votedAt: '2026-12-16T09:30:00Z', liked: true, likes: 42, window: day, windowId: '2026-12-16', nextAt: '2026-12-17T00:00:00Z'}
+    VoteAlreadyAnon:
+      summary: The network already voted today (anon_network)
+      value: {outcome: already, eventId: 0193f2a5-0a1b-7c2d-8e3f-4a5b6c7d8e9f, votedAt: '2026-12-16T08:02:00Z', liked: true, likes: 42, window: day, windowId: '2026-12-16', nextAt: '2026-12-17T00:00:00Z', accountUrl: 'https://account.brewpage.app/vote/yasna/Ab3dE5gH9k'}
+    Ban:
+      value: {key: cc37ab04320ed53b425d10befec602efb3daf51ca59adb32e4538a2364b90c16, keyKind: network, reason: Vote farm network., at: '2026-12-16T10:05:00Z'}
   responses:
     AuthFailed:
       description: Key missing, unknown or revoked, or a console session
@@ -939,14 +1802,14 @@ components:
           examples:
             partnerDisabled: {$ref: '#/components/examples/PartnerDisabled'}
     SwitchOff:
-      description: Engagement switched off (no code)
+      description: Engagement switched off, or votes switched off on a v1 route (no code)
       content:
         application/json:
           schema: {$ref: '#/components/schemas/ErrorResponse'}
           examples:
             switchOff: {$ref: '#/components/examples/SwitchOff'}
     TargetNotFound:
-      description: No such publication in scope, not eligible for the call (same answer), or engagement switched off (no code)
+      description: No such publication in scope, not eligible for the call (same answer), or engagement (on v1 routes, votes) switched off (no code)
       content:
         application/json:
           schema: {$ref: '#/components/schemas/ErrorResponse'}
@@ -963,7 +1826,7 @@ components:
           examples:
             partnerRateLimited: {$ref: '#/components/examples/PartnerRateLimited'}
     LikeRateLimited:
-      description: Per-actor like caps (F4) or the per-partner bucket; wait Retry-After
+      description: Per-actor like caps (F4; V2 anon_network per network) or the per-partner bucket; wait Retry-After
       headers:
         Retry-After: {$ref: '#/components/headers/RetryAfter'}
       content:
@@ -990,16 +1853,110 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/ErrorResponse'}
           examples:
-            clientIpRequired:
-              value: {status: 400, error: Bad Request, message: Send the visitor's public IP in X-Partner-Client-Ip once., timestamp: '2026-12-06T12:00:00Z', code: CLIENT_IP_REQUIRED}
+            clientIpRequired: {$ref: '#/components/examples/ClientIpRequired'}
     LikesClosed:
       description: Likes are not open on this publication (`likes:false`)
       content:
         application/json:
           schema: {$ref: '#/components/schemas/ErrorResponse'}
           examples:
-            likesClosed:
-              value: {status: 409, error: Conflict, message: Likes are closed on this publication., timestamp: '2026-12-06T12:00:00Z', code: LIKES_CLOSED}
+            likesClosed: {$ref: '#/components/examples/LikesClosed'}
+    VoteConflict:
+      description: Likes are not open (`likes:false`), or (votes on) the entry is disqualified or its campaign closed
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          examples:
+            likesClosed: {$ref: '#/components/examples/LikesClosed'}
+            votesClosed:
+              value: {status: 409, error: Conflict, message: Voting is closed for this entry., timestamp: '2026-12-06T12:00:00Z', code: VOTES_CLOSED}
+    VoteForbidden:
+      description: Partner access paused, or (votes on) the vote is refused (generic; nothing is stored)
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          examples:
+            partnerDisabled: {$ref: '#/components/examples/PartnerDisabled'}
+            voteRefused:
+              value: {status: 403, error: Forbidden, message: This vote can't be counted., timestamp: '2026-12-06T12:00:00Z', code: VOTE_REFUSED}
+    VoteFinal:
+      description: A vote is final (votes on); removal is a void (V5)
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          examples:
+            voteFinal:
+              value: {status: 405, error: Method Not Allowed, message: A vote is final and can't be removed., timestamp: '2026-12-06T12:00:00Z', code: VOTE_FINAL}
+    CampaignNotFound:
+      description: Unknown or another partner's campaign, or votes switched off (no code)
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          examples:
+            campaignUnavailable: {$ref: '#/components/examples/CampaignUnavailable'}
+            switchOff: {$ref: '#/components/examples/SwitchOff'}
+    CampaignTargetNotFound:
+      description: Unknown or another partner's campaign, no such publication in scope, or votes switched off (no code)
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          examples:
+            campaignUnavailable: {$ref: '#/components/examples/CampaignUnavailable'}
+            publicationUnavailable: {$ref: '#/components/examples/PublicationUnavailable'}
+            switchOff: {$ref: '#/components/examples/SwitchOff'}
+    LedgerInvalid:
+      description: Malformed query or body (an empty selector, a missing `Idempotency-Key`)
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          examples:
+            engagementInvalid:
+              value: {status: 400, error: Bad Request, message: selector must name eventIds, a publication or a flagId., timestamp: '2026-12-06T12:00:00Z', code: ENGAGEMENT_INVALID}
+    LedgerRateLimited:
+      description: Per-partner ledger bucket (60 calls a minute); wait Retry-After
+      headers:
+        Retry-After: {$ref: '#/components/headers/RetryAfter'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          examples:
+            partnerRateLimited: {$ref: '#/components/examples/PartnerRateLimited'}
+    IdempotencyKeyReused:
+      description: The same `Idempotency-Key` with a different body
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          examples:
+            idempotencyKeyReused:
+              value: {status: 409, error: Conflict, message: This Idempotency-Key was used with a different body., timestamp: '2026-12-06T12:00:00Z', code: IDEMPOTENCY_KEY_REUSED}
+    Campaign:
+      description: The campaign
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Campaign'}
+          examples:
+            apps2026: {$ref: '#/components/examples/Campaign'}
+    LikeVoteResult:
+      description: 'Votes on: the V2 VoteResult; votes off: the like state'
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/LikeVoteResult'}
+          examples:
+            counted: {$ref: '#/components/examples/VoteCounted'}
+            votesOff:
+              value: {liked: true, likes: 42}
+    VisitorLikeState:
+      description: 'Votes on: the network''s vote state; votes off: the like state'
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/VisitorLikeState'}
+          examples:
+            voted:
+              value: {liked: true, likes: 42, voted: true, votedBy: network, window: day, windowId: '2026-12-16', nextAt: '2026-12-17T00:00:00Z'}
+            notVoted:
+              value: {liked: false, likes: 42, voted: false, votedBy: null, window: day, windowId: '2026-12-16', nextAt: null}
+            votesOff:
+              value: {liked: true, likes: 42}
     ActorRequired:
       description: Actor missing or not matching the actor pattern
       content:

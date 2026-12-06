@@ -141,8 +141,9 @@ A badge, likes, comments, a longer keep and counts for your users' publications,
 | `X-Partner-Key` | every engagement call | Your key. A console session gets `401` |
 | `X-Partner-Actor` | required: like, unlike, post a comment; optional: list comments, delete a comment | Your signed-in user who acts: your prefix and your stable id for that user, `^[a-z]{1,8}:[A-Za-z0-9._-]{1,64}$`, for example `ya:6f1c2a9e-1b2d-4c3e-9f00-1a2b3c4d5e6f`. It never creates a user and never goes into a path |
 | `X-Partner-User` | delete a comment | The publication owner's user value, as on the standard API |
-| `X-Partner-Client-Ip` | required: visitor like | The visitor's public IP address, one IPv4 or IPv6 address, sent once |
-| `Idempotency-Key` | post a comment, optional | 1-64 of `A-Z`, `a-z`, `0-9`, `.`, `_`, `-`; a repeat with the same key answers the first result |
+| `X-Partner-Client-Ip` | required: visitor like, vote by a visitor network; optional: counts, other votes | The visitor's public IP address, one IPv4 or IPv6 address, sent once |
+| `X-Partner-Client-Ua` | vote, optional | The visitor's browser User-Agent; only the browser family is kept |
+| `Idempotency-Key` | post a comment, optional; void and restore votes, required | 1-64 of `A-Z`, `a-z`, `0-9`, `.`, `_`, `-`; a repeat with the same key answers the first result |
 
 Where an actor is required (like, unlike, post a comment, merge, purge), one that is missing or does not match answers `400` `PARTNER_ACTOR_REQUIRED`; a bad `actor` in counts is `400` `ENGAGEMENT_INVALID`; on list and delete an `X-Partner-Actor` that does not match counts as none. Like every partner header, `X-Partner-Actor` and `Idempotency-Key` are kept out of logs.
 
@@ -156,9 +157,9 @@ Where an actor is required (like, unlike, post a comment, merge, purge), one tha
 | `PATCH …/engagement` | Set the fields you send: `badge`, `likes`, `comments`, `keepUntil` | The settings after the change |
 | `DELETE …/engagement` | Drop the publication's own settings: your defaults apply again | The resulting settings |
 | `POST /api/partner/publications/counts` | Counts of 1-100 publications | `{items, at}` |
-| `PUT …/like` | Like as `X-Partner-Actor` | `{liked, likes}` |
-| `DELETE …/like` | Remove the actor's like | `{liked, likes}` |
-| `PUT`, `DELETE`, `GET …/visitor-like` | Like, unlike or read the like of the visitor in `X-Partner-Client-Ip` | `{liked, likes}` |
+| `PUT …/like` | Like as `X-Partner-Actor` | `{liked, likes}`; with votes on, the vote result |
+| `DELETE …/like` | Remove the actor's like; with votes on, `405` `VOTE_FINAL` | `{liked, likes}` |
+| `PUT`, `DELETE`, `GET …/visitor-like` | Like, unlike or read the like of the visitor in `X-Partner-Client-Ip`; with votes on, `DELETE` is `405` `VOTE_FINAL` | `{liked, likes}`; with votes on, the vote result or vote state |
 | `GET …/comments?cursor=&limit=` | One page of comments | `{target, mode, count, items, next}` |
 | `POST …/comments` | Post a comment as `X-Partner-Actor` | `201`, the comment |
 | `DELETE …/comments/{cid}` | Delete a comment | `204` |
@@ -187,7 +188,7 @@ Reading counts never counts a view. An empty batch, more than 100 items or a bad
 
 **Likes.** One like per actor and publication, no human check: your signed-in user is the proof. While `likes` is `false` the like routes answer `409` `LIKES_CLOSED`; a `file` or `json` publication answers `404`. Each actor may change its likes 60 times an hour and add 30 new likes a day; past that `429` `LIKE_RATE_LIMITED` with `Retry-After`. Visitors like on the badge itself after a quick human check; their likes count as `visitor`.
 
-**Visitor likes.** For a visitor who is not signed in to your app, `PUT …/visitor-like` likes, `DELETE` unlikes (both safe to repeat) and `GET` reads the state, with the visitor's public IP in `X-Partner-Client-Ip`. One like per visitor network (an IPv4 address or an IPv6 /64), the same like the badge gives, counted as `visitor`. BrewPage runs no human check here: you verify the visitor. A missing, repeated or non-public IP is `400` `CLIENT_IP_REQUIRED`; `LIKES_CLOSED` and the `404` apply as above, and each network may change its likes 60 times an hour and add 30 new likes a day (`429` `LIKE_RATE_LIMITED`).
+**Visitor likes.** For a visitor who is not signed in to your app, `PUT …/visitor-like` likes, `DELETE` unlikes (both safe to repeat) and `GET` reads the state, with the visitor's public IP in `X-Partner-Client-Ip`. One vote per visitor network per window (the UTC day for campaign entries); a vote is final. A network is an IPv4 address or an IPv6 /64; the vote is the same one the badge gives, counted as `visitor`. BrewPage runs no human check here: you verify the visitor. A missing, repeated or non-public IP is `400` `CLIENT_IP_REQUIRED`; `LIKES_CLOSED` and the `404` apply as above, and each network may change its likes 60 times an hour and add 30 new likes a day (`429` `LIKE_RATE_LIMITED`).
 
 **Comments.**
 
@@ -228,6 +229,54 @@ curl -X PUT 'https://brewpage.app/api/partner/publications/site/yasna/Ab3dE5gH9k
 { "liked": true, "likes": 42 }
 ```
 
+### Votes
+
+Votes turn likes into a contest ledger. Until BrewPage announces them, every route below answers `404` and likes work as described above. With votes on:
+
+- **A vote is final.** One vote per actor, or per visitor network, and publication per window: the UTC day for entries of a campaign, a single window otherwise. `DELETE` on `…/like`, `…/visitor-like` and `…/vote` answers `405` `VOTE_FINAL`; a vote is removed only by a void.
+- `PUT …/like` and `PUT …/visitor-like` answer the vote result below (it keeps `liked` and `likes`); `GET …/visitor-like` adds `voted`, `votedBy`, `window`, `windowId`, `nextAt`. Counts items gain the same fields when you send `actor` or `X-Partner-Client-Ip`.
+- Keys you get back (`actorKey`, `networkKey`) are yours only: they never match another partner's. You never get an IP address, network owner or browser; `net` carries only `orgClass` and `country`.
+- Fields such as `outcome`, `source`, `signal`, `status` and `voidReason` are open lists: accept values you do not know. Answers carry `Cache-Control: private, no-store`.
+
+`/v1` = `/api/partner/v1`; `…` = `/publications/{type}/{namespace}/{id}`.
+
+| Method and path | What it does | Answer |
+|-----------------|--------------|--------|
+| `PUT /v1/campaigns/{slug}` | Create or change a campaign `{startsAt, endsAt}`; `slug` is `^[a-z0-9-]{3,32}$` | The campaign |
+| `GET /v1/campaigns/{slug}`, `GET /v1/campaigns` | One campaign, or `{items}` | `{slug, startsAt, endsAt, status, retentionUntil, policy}` |
+| `PATCH …/engagement` with `campaign` | Enter the publication in a campaign (`null` takes it out); its earlier likes inside the campaign dates join it | The settings |
+| `PUT /v1…/vote` | Cast a vote | The vote result |
+| `GET /v1/votes`, `GET /v1/votes/summary` | Vote events with filters; totals by `publication`, `network`, `actor`, `source`, `hour` or `day` | `{items, next}`; `{items}` |
+| `POST /v1/votes/void`, `POST /v1/votes/restore` | Void votes, restore your own voids | `{opId, affected, …}` |
+| `GET /v1/votes/flags` | Read-only flags BrewPage raises on a campaign | `{items, next}` |
+| `PUT`, `DELETE`, `GET /v1/campaigns/{slug}/bans/{key}` (`GET` without `{key}`) | Ban or unban an `actorKey` or `networkKey` for later windows; list bans | The ban; `204`; `{items}` |
+| `PUT`, `DELETE /v1/campaigns/{slug}/disqualifications/{type}/{namespace}/{id}` | Disqualify an entry (its votes are voided, new ones get `409` `VOTES_CLOSED`), or requalify it | `{opId, affected}` |
+
+**Vote.** Send `{"actor": {"kind": "partner_account", "id": "ya:…"}, "proof": "session", "surface": "yasna_app"}` for your signed-in user, or `{"actor": {"kind": "anon_network"}, "proof": "turnstile", "surface": "yasna_entry_page"}` with the visitor's IP in `X-Partner-Client-Ip`. `proof` is `session`, `turnstile` or `none`; `surface` is `^[a-z_]{1,24}$`; `attrs` takes only `accountCreatedAt`. The answer is `{outcome, eventId, votedAt, liked, likes, window, windowId, nextAt}`: `outcome` `counted` for a new vote, `already` when a vote exists in this window (its `eventId` and `votedAt`; for a visitor network also `accountUrl`, where the visitor can sign in and vote with an account). A `votedAt` at or after your first attempt is your own vote, so retries are safe. `nextAt` is when the next window opens (null when none). A refused vote stores nothing and answers `403` `VOTE_REFUSED`.
+
+**Ledger.** Campaigns and votes share the engagement budget; the ledger routes (votes, summary, void, restore, flags, bans, disqualifications) have one budget of their own, 60 calls a minute (`429` `PARTNER_RATE_LIMITED`). List filters: `campaign`, `publication` (`type/namespace/id`), `actorKey`, `networkKey`, `actorKind`, `status` (`counted`, `voided`), `source`, `windowId`, `since`, `until`, `cursor`, `limit` (1-500, default 100). Void `{selector, reason, note?, operator?}` takes one selector: `{"eventIds": […]}`, `{"publication": "site/yasna/Ab3dE5gH9k", "actorKey"?, "networkKey"?, "since"?, "until"?}` or `{"flagId": "…"}`; `reason` is `fraud_network`, `fraud_actor`, `self_like`, `merged_duplicate`, `entry_disqualified` or `operator`; the answer adds `likesByPublication`. Restore `{opId}` or `{eventIds}` (with `note?`, `operator?`) answers `skipped` for votes it may not restore (voided by BrewPage). A voided actor or network may vote again in a later window; a ban stops later windows. Void and restore need `Idempotency-Key`: the same key and body answer the first result, a different body `409` `IDEMPOTENCY_KEY_REUSED`.
+
+```bash
+curl -X PUT 'https://brewpage.app/api/partner/v1/publications/site/yasna/Ab3dE5gH9k/vote' \
+  -H "X-Partner-Key: $BREWPAGE_PARTNER_KEY" \
+  -H 'X-Partner-Client-Ip: 203.0.113.7' \
+  -H 'Content-Type: application/json' \
+  -d '{"actor": {"kind": "anon_network"}, "proof": "turnstile", "surface": "yasna_entry_page"}'
+```
+
+```json
+{
+  "outcome": "counted",
+  "eventId": "0193f2a4-7c1e-7b3a-9d2e-5f6a7b8c9d0e",
+  "votedAt": "2026-12-16T09:30:00Z",
+  "liked": true,
+  "likes": 42,
+  "window": "day",
+  "windowId": "2026-12-16",
+  "nextAt": "2026-12-17T00:00:00Z"
+}
+```
+
 ## Errors
 
 Errors are the standard `ErrorResponse` (`status`, `error`, `message`, `timestamp`, `code`; `retryAfterSeconds` on `429` and `503`, the same as `Retry-After`). Match on the status and `code`, not the message.
@@ -239,12 +288,17 @@ Errors are the standard `ErrorResponse` (`status`, `error`, `message`, `timestam
 | `400` | `PARTNER_ACTOR_REQUIRED` | Engagement: `X-Partner-Actor` (or `from`, `to`, `actor`) missing or not matching where an actor is required |
 | `400` | `ENGAGEMENT_INVALID` | Engagement: invalid settings, defaults, counts batch or comment `name`, or merge `from` equal to `to` |
 | `400` | `COMMENT_INVALID` | Comments: bad `text`, `parentId`, `cursor` or `limit` |
-| `400` | `CLIENT_IP_REQUIRED` | Visitor like: `X-Partner-Client-Ip` missing, sent more than once or not a public IP |
+| `400` | `CLIENT_IP_REQUIRED` | Visitor like or vote by a visitor network: `X-Partner-Client-Ip` missing, sent more than once or not a public IP |
 | `401` | `PARTNER_AUTH_FAILED` | Key missing (partner API), unknown or revoked; engagement: a console session |
 | `403` | `PARTNER_DISABLED` | Your partner access is paused: write to partners@brewpage.app |
 | `403` | `COMMENTS_CLOSED` | Post a comment: the page's mode is `off` |
+| `403` | `VOTE_REFUSED` | Votes: the vote is not counted; nothing is stored |
 | `404` | `PUBLICATION_UNAVAILABLE` | Partner API delete: no such publication of yours. Engagement: outside your scope, `kv`, missing, expired or not eligible for the call (one answer for all) |
+| `404` | `CAMPAIGN_UNAVAILABLE` | Votes: no such campaign of yours |
+| `405` | `VOTE_FINAL` | Votes on: a vote is final and can't be removed |
 | `409` | `LIKES_CLOSED` | Like, unlike or visitor like while `likes` is `false` |
+| `409` | `VOTES_CLOSED` | Vote: the entry is disqualified or its campaign is closed |
+| `409` | `IDEMPOTENCY_KEY_REUSED` | Void or restore: the same `Idempotency-Key` with a different body |
 | `409` | `COMMENTS_FULL` | The page holds its maximum of comments |
 | `422` | `COMMENT_REFUSED`, `COMMENT_LINK_NOT_ALLOWED` | The comment text is refused, or links outside the allowlist |
 | `429` | `PARTNER_RATE_LIMITED` | Engagement: your per-partner budget is used up; wait `Retry-After` |

@@ -21,18 +21,25 @@ const SCOPED = [...KEYED, '404:PUBLICATION_UNAVAILABLE'];
 const LIKE = [...SCOPED, '400:PARTNER_ACTOR_REQUIRED', '409:LIKES_CLOSED', '429:LIKE_RATE_LIMITED'];
 const VISITOR_READ = [...SCOPED, '400:CLIENT_IP_REQUIRED', '409:LIKES_CLOSED'];
 const VISITOR_LIKE = [...VISITOR_READ, '429:LIKE_RATE_LIMITED'];
+const VOTE_PUT = ['403:VOTE_REFUSED', '409:VOTES_CLOSED'];
+const V1 = '/api/partner/v1';
+const CAMPAIGN = `${V1}/campaigns/{slug}`;
+const CAMPAIGN_KEYED = [...KEYED, '404:CAMPAIGN_UNAVAILABLE'];
+const LEDGER = [...KEYED, '400:ENGAGEMENT_INVALID'];
+const LEDGER_CAMPAIGN = [...LEDGER, '404:CAMPAIGN_UNAVAILABLE'];
+const LEDGER_ROUTES = ['V4', 'V5', 'V6', 'V7', 'V8'];
 
 /** Route -> [E-number, success status, every refusal as `status:code` (null = no code, F16)]. */
 const ROUTES = {
   [`get ${TARGET}/engagement`]: ['E1', '200', SCOPED],
-  [`patch ${TARGET}/engagement`]: ['E1', '200', [...SCOPED, '400:ENGAGEMENT_INVALID']],
+  [`patch ${TARGET}/engagement`]: ['E1', '200', [...SCOPED, '400:ENGAGEMENT_INVALID', '404:CAMPAIGN_UNAVAILABLE']],
   [`delete ${TARGET}/engagement`]: ['E1', '200', SCOPED],
-  [`post ${BASE}/counts`]: ['E2', '200', [...KEYED, '400:ENGAGEMENT_INVALID']],
-  [`put ${TARGET}/like`]: ['E3', '200', LIKE],
-  [`delete ${TARGET}/like`]: ['E3', '200', LIKE],
+  [`post ${BASE}/counts`]: ['E2', '200', [...KEYED, '400:ENGAGEMENT_INVALID', '400:CLIENT_IP_REQUIRED']],
+  [`put ${TARGET}/like`]: ['E3', '200', [...LIKE, ...VOTE_PUT]],
+  [`delete ${TARGET}/like`]: ['E3', '200', [...LIKE, '405:VOTE_FINAL']],
   [`get ${TARGET}/visitor-like`]: ['E10', '200', VISITOR_READ],
-  [`put ${TARGET}/visitor-like`]: ['E10', '200', VISITOR_LIKE],
-  [`delete ${TARGET}/visitor-like`]: ['E10', '200', VISITOR_LIKE],
+  [`put ${TARGET}/visitor-like`]: ['E10', '200', [...VISITOR_LIKE, ...VOTE_PUT]],
+  [`delete ${TARGET}/visitor-like`]: ['E10', '200', [...VISITOR_LIKE, '405:VOTE_FINAL']],
   [`get ${TARGET}/comments`]: ['E4', '200', [...SCOPED, '400:COMMENT_INVALID', '503:COMMENTS_UNAVAILABLE']],
   [`delete ${TARGET}/comments/{cid}`]: ['E5', '204', [...SCOPED, '503:COMMENTS_UNAVAILABLE']],
   [`post ${TARGET}/comments`]: ['E7', '201', [...SCOPED, '400:COMMENT_INVALID', '400:ENGAGEMENT_INVALID', '400:PARTNER_ACTOR_REQUIRED', '403:COMMENTS_CLOSED',
@@ -42,6 +49,27 @@ const ROUTES = {
   [`post ${BASE}/actors/purge`]: ['E8', '200', [...KEYED, '400:PARTNER_ACTOR_REQUIRED']],
   [`get ${BASE}/defaults`]: ['E9', '200', KEYED],
   [`put ${BASE}/defaults`]: ['E9', '200', [...KEYED, '400:ENGAGEMENT_INVALID']],
+  [`get ${V1}/campaigns`]: ['V1', '200', KEYED],
+  [`get ${CAMPAIGN}`]: ['V1', '200', CAMPAIGN_KEYED],
+  [`put ${CAMPAIGN}`]: ['V1', '200', [...CAMPAIGN_KEYED, '400:ENGAGEMENT_INVALID']],
+  [`put ${V1}/publications/{type}/{ns}/{id}/vote`]: ['V2', '200', [...SCOPED, '400:CLIENT_IP_REQUIRED', '400:PARTNER_ACTOR_REQUIRED',
+    '400:ENGAGEMENT_INVALID', '409:LIKES_CLOSED', '429:LIKE_RATE_LIMITED', ...VOTE_PUT]],
+  [`delete ${V1}/publications/{type}/{ns}/{id}/vote`]: ['V2', '405', [...KEYED, '405:VOTE_FINAL']],
+  [`get ${V1}/votes`]: ['V4', '200', LEDGER_CAMPAIGN],
+  [`get ${V1}/votes/summary`]: ['V4', '200', LEDGER_CAMPAIGN],
+  [`post ${V1}/votes/void`]: ['V5', '200', [...LEDGER, '409:IDEMPOTENCY_KEY_REUSED']],
+  [`post ${V1}/votes/restore`]: ['V5', '200', [...LEDGER, '409:IDEMPOTENCY_KEY_REUSED']],
+  [`get ${V1}/votes/flags`]: ['V6', '200', LEDGER_CAMPAIGN],
+  [`get ${CAMPAIGN}/bans`]: ['V7', '200', CAMPAIGN_KEYED],
+  [`put ${CAMPAIGN}/bans/{key}`]: ['V7', '200', LEDGER_CAMPAIGN],
+  [`delete ${CAMPAIGN}/bans/{key}`]: ['V7', '204', CAMPAIGN_KEYED],
+  [`put ${CAMPAIGN}/disqualifications/{type}/{ns}/{id}`]: ['V8', '200', [...LEDGER_CAMPAIGN, '404:PUBLICATION_UNAVAILABLE']],
+  [`delete ${CAMPAIGN}/disqualifications/{type}/{ns}/{id}`]: ['V8', '200', [...CAMPAIGN_KEYED, '404:PUBLICATION_UNAVAILABLE']],
+};
+/** Success schema: E3/E10 PUT alias V2 and keep `{liked, likes}` while votes are off. */
+const SUCCESS_SCHEMA = {
+  [`put ${TARGET}/like`]: 'LikeVoteResult', [`put ${TARGET}/visitor-like`]: 'LikeVoteResult', [`get ${TARGET}/visitor-like`]: 'VisitorLikeState',
+  [`delete ${TARGET}/like`]: 'LikeState', [`delete ${TARGET}/visitor-like`]: 'LikeState', [`put ${V1}/publications/{type}/{ns}/{id}/vote`]: 'VoteResult',
 };
 
 function deref(value) {
@@ -68,6 +96,10 @@ walk(spec);
 assert.match(spec.info.description, /Partner-only/, 'info states the fragment is partner-only');
 assert.match(spec.info.description, /app\.engagement\.enabled/, 'info states it is unpublished until the switch goes on');
 assert.match(spec.info.description, /partner-engagement\/spec\.md/, 'info names the brewpage-app spec as its source');
+assert.equal(spec.info.version, 'bp1-2026-12-06', 'Fixture version bumped for the vote API v1');
+assert.match(spec.info.description, /vote-ledger\/spec\.md/, 'info names the vote-ledger spec as the v1 source');
+assert.match(spec.info.description, /app\.engagement\.votes\.enabled/, 'info states v1 votes sit behind their switch');
+assert.ok(!/one like per visitor network/.test(readFileSync(resolve(root, `openapi/${NAME}.yaml`), 'utf8')), 'Visitor wording is per window, a vote is final');
 assert.match(spec.info.description, /\/go\/yasna\?p=engage/, 'E6 is a description note (F19)');
 assert.deepEqual(spec.security, [{ PartnerKey: [] }], 'Every operation needs the partner key');
 assert.deepEqual(spec.components.securitySchemes.PartnerKey, { type: 'apiKey', in: 'header', name: 'X-Partner-Key',
@@ -82,7 +114,7 @@ for (const { path, method, operation, parameters } of operations) {
     `Path parameter mismatch: ${label}`);
   for (const parameter of parameters.filter((parameter) => parameter.in === 'path')) assert.equal(parameter.required, true, `Required: ${label}`);
   // No actor in a path: paths land in access logs, only the query is dropped.
-  assert.ok(names.every((name) => ['type', 'ns', 'id', 'cid'].includes(name)), `Path carries only publication keys: ${label}`);
+  assert.ok(names.every((name) => ['type', 'ns', 'id', 'cid', 'slug', 'key'].includes(name)), `Path carries only publication, campaign or vote keys: ${label}`);
   assert.ok(!parameters.some((parameter) => parameter.name === 'X-Partner-Actor' && parameter.in !== 'header'), `Actor is a header: ${label}`);
   for (const [status, declared] of Object.entries(operation.responses)) {
     if (!/^[45]\d\d$/.test(status)) continue;
@@ -92,7 +124,7 @@ for (const { path, method, operation, parameters } of operations) {
 }
 
 // Exactly the E-routes, each with its success status and exactly its refusal codes.
-assert.deepEqual(operations.map(({ path, method }) => `${method} ${path}`).sort(), Object.keys(ROUTES).sort(), 'Fragment holds E1-E5, E7-E10 only');
+assert.deepEqual(operations.map(({ path, method }) => `${method} ${path}`).sort(), Object.keys(ROUTES).sort(), 'Fragment holds E1-E5, E7-E10, V1-V8 only');
 for (const { path, method, operation, parameters } of operations) {
   const label = `${method} ${path}`;
   const [route, success, refusals] = ROUTES[label];
@@ -108,16 +140,35 @@ for (const { path, method, operation, parameters } of operations) {
     if (operation.responses[status]) assert.ok(deref(operation.responses[status]).headers?.['Retry-After'], `${route} ${label} ${status} has Retry-After`);
   }
   const headers = parameters.filter((parameter) => parameter.in === 'header').map((parameter) => parameter.name).sort();
-  assert.equal(headers.includes('Idempotency-Key'), route === 'E7', `${route} ${label}: Idempotency-Key only on E7 (F1)`);
+  const idempotency = parameters.find((parameter) => parameter.name === 'Idempotency-Key');
+  assert.equal(idempotency?.required ?? null, { E7: false, V5: true }[route] ?? null, `${route} ${label}: Idempotency-Key optional on E7 (F1), required on V5`);
   assert.equal(headers.includes('X-Partner-User'), route === 'E5', `${route} ${label}: X-Partner-User only on E5 (F14)`);
   const actor = parameters.find((parameter) => parameter.name === 'X-Partner-Actor');
   assert.equal(actor?.required ?? null, { E3: true, E7: true, E4: false, E5: false }[route] ?? null, `${route} ${label}: actor header`);
   const clientIp = parameters.find((parameter) => parameter.name === 'X-Partner-Client-Ip');
-  assert.equal(clientIp?.required ?? null, route === 'E10' ? true : null, `${route} ${label}: client IP header only on E10, required`);
-  if (route === 'E10') assert.equal(deref(operation.responses[success]).content['application/json'].schema.$ref, '#/components/schemas/LikeState',
-    `${label}: answers the E3 like state`);
+  const optionalIp = route === 'E2' || label === `put ${V1}/publications/{type}/{ns}/{id}/vote`;
+  assert.equal(clientIp?.required ?? null, route === 'E10' ? true : optionalIp ? false : null, `${route} ${label}: client IP required on E10, optional on E2 and V2 PUT`);
+  if (SUCCESS_SCHEMA[label]) assert.equal(deref(operation.responses[success]).content['application/json'].schema.$ref,
+    `#/components/schemas/${SUCCESS_SCHEMA[label]}`, `${label}: answers ${SUCCESS_SCHEMA[label]}`);
+  if (operation.responses['429']) assert.equal(operation.responses['429'].$ref === '#/components/responses/LedgerRateLimited', LEDGER_ROUTES.includes(route),
+    `${route} ${label}: ledger bucket only on V4-V8`);
+  assert.equal(operation.tags[0], route.startsWith('V') ? 'partner-votes' : 'partner-engagement', `${route} ${label}: tag`);
 }
 const schemas = spec.components.schemas;
+// v1 answers: open enums (x-extensible-enum, never enum), camelCase keys, no network/abuse internals.
+const OPEN = ['Campaign', 'VoteResult', 'VisitorVoteState', 'VoteRow', 'SummaryRow', 'OpResult', 'Flag', 'Ban', 'Window', 'ActorKind'];
+// Inline nodes only: referenced v1 schemas are listed themselves; PublicationRef.type stays the closed publication type set.
+const nested = (value) => (value && typeof value === 'object' ? [value, ...Object.values(value).flatMap(nested)] : []);
+for (const name of OPEN) for (const node of nested(schemas[name])) assert.equal(node.enum, undefined, `${name}: answer enums are open (x-extensible-enum)`);
+for (const [name, field] of [['VoteResult', 'outcome'], ['VoteRow', 'source'], ['VoteRow', 'voidReason'], ['Flag', 'signal'], ['Ban', 'keyKind'],
+  ['Campaign', 'status']]) assert.ok(Array.isArray(schemas[name].properties[field]['x-extensible-enum']), `${name}.${field} lists its open values`);
+for (const node of nested(schemas)) for (const key of Object.keys(node.properties ?? {})) {
+  assert.match(key, /^[a-z][A-Za-z0-9]*$/, `camelCase property: ${key}`);
+  assert.doesNotMatch(key, /^(ip|ipAddress|prefix|asn|ua|userAgent|uaFamily|threshold|score|turnstile)/i, `No internal field exposed: ${key}`);
+}
+assert.deepEqual(schemas.VoteRow.properties.net.required, ['orgClass', 'country'], 'Only net{orgClass, country} is shared (N)');
+assert.equal(schemas.VoteKey.pattern, '^[0-9a-f]{64}$', 'Returned keys are HMAC-SHA256 hex (K)');
+assert.equal(schemas.CampaignSlug.pattern, '^[a-z0-9-]{3,32}$', 'Campaign slug as frozen');
 assert.equal(schemas.Actor.pattern, ACTOR_PATTERN, 'Actor pattern as frozen');
 assert.equal(spec.components.parameters.IdempotencyKey.schema.pattern, '^[A-Za-z0-9._-]{1,64}$', 'Idempotency-Key 1..64 (F22)');
 assert.equal(schemas.CommentPage.properties.viewer, undefined, 'E4 page omits viewer (F8)');
