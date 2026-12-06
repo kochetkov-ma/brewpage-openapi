@@ -141,6 +141,7 @@ A badge, likes, comments, a longer keep and counts for your users' publications,
 | `X-Partner-Key` | every engagement call | Your key. A console session gets `401` |
 | `X-Partner-Actor` | required: like, unlike, post a comment; optional: list comments, delete a comment | Your signed-in user who acts: your prefix and your stable id for that user, `^[a-z]{1,8}:[A-Za-z0-9._-]{1,64}$`, for example `ya:6f1c2a9e-1b2d-4c3e-9f00-1a2b3c4d5e6f`. It never creates a user and never goes into a path |
 | `X-Partner-User` | delete a comment | The publication owner's user value, as on the standard API |
+| `X-Partner-Client-Ip` | required: visitor like | The visitor's public IP address, one IPv4 or IPv6 address, sent once |
 | `Idempotency-Key` | post a comment, optional | 1-64 of `A-Z`, `a-z`, `0-9`, `.`, `_`, `-`; a repeat with the same key answers the first result |
 
 Where an actor is required (like, unlike, post a comment, merge, purge), one that is missing or does not match answers `400` `PARTNER_ACTOR_REQUIRED`; a bad `actor` in counts is `400` `ENGAGEMENT_INVALID`; on list and delete an `X-Partner-Actor` that does not match counts as none. Like every partner header, `X-Partner-Actor` and `Idempotency-Key` are kept out of logs.
@@ -157,6 +158,7 @@ Where an actor is required (like, unlike, post a comment, merge, purge), one tha
 | `POST /api/partner/publications/counts` | Counts of 1-100 publications | `{items, at}` |
 | `PUT …/like` | Like as `X-Partner-Actor` | `{liked, likes}` |
 | `DELETE …/like` | Remove the actor's like | `{liked, likes}` |
+| `PUT`, `DELETE`, `GET …/visitor-like` | Like, unlike or read the like of the visitor in `X-Partner-Client-Ip` | `{liked, likes}` |
 | `GET …/comments?cursor=&limit=` | One page of comments | `{target, mode, count, items, next}` |
 | `POST …/comments` | Post a comment as `X-Partner-Actor` | `201`, the comment |
 | `DELETE …/comments/{cid}` | Delete a comment | `204` |
@@ -184,6 +186,8 @@ Every write is safe to repeat: settings are set, not toggled, a like or unlike t
 Reading counts never counts a view. An empty batch, more than 100 items or a bad item is `400` `ENGAGEMENT_INVALID`.
 
 **Likes.** One like per actor and publication, no human check: your signed-in user is the proof. While `likes` is `false` the like routes answer `409` `LIKES_CLOSED`; a `file` or `json` publication answers `404`. Each actor may change its likes 60 times an hour and add 30 new likes a day; past that `429` `LIKE_RATE_LIMITED` with `Retry-After`. Visitors like on the badge itself after a quick human check; their likes count as `visitor`.
+
+**Visitor likes.** For a visitor who is not signed in to your app, `PUT …/visitor-like` likes, `DELETE` unlikes (both safe to repeat) and `GET` reads the state, with the visitor's public IP in `X-Partner-Client-Ip`. One like per visitor network (an IPv4 address or an IPv6 /64), the same like the badge gives, counted as `visitor`. BrewPage runs no human check here: you verify the visitor. A missing, repeated or non-public IP is `400` `CLIENT_IP_REQUIRED`; `LIKES_CLOSED` and the `404` apply as above, and each network may change its likes 60 times an hour and add 30 new likes a day (`429` `LIKE_RATE_LIMITED`).
 
 **Comments.**
 
@@ -235,15 +239,16 @@ Errors are the standard `ErrorResponse` (`status`, `error`, `message`, `timestam
 | `400` | `PARTNER_ACTOR_REQUIRED` | Engagement: `X-Partner-Actor` (or `from`, `to`, `actor`) missing or not matching where an actor is required |
 | `400` | `ENGAGEMENT_INVALID` | Engagement: invalid settings, defaults, counts batch or comment `name`, or merge `from` equal to `to` |
 | `400` | `COMMENT_INVALID` | Comments: bad `text`, `parentId`, `cursor` or `limit` |
+| `400` | `CLIENT_IP_REQUIRED` | Visitor like: `X-Partner-Client-Ip` missing, sent more than once or not a public IP |
 | `401` | `PARTNER_AUTH_FAILED` | Key missing (partner API), unknown or revoked; engagement: a console session |
 | `403` | `PARTNER_DISABLED` | Your partner access is paused: write to partners@brewpage.app |
 | `403` | `COMMENTS_CLOSED` | Post a comment: the page's mode is `off` |
 | `404` | `PUBLICATION_UNAVAILABLE` | Partner API delete: no such publication of yours. Engagement: outside your scope, `kv`, missing, expired or not eligible for the call (one answer for all) |
-| `409` | `LIKES_CLOSED` | Like or unlike while `likes` is `false` |
+| `409` | `LIKES_CLOSED` | Like, unlike or visitor like while `likes` is `false` |
 | `409` | `COMMENTS_FULL` | The page holds its maximum of comments |
 | `422` | `COMMENT_REFUSED`, `COMMENT_LINK_NOT_ALLOWED` | The comment text is refused, or links outside the allowlist |
 | `429` | `PARTNER_RATE_LIMITED` | Engagement: your per-partner budget is used up; wait `Retry-After` |
-| `429` | `LIKE_RATE_LIMITED` | Like or unlike: the actor's hourly or daily like limit; wait `Retry-After` |
+| `429` | `LIKE_RATE_LIMITED` | Like or unlike: the actor's (visitor like: the network's) hourly or daily like limit; wait `Retry-After` |
 | `429` | `COMMENT_RATE_LIMITED` | Post a comment: the actor's 5-second or daily limit; wait `Retry-After` |
 | `503` | `COMMENTS_BUSY`, `COMMENTS_UNAVAILABLE` | Comments are busy or switched off for now; wait `Retry-After` |
 

@@ -19,6 +19,8 @@ const ACTOR_PATTERN = '^[a-z]{1,8}:[A-Za-z0-9._-]{1,64}$';
 const KEYED = ['401:PARTNER_AUTH_FAILED', '403:PARTNER_DISABLED', '404:null', '429:PARTNER_RATE_LIMITED'];
 const SCOPED = [...KEYED, '404:PUBLICATION_UNAVAILABLE'];
 const LIKE = [...SCOPED, '400:PARTNER_ACTOR_REQUIRED', '409:LIKES_CLOSED', '429:LIKE_RATE_LIMITED'];
+const VISITOR_READ = [...SCOPED, '400:CLIENT_IP_REQUIRED', '409:LIKES_CLOSED'];
+const VISITOR_LIKE = [...VISITOR_READ, '429:LIKE_RATE_LIMITED'];
 
 /** Route -> [E-number, success status, every refusal as `status:code` (null = no code, F16)]. */
 const ROUTES = {
@@ -28,6 +30,9 @@ const ROUTES = {
   [`post ${BASE}/counts`]: ['E2', '200', [...KEYED, '400:ENGAGEMENT_INVALID']],
   [`put ${TARGET}/like`]: ['E3', '200', LIKE],
   [`delete ${TARGET}/like`]: ['E3', '200', LIKE],
+  [`get ${TARGET}/visitor-like`]: ['E10', '200', VISITOR_READ],
+  [`put ${TARGET}/visitor-like`]: ['E10', '200', VISITOR_LIKE],
+  [`delete ${TARGET}/visitor-like`]: ['E10', '200', VISITOR_LIKE],
   [`get ${TARGET}/comments`]: ['E4', '200', [...SCOPED, '400:COMMENT_INVALID', '503:COMMENTS_UNAVAILABLE']],
   [`delete ${TARGET}/comments/{cid}`]: ['E5', '204', [...SCOPED, '503:COMMENTS_UNAVAILABLE']],
   [`post ${TARGET}/comments`]: ['E7', '201', [...SCOPED, '400:COMMENT_INVALID', '400:ENGAGEMENT_INVALID', '400:PARTNER_ACTOR_REQUIRED', '403:COMMENTS_CLOSED',
@@ -87,7 +92,7 @@ for (const { path, method, operation, parameters } of operations) {
 }
 
 // Exactly the E-routes, each with its success status and exactly its refusal codes.
-assert.deepEqual(operations.map(({ path, method }) => `${method} ${path}`).sort(), Object.keys(ROUTES).sort(), 'Fragment holds E1-E5, E7-E9 only');
+assert.deepEqual(operations.map(({ path, method }) => `${method} ${path}`).sort(), Object.keys(ROUTES).sort(), 'Fragment holds E1-E5, E7-E10 only');
 for (const { path, method, operation, parameters } of operations) {
   const label = `${method} ${path}`;
   const [route, success, refusals] = ROUTES[label];
@@ -107,6 +112,10 @@ for (const { path, method, operation, parameters } of operations) {
   assert.equal(headers.includes('X-Partner-User'), route === 'E5', `${route} ${label}: X-Partner-User only on E5 (F14)`);
   const actor = parameters.find((parameter) => parameter.name === 'X-Partner-Actor');
   assert.equal(actor?.required ?? null, { E3: true, E7: true, E4: false, E5: false }[route] ?? null, `${route} ${label}: actor header`);
+  const clientIp = parameters.find((parameter) => parameter.name === 'X-Partner-Client-Ip');
+  assert.equal(clientIp?.required ?? null, route === 'E10' ? true : null, `${route} ${label}: client IP header only on E10, required`);
+  if (route === 'E10') assert.equal(deref(operation.responses[success]).content['application/json'].schema.$ref, '#/components/schemas/LikeState',
+    `${label}: answers the E3 like state`);
 }
 const schemas = spec.components.schemas;
 assert.equal(schemas.Actor.pattern, ACTOR_PATTERN, 'Actor pattern as frozen');

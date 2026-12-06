@@ -5,14 +5,15 @@ info:
   title: BrewPage partner engagement API (partner-only fragment)
   version: bp0-2026-12-06
   description: |-
-    Partner-only contract for per-publication engagement: badge, likes, partner-authored comments, keep-alive and counts (routes E1-E5, E7-E9).
+    Partner-only contract for per-publication engagement: badge, likes, visitor likes, partner-authored comments, keep-alive and counts (routes E1-E5, E7-E10).
 
     - Partner-only: every call sends `X-Partner-Key` from the partner's server; no browser origin (no CORS). Not part of the public `openapi.json`, not served by the docs site.
     - Unpublished: the routes ship behind the `app.engagement.enabled` switch, booted off. While it is off every route here answers like an unknown route (`404`, no `code`). Public prose (`partners.mdx`) follows when the switch goes on.
     - Source: brewpage-app spec `.claude/features/workspaces/partner-engagement/spec.md`, sections "BrewPage contract as amended" and "Contract freeze" F1-F29 (commit `65d8d88c5`). On any difference that spec wins.
     - Errors: the standard `ErrorResponse` (F7). Match on HTTP status plus `code`; messages of new codes are illustrative. Every `429` carries `Retry-After` (= `retryAfterSeconds`).
     - Scope (F13): rows whose owner is this partner's common owner or one of its users (`X-Partner-User` values), any namespace; anything else, and a row not eligible for the call, answers the same `404` `PUBLICATION_UNAVAILABLE`. Badge and likes exist on `html` and `site`; comments on `html`, `site`, `file`, `json`; `kv` answers `404`.
-    - Rates: one per-partner bucket for these routes (`429` `PARTNER_RATE_LIMITED`); per actor 60 like toggles an hour and 30 new likes a day (`429` `LIKE_RATE_LIMITED`, F4); per actor one comment per publication every 5 s and 100 a day (`429` `COMMENT_RATE_LIMITED`, F3).
+    - E10 (visitor like) came after the freeze, agreed with the partner: `X-Partner-Client-Ip` names the visitor, one like per visitor network shared with the badge's own like; the partner verifies the visitor (no BrewPage human check).
+    - Rates: one per-partner bucket for these routes (`429` `PARTNER_RATE_LIMITED`); per actor (E3) or visitor network (E10) 60 like toggles an hour and 30 new likes a day (`429` `LIKE_RATE_LIMITED`, F4); per actor one comment per publication every 5 s and 100 a day (`429` `COMMENT_RATE_LIMITED`, F3).
     - Writes are idempotent by shape (PATCH sets, PUT/DELETE set or unset, actor operations reach a target state); only E7 takes `Idempotency-Key` (F1).
     - E6 is not an API operation (F19): the badge's "make your own" link is the public redirect `GET /go/yasna?p=engage&h=<page host>`, a `302` to the partner's site with a server-built `bp_page` link for a row with the badge on; every miss answers the same redirect without `bp_page`.
 servers:
@@ -21,7 +22,7 @@ security:
   - PartnerKey: []
 tags:
   - name: partner-engagement
-    description: Partner-only engagement routes (E1-E5, E7-E9)
+    description: Partner-only engagement routes (E1-E5, E7-E10)
 paths:
   /api/partner/publications/{type}/{ns}/{id}/engagement:
     parameters:
@@ -215,6 +216,53 @@ paths:
         '404': {$ref: '#/components/responses/TargetNotFound'}
         '409': {$ref: '#/components/responses/LikesClosed'}
         '429': {$ref: '#/components/responses/LikeRateLimited'}
+  /api/partner/publications/{type}/{ns}/{id}/visitor-like:
+    parameters:
+      - $ref: '#/components/parameters/Type'
+      - $ref: '#/components/parameters/Ns'
+      - $ref: '#/components/parameters/Id'
+      - $ref: '#/components/parameters/PartnerClientIpRequired'
+    get:
+      operationId: getPartnerVisitorLike
+      summary: E10 read the visitor network's like state
+      description: Reads whether the visitor's network has liked the publication; a `file` or `json` row answers `404` `PUBLICATION_UNAVAILABLE`.
+      tags: [partner-engagement]
+      responses:
+        '200': {$ref: '#/components/responses/LikeState'}
+        '400': {$ref: '#/components/responses/ClientIpRequired'}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/PartnerDisabled'}
+        '404': {$ref: '#/components/responses/TargetNotFound'}
+        '409': {$ref: '#/components/responses/LikesClosed'}
+        '429': {$ref: '#/components/responses/PartnerRateLimited'}
+    put:
+      operationId: partnerVisitorLike
+      summary: E10 like as the visitor's network
+      description: |-
+        Idempotent; one like per visitor network (IPv4 address or IPv6 /64), the same like as the badge's own (source `visitor`).
+        No human check by BrewPage: the partner verifies the visitor. Open only while the row has `likes:true`; a `file` or `json` row answers `404` `PUBLICATION_UNAVAILABLE`.
+      tags: [partner-engagement]
+      responses:
+        '200': {$ref: '#/components/responses/LikeState'}
+        '400': {$ref: '#/components/responses/ClientIpRequired'}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/PartnerDisabled'}
+        '404': {$ref: '#/components/responses/TargetNotFound'}
+        '409': {$ref: '#/components/responses/LikesClosed'}
+        '429': {$ref: '#/components/responses/VisitorLikeRateLimited'}
+    delete:
+      operationId: partnerVisitorUnlike
+      summary: E10 remove the visitor network's like
+      description: Idempotent; a `file` or `json` row answers `404` `PUBLICATION_UNAVAILABLE`.
+      tags: [partner-engagement]
+      responses:
+        '200': {$ref: '#/components/responses/LikeState'}
+        '400': {$ref: '#/components/responses/ClientIpRequired'}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/PartnerDisabled'}
+        '404': {$ref: '#/components/responses/TargetNotFound'}
+        '409': {$ref: '#/components/responses/LikesClosed'}
+        '429': {$ref: '#/components/responses/VisitorLikeRateLimited'}
   /api/partner/publications/{type}/{ns}/{id}/comments:
     parameters:
       - $ref: '#/components/parameters/Type'
@@ -525,6 +573,12 @@ components:
       required: false
       description: The partner's signed-in user acting; optional here. Redacted in logs.
       schema: {$ref: '#/components/schemas/Actor'}
+    PartnerClientIpRequired:
+      name: X-Partner-Client-Ip
+      in: header
+      required: true
+      description: The visitor's public IP address, one IPv4 or IPv6 literal; one like per visitor network (IPv4 address or IPv6 /64). Redacted in logs.
+      schema: {type: string}
     PartnerUser:
       name: X-Partner-User
       in: header
@@ -919,6 +973,25 @@ components:
             likeRateLimited:
               value: {status: 429, error: Too Many Requests, message: Too many likes from this user; retry later., timestamp: '2026-12-06T12:00:00Z', retryAfterSeconds: 1800, code: LIKE_RATE_LIMITED}
             partnerRateLimited: {$ref: '#/components/examples/PartnerRateLimited'}
+    VisitorLikeRateLimited:
+      description: Per-network like caps (60 toggles an hour, 30 new likes a day) or the per-partner bucket; wait Retry-After
+      headers:
+        Retry-After: {$ref: '#/components/headers/RetryAfter'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          examples:
+            likeRateLimited:
+              value: {status: 429, error: Too Many Requests, message: Too many likes from this network; retry later., timestamp: '2026-12-06T12:00:00Z', retryAfterSeconds: 1800, code: LIKE_RATE_LIMITED}
+            partnerRateLimited: {$ref: '#/components/examples/PartnerRateLimited'}
+    ClientIpRequired:
+      description: '`X-Partner-Client-Ip` missing, sent more than once, or not a public IP address'
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          examples:
+            clientIpRequired:
+              value: {status: 400, error: Bad Request, message: Send the visitor's public IP in X-Partner-Client-Ip once., timestamp: '2026-12-06T12:00:00Z', code: CLIENT_IP_REQUIRED}
     LikesClosed:
       description: Likes are not open on this publication (`likes:false`)
       content:
