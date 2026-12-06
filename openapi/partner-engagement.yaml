@@ -59,6 +59,7 @@ paths:
         `keepUntil` is write-only and moves `expiresAt` forward only, up to the partner's keep limit; an expired row answers `404` and is never revived.
         `badge`/`likes` on a `file` or `json` row, and a resulting state `badge:false` with `likes:true`, are refused (F15); one PATCH may set both false.
         `campaign` (v1) binds the entry to one of your campaigns (V1) or unbinds it (`null`); binding attaches the entry's existing votes with `at` in [startsAt, endsAt) to the campaign, never re-counting or dropping one. An unknown or foreign slug answers `404` `CAMPAIGN_UNAVAILABLE`.
+        `campaign: null` = withdraw: votes already attached stay with the campaign and stay counted; new votes on the page are outside the campaign; binding again attaches the page's votes inside the campaign window, and a same-window clash keeps the earlier vote (the later one is voided merged_duplicate).
       tags: [partner-engagement]
       requestBody:
         required: true
@@ -1168,7 +1169,7 @@ components:
           oneOf:
             - {$ref: '#/components/schemas/CampaignSlug'}
             - {type: 'null'}
-          description: 'v1: bind the entry to one of your campaigns; `null` unbinds. Unknown or foreign slug: `404` `CAMPAIGN_UNAVAILABLE`'
+          description: 'v1: bind the entry to one of your campaigns. `null` = withdraw: votes already attached stay with the campaign and stay counted; new votes on the page are outside the campaign; binding again attaches the page''s votes inside the campaign window, and a same-window clash keeps the earlier vote (the later one is voided merged_duplicate). Unknown or foreign slug: `404` `CAMPAIGN_UNAVAILABLE`'
     EngagementDefaults:
       type: object
       required: [badge, likes, comments]
@@ -1411,7 +1412,7 @@ components:
               allOf:
                 - {$ref: '#/components/schemas/Actor'}
               description: 'Required with `partner_account` (E3 actor rules); not sent with `anon_network`'
-        proof: {type: string, enum: [session, turnstile, none], description: How the partner verified the voter}
+        proof: {type: string, enum: [session, turnstile, pow, none], description: 'How the partner verified the voter (`pow` = proof of work)'}
         surface: {type: string, pattern: '^[a-z_]{1,24}$', description: Where the vote was cast in the partner's app}
         attrs:
           type: object
@@ -1481,7 +1482,7 @@ components:
           properties:
             orgClass: {type: [string, 'null'], description: 'Organisation class of the network, open list (e.g. hosting, vpn, tor); null when not known'}
             country: {type: [string, 'null'], description: 'ISO 3166-1 alpha-2; null when not known'}
-        proof: {type: [string, 'null'], x-extensible-enum: [session, turnstile, none], description: Open list}
+        proof: {type: [string, 'null'], x-extensible-enum: [session, turnstile, pow, none], description: Open list}
         status: {type: string, x-extensible-enum: [counted, voided], description: Open list}
         voidReason: {type: [string, 'null'], x-extensible-enum: [fraud_network, fraud_actor, self_like, merged_duplicate, entry_disqualified, operator, withdrawn], description: Open list}
         voidedBy: {type: [string, 'null'], description: 'Who voided (e.g. `partner`, `brewpage`); open list'}

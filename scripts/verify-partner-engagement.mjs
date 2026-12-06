@@ -168,6 +168,7 @@ for (const node of nested(schemas)) for (const key of Object.keys(node.propertie
 }
 assert.deepEqual(schemas.VoteRow.properties.net.required, ['orgClass', 'country'], 'Only net{orgClass, country} is shared (N)');
 assert.equal(schemas.VoteKey.pattern, '^[0-9a-f]{64}$', 'Returned keys are HMAC-SHA256 hex (K)');
+assert.deepEqual(schemas.VoteRequest.properties.proof.enum, ['session', 'turnstile', 'pow', 'none'], 'V2 proof values (pow added after freeze)');
 assert.equal(schemas.CampaignSlug.pattern, '^[a-z0-9-]{3,32}$', 'Campaign slug as frozen');
 assert.equal(schemas.Actor.pattern, ACTOR_PATTERN, 'Actor pattern as frozen');
 assert.equal(spec.components.parameters.IdempotencyKey.schema.pattern, '^[A-Za-z0-9._-]{1,64}$', 'Idempotency-Key 1..64 (F22)');
