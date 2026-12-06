@@ -29,11 +29,11 @@ const ROUTES = {
   [`put ${TARGET}/like`]: ['E3', '200', LIKE],
   [`delete ${TARGET}/like`]: ['E3', '200', LIKE],
   [`get ${TARGET}/comments`]: ['E4', '200', [...SCOPED, '400:COMMENT_INVALID', '503:COMMENTS_UNAVAILABLE']],
-  [`delete ${TARGET}/comments/{cid}`]: ['E5', '204', SCOPED],
-  [`post ${TARGET}/comments`]: ['E7', '201', [...SCOPED, '400:COMMENT_INVALID', '400:ENGAGEMENT_INVALID', '403:COMMENTS_CLOSED',
+  [`delete ${TARGET}/comments/{cid}`]: ['E5', '204', [...SCOPED, '503:COMMENTS_UNAVAILABLE']],
+  [`post ${TARGET}/comments`]: ['E7', '201', [...SCOPED, '400:COMMENT_INVALID', '400:ENGAGEMENT_INVALID', '400:PARTNER_ACTOR_REQUIRED', '403:COMMENTS_CLOSED',
     '409:COMMENTS_FULL', '422:COMMENT_REFUSED', '422:COMMENT_LINK_NOT_ALLOWED', '429:COMMENT_RATE_LIMITED', '503:COMMENTS_BUSY',
     '503:COMMENTS_UNAVAILABLE']],
-  [`post ${BASE}/actors/merge`]: ['E8', '200', [...KEYED, '400:PARTNER_ACTOR_REQUIRED']],
+  [`post ${BASE}/actors/merge`]: ['E8', '200', [...KEYED, '400:PARTNER_ACTOR_REQUIRED', '400:ENGAGEMENT_INVALID']],
   [`post ${BASE}/actors/purge`]: ['E8', '200', [...KEYED, '400:PARTNER_ACTOR_REQUIRED']],
   [`get ${BASE}/defaults`]: ['E9', '200', KEYED],
   [`put ${BASE}/defaults`]: ['E9', '200', [...KEYED, '400:ENGAGEMENT_INVALID']],
@@ -108,7 +108,16 @@ for (const { path, method, operation, parameters } of operations) {
   const actor = parameters.find((parameter) => parameter.name === 'X-Partner-Actor');
   assert.equal(actor?.required ?? null, { E3: true, E7: true, E4: false, E5: false }[route] ?? null, `${route} ${label}: actor header`);
 }
-assert.equal(spec.components.schemas.Actor.pattern, ACTOR_PATTERN, 'Actor pattern as frozen');
+const schemas = spec.components.schemas;
+assert.equal(schemas.Actor.pattern, ACTOR_PATTERN, 'Actor pattern as frozen');
+assert.equal(spec.components.parameters.IdempotencyKey.schema.pattern, '^[A-Za-z0-9._-]{1,64}$', 'Idempotency-Key 1..64 (F22)');
+assert.equal(schemas.CommentPage.properties.viewer, undefined, 'E4 page omits viewer (F8)');
+assert.deepEqual(schemas.CountsItemGone.required, ['type', 'namespace', 'id', 'state'], 'expired/unavailable = key + state (F27)');
+assert.equal(schemas.CountsItemGone.additionalProperties, false, 'expired/unavailable carry nothing else (F27)');
+assert.deepEqual(schemas.Engagement.required.includes('notices'), false, 'E1 notices omitted when empty (F24)');
+assert.deepEqual(deref(spec.paths[`${BASE}/defaults`].get.responses['200']).content['application/json'].schema,
+  { $ref: '#/components/schemas/EngagementDefaultsAnswer' }, 'E9 answers API names (F23)');
+assert.deepEqual(schemas.EngagementDefaultsAnswer.properties.comments, { $ref: '#/components/schemas/CommentsMode' }, 'E9 answer has no null (F23)');
 
 // Error DTOs are the backend's, byte for byte as exported in the public document (F7).
 for (const name of ['ErrorResponse', 'PublicationResult', 'ExistingPublication', 'PublishNotice']) assert.deepEqual(

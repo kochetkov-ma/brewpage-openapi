@@ -9,7 +9,7 @@ info:
 
     - Partner-only: every call sends `X-Partner-Key` from the partner's server; no browser origin (no CORS). Not part of the public `openapi.json`, not served by the docs site.
     - Unpublished: the routes ship behind the `app.engagement.enabled` switch, booted off. While it is off every route here answers like an unknown route (`404`, no `code`). Public prose (`partners.mdx`) follows when the switch goes on.
-    - Source: brewpage-app spec `.claude/features/workspaces/partner-engagement/spec.md`, sections "BrewPage contract as amended" and "Contract freeze" F1-F20 (commit `1b945e052` plus working-tree F9/F10 wording). On any difference that spec wins.
+    - Source: brewpage-app spec `.claude/features/workspaces/partner-engagement/spec.md`, sections "BrewPage contract as amended" and "Contract freeze" F1-F29 (commit `65d8d88c5`). On any difference that spec wins.
     - Errors: the standard `ErrorResponse` (F7). Match on HTTP status plus `code`; messages of new codes are illustrative. Every `429` carries `Retry-After` (= `retryAfterSeconds`).
     - Scope (F13): rows whose owner is this partner's common owner or one of its users (`X-Partner-User` values), any namespace; anything else, and a row not eligible for the call, answers the same `404` `PUBLICATION_UNAVAILABLE`. Badge and likes exist on `html` and `site`; comments on `html`, `site`, `file`, `json`; `kv` answers `404`.
     - Rates: one per-partner bucket for these routes (`429` `PARTNER_RATE_LIMITED`); per actor 60 like toggles an hour and 30 new likes a day (`429` `LIKE_RATE_LIMITED`, F4); per actor one comment per publication every 5 s and 100 a day (`429` `COMMENT_RATE_LIMITED`, F3).
@@ -99,7 +99,7 @@ paths:
     delete:
       operationId: resetPartnerEngagement
       summary: E1 reset to the partner defaults
-      description: Removes the row's own settings; stored likes are kept and stay hidden while `likes` is false.
+      description: Removes the row's own settings and answers the resulting settings, the partner defaults (F25); stored likes are kept and stay hidden while `likes` is false.
       tags: [partner-engagement]
       responses:
         '200':
@@ -120,7 +120,7 @@ paths:
       summary: E2 counts of up to 100 publications
       description: |-
         1-100 items, duplicates collapsed. `actor` (optional) adds `liked` per item. Reads never count a view.
-        `state`: `live`, `held` (review hold, page hidden or behind a disclosure), `expired`, `unavailable`. `description` is omitted when the page has none.
+        `state`: `live`, `held` (review hold, page hidden or behind a disclosure), `expired`, `unavailable`. `live`/`held` items carry every field (`description` omitted when the page has none, `liked` only with `actor`); `expired`/`unavailable` items carry the key and `state` only (F27).
       tags: [partner-engagement]
       requestBody:
         required: true
@@ -133,6 +133,7 @@ paths:
                   actor: ya:6f1c2a9e-1b2d-4c3e-9f00-1a2b3c4d5e6f
                   items:
                     - {type: site, namespace: yasna, id: Ab3dE5gH9k}
+                    - {type: html, namespace: yasna, id: Qw2eR4tY6u}
                     - {type: html, namespace: yasna, id: Zx8cV7bN6m}
       responses:
         '200':
@@ -157,6 +158,18 @@ paths:
                         comments: {n: 6, open: true}
                         expiresAt: '2027-01-07T00:00:00Z'
                         badge: true
+                      - type: html
+                        namespace: yasna
+                        id: Qw2eR4tY6u
+                        state: held
+                        title: null
+                        views: 12
+                        likes: 0
+                        likesBySource: {partner: 0, account: 0, visitor: 0}
+                        liked: false
+                        comments: {n: 0, open: false}
+                        expiresAt: '2027-01-02T00:00:00Z'
+                        badge: true
                       - {type: html, namespace: yasna, id: Zx8cV7bN6m, state: expired}
                     at: '2026-12-06T12:00:00Z'
         '400':
@@ -179,7 +192,7 @@ paths:
     put:
       operationId: partnerLike
       summary: E3 like as the actor
-      description: Idempotent; no human check (the partner's signed-in user is the proof). Open only while the row has `likes:true`.
+      description: Idempotent; no human check (the partner's signed-in user is the proof). Open only while the row has `likes:true`; a `file` or `json` row answers `404` `PUBLICATION_UNAVAILABLE` (F26).
       tags: [partner-engagement]
       responses:
         '200': {$ref: '#/components/responses/LikeState'}
@@ -192,7 +205,7 @@ paths:
     delete:
       operationId: partnerUnlike
       summary: E3 remove the actor's like
-      description: Idempotent.
+      description: Idempotent; a `file` or `json` row answers `404` `PUBLICATION_UNAVAILABLE` (F26).
       tags: [partner-engagement]
       responses:
         '200': {$ref: '#/components/responses/LikeState'}
@@ -211,7 +224,7 @@ paths:
       operationId: listPartnerComments
       summary: E4 one page of comments
       description: |-
-        Today's comment page (F8): `viewer` is null for partner calls, `mode` in API names. Partner-authored items carry `author:"partner"` and, on this partner's own comments only, `actor` (F9).
+        Today's comment page (F8): `viewer` is omitted for partner calls, `mode` in API names. Partner-authored items carry `author:"partner"` and, on this partner's own comments only, `actor` (F9).
         `mine` = the item's actor equals `X-Partner-Actor` (false without the header). A tombstone has no author, text or actor.
       tags: [partner-engagement]
       parameters:
@@ -229,7 +242,6 @@ paths:
                   value:
                     target: {type: site, ns: yasna, id: Ab3dE5gH9k, host: yasna-k3v9q2m7xa.brewpage.app}
                     mode: signed_in
-                    viewer: null
                     count: 2
                     items:
                       - id: c0mment1AbCdEfGhIjKlMn
@@ -250,7 +262,7 @@ paths:
                       - {id: c0mment3AbCdEfGhIjKlMn, parentId: null, authorName: null, createdAt: '2026-12-06T10:00:00Z', deleted: true}
                     next: null
         '400':
-          description: Bad cursor or limit (today's refusal)
+          description: Bad cursor or limit (today's refusal, F28)
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ErrorResponse'}
@@ -267,7 +279,7 @@ paths:
       summary: E7 post a comment as the actor
       description: |-
         Partner-authored comment with a supplied display name: 2-32 code points, one line, name policy (F2). Today's comment rules apply to the text (F10, F11).
-        `Idempotency-Key` is stored per partner: a retry with the same key never posts twice.
+        `Idempotency-Key` (optional, F22) is stored per partner: a repeat with the same key answers the first result (`201` + the same item), whatever its body.
       tags: [partner-engagement]
       parameters:
         - $ref: '#/components/parameters/PartnerActorRequired'
@@ -298,11 +310,12 @@ paths:
                     createdAt: '2026-12-06T11:00:00Z'
                     actor: ya:6f1c2a9e-1b2d-4c3e-9f00-1a2b3c4d5e6f
         '400':
-          description: Bad text or parentId, or a bad display name
+          description: Bad text or parentId, a bad display name, or no valid actor (F21)
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ErrorResponse'}
               examples:
+                actorRequired: {$ref: '#/components/examples/ActorRequired'}
                 commentInvalid:
                   value: {status: 400, error: Bad Request, message: parentId is not a comment of this page., timestamp: '2026-12-06T12:00:00Z', code: COMMENT_INVALID}
                 engagementInvalid:
@@ -380,6 +393,7 @@ paths:
         '403': {$ref: '#/components/responses/PartnerDisabled'}
         '404': {$ref: '#/components/responses/TargetNotFound'}
         '429': {$ref: '#/components/responses/PartnerRateLimited'}
+        '503': {$ref: '#/components/responses/CommentsSwitchedOff'}
   /api/partner/publications/actors/merge:
     post:
       operationId: mergePartnerActor
@@ -396,7 +410,15 @@ paths:
                 value: {from: 'ya:0a1b2c3d-0000-4000-8000-000000000001', to: 'ya:0a1b2c3d-0000-4000-8000-000000000002'}
       responses:
         '200': {$ref: '#/components/responses/ActorResult'}
-        '400': {$ref: '#/components/responses/ActorRequired'}
+        '400':
+          description: An actor missing or not matching the pattern, or `from` equal to `to` (F29)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+              examples:
+                actorRequired: {$ref: '#/components/examples/ActorRequired'}
+                sameActor:
+                  value: {status: 400, error: Bad Request, message: from and to must differ., timestamp: '2026-12-06T12:00:00Z', code: ENGAGEMENT_INVALID}
         '401': {$ref: '#/components/responses/AuthFailed'}
         '403': {$ref: '#/components/responses/PartnerDisabled'}
         '404': {$ref: '#/components/responses/SwitchOff'}
@@ -426,7 +448,7 @@ paths:
     get:
       operationId: getPartnerEngagementDefaults
       summary: E9 read the partner defaults
-      description: Settings of every row without its own E1 settings.
+      description: Settings of every row without its own E1 settings; `comments` in API names (F23).
       tags: [partner-engagement]
       responses:
         '200': {$ref: '#/components/responses/Defaults'}
@@ -437,6 +459,7 @@ paths:
     put:
       operationId: setPartnerEngagementDefaults
       summary: E9 replace the partner defaults
+      description: '`comments` accepts `off`, `signed_in`, `everyone` or `null` (= `off`); the answer uses the API names (F23).'
       tags: [partner-engagement]
       requestBody:
         required: true
@@ -512,8 +535,8 @@ components:
       name: Idempotency-Key
       in: header
       required: false
-      description: E7 only (F1); stored per partner, a retry with the same key never posts twice. Redacted in logs.
-      schema: {type: string, minLength: 1}
+      description: E7 only (F1, F22); stored per partner, a repeat with the same key answers the first result (201 + the same item) whatever its body. Redacted in logs.
+      schema: {type: string, pattern: '^[A-Za-z0-9._-]{1,64}$'}
   headers:
     RetryAfter:
       description: Seconds to wait (= retryAfterSeconds)
@@ -565,6 +588,13 @@ components:
             - {$ref: '#/components/schemas/CommentsMode'}
             - {type: 'null'}
           description: '`null` = `off`'
+    EngagementDefaultsAnswer:
+      type: object
+      required: [badge, likes, comments]
+      properties:
+        badge: {type: boolean}
+        likes: {type: boolean}
+        comments: {$ref: '#/components/schemas/CommentsMode'}
     PublicationRef:
       type: object
       required: [type, namespace, id]
@@ -583,14 +613,29 @@ components:
           maxItems: 100
           items: {$ref: '#/components/schemas/PublicationRef'}
     CountsItem:
+      oneOf:
+        - {$ref: '#/components/schemas/CountsItemLive'}
+        - {$ref: '#/components/schemas/CountsItemGone'}
+    CountsItemGone:
       type: object
+      description: '`expired` or `unavailable`: key and state only (F27)'
       required: [type, namespace, id, state]
+      additionalProperties: false
       properties:
         type: {type: string, enum: [html, site, file, json]}
         namespace: {type: string}
         id: {type: string}
-        state: {type: string, enum: [live, held, expired, unavailable]}
-        title: {type: string}
+        state: {type: string, enum: [expired, unavailable]}
+    CountsItemLive:
+      type: object
+      description: '`live` or `held`: every field; `description` omitted when the page has none, `liked` only with `actor` (F27)'
+      required: [type, namespace, id, state, title, views, likes, likesBySource, comments, expiresAt, badge]
+      properties:
+        type: {type: string, enum: [html, site, file, json]}
+        namespace: {type: string}
+        id: {type: string}
+        state: {type: string, enum: [live, held]}
+        title: {type: [string, 'null'], description: Stored title (null when the row has none)}
         description: {type: string, maxLength: 154, description: The page's own meta description; omitted when none}
         views: {type: integer, minimum: 0}
         likes: {type: integer, minimum: 0, description: All sources}
@@ -658,11 +703,12 @@ components:
         deleted: {const: true}
     CommentPage:
       type: object
+      description: Today's page; `viewer` is omitted for partner calls (F8)
       required: [target, mode, count, items, next]
+      not: {required: [viewer]}
       properties:
         target: {$ref: '#/components/schemas/CommentTarget'}
         mode: {$ref: '#/components/schemas/CommentsMode'}
-        viewer: {type: 'null', description: Null for partner calls}
         count: {type: integer, minimum: 0, description: Live comments (tombstones not counted)}
         items:
           type: array
@@ -804,6 +850,10 @@ components:
       value: {type: site, namespace: yasna, id: Ab3dE5gH9k, badge: true, likes: true, comments: signed_in, expiresAt: '2027-01-07T00:00:00Z'}
     Defaults:
       value: {badge: true, likes: false, comments: null}
+    DefaultsAnswer:
+      value: {badge: true, likes: false, comments: 'off'}
+    ActorRequired:
+      value: {status: 400, error: Bad Request, message: 'Send the actor as prefix:id.', timestamp: '2026-12-06T12:00:00Z', code: PARTNER_ACTOR_REQUIRED}
     EngagementInvalid:
       value: {status: 400, error: Bad Request, message: Likes and the badge exist only on html pages and sites., timestamp: '2026-12-06T12:00:00Z', code: ENGAGEMENT_INVALID}
     PartnerDisabled:
@@ -883,8 +933,7 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/ErrorResponse'}
           examples:
-            actorRequired:
-              value: {status: 400, error: Bad Request, message: 'Send the actor as prefix:id.', timestamp: '2026-12-06T12:00:00Z', code: PARTNER_ACTOR_REQUIRED}
+            actorRequired: {$ref: '#/components/examples/ActorRequired'}
     CommentsSwitchedOff:
       description: Comments switched off site-wide; wait Retry-After
       headers:
@@ -911,9 +960,9 @@ components:
             result:
               value: {likes: 3, comments: 1}
     Defaults:
-      description: Partner defaults
+      description: Partner defaults, `comments` in API names (F23)
       content:
         application/json:
-          schema: {$ref: '#/components/schemas/EngagementDefaults'}
+          schema: {$ref: '#/components/schemas/EngagementDefaultsAnswer'}
           examples:
-            defaults: {$ref: '#/components/examples/Defaults'}
+            defaults: {$ref: '#/components/examples/DefaultsAnswer'}
