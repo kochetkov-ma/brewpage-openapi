@@ -1,12 +1,12 @@
 ---
 title: Partners
-description: Publish on BrewPage for your own users from your server with a partner key — headers, error codes and the partner API
+description: Publish on BrewPage for your own users from your server with a partner key — headers, error codes, the partner API and engagement (badge, likes, comments)
 order: 4
 ---
 
 # Partners
 
-Last updated: 2026-11-26
+Last updated: 2026-12-06
 
 A partner (a bot, an app, an AI service) calls the ordinary [BrewPage API](/brewpage-openapi/api-reference/) from its own server on behalf of its users. With a partner key, each request names the end user: per-user limits apply to that user, and each user's publications belong to their own owner. Build your own MCP server, proxy, tools and per-user limits on top of the API.
 
@@ -88,7 +88,7 @@ Use the exact returned `link`.
 
 ## Partner API
 
-Your own view of your users and their publications. Every call sends `X-Partner-Key` only; answers are `private, no-store`.
+Your own view of your users and their publications. The calls in this table send `X-Partner-Key` only; the [engagement routes](#engagement) add the headers they name. Answers are `private, no-store`.
 
 | Method and path | What it does | Answer |
 |-----------------|--------------|--------|
@@ -130,17 +130,122 @@ curl 'https://brewpage.app/api/partner/publications?user=tg:123456789' \
 }
 ```
 
+## Engagement
+
+A badge, likes, comments, a longer keep and counts for your users' publications, so your app can run a gallery or a contest on top of BrewPage. The routes act on publications whose owner is one of your users (`X-Partner-User` values) or your common owner, in any namespace. The badge and likes exist on `html` and `site`; comments on `html`, `site`, `file` and `json`. A publication outside that scope, a `kv` store, a missing or expired publication and a publication the call does not apply to all answer the same `404` `PUBLICATION_UNAVAILABLE`.
+
+### Engagement headers
+
+| Header | Where | Value |
+|--------|-------|-------|
+| `X-Partner-Key` | every engagement call | Your key. A console session gets `401` |
+| `X-Partner-Actor` | required: like, unlike, post a comment; optional: list comments, delete a comment | Your signed-in user who acts: your prefix and your stable id for that user, `^[a-z]{1,8}:[A-Za-z0-9._-]{1,64}$`, for example `ya:6f1c2a9e-1b2d-4c3e-9f00-1a2b3c4d5e6f`. It never creates a user and never goes into a path |
+| `X-Partner-User` | delete a comment | The publication owner's user value, as on the standard API |
+| `Idempotency-Key` | post a comment, optional | 1-64 of `A-Z`, `a-z`, `0-9`, `.`, `_`, `-`; a repeat with the same key answers the first result |
+
+Where an actor is required (like, unlike, post a comment, merge, purge), one that is missing or does not match answers `400` `PARTNER_ACTOR_REQUIRED`; a bad `actor` in counts is `400` `ENGAGEMENT_INVALID`; on list and delete an `X-Partner-Actor` that does not match counts as none. Like every partner header, `X-Partner-Actor` and `Idempotency-Key` are kept out of logs.
+
+### Engagement routes
+
+`…` = `/api/partner/publications/{type}/{namespace}/{id}`.
+
+| Method and path | What it does | Answer |
+|-----------------|--------------|--------|
+| `GET …/engagement` | Settings of one publication; without settings of its own, your defaults | `{type, namespace, id, badge, likes, comments, expiresAt, notices?}` |
+| `PATCH …/engagement` | Set the fields you send: `badge`, `likes`, `comments`, `keepUntil` | The settings after the change |
+| `DELETE …/engagement` | Drop the publication's own settings: your defaults apply again | The resulting settings |
+| `POST /api/partner/publications/counts` | Counts of 1-100 publications | `{items, at}` |
+| `PUT …/like` | Like as `X-Partner-Actor` | `{liked, likes}` |
+| `DELETE …/like` | Remove the actor's like | `{liked, likes}` |
+| `GET …/comments?cursor=&limit=` | One page of comments | `{target, mode, count, items, next}` |
+| `POST …/comments` | Post a comment as `X-Partner-Actor` | `201`, the comment |
+| `DELETE …/comments/{cid}` | Delete a comment | `204` |
+| `POST /api/partner/publications/actors/merge` | `{from, to}`: move one actor's likes and comments to another | `{likes, comments}` |
+| `POST /api/partner/publications/actors/purge` | `{actor}`: remove an actor's likes and comments | `{likes, comments}` |
+| `GET /api/partner/publications/defaults` | Your defaults | `{badge, likes, comments}` |
+| `PUT /api/partner/publications/defaults` | Replace your defaults `{badge, likes, comments}`, all three required | `{badge, likes, comments}` |
+
+Every write is safe to repeat: settings are set, not toggled, a like or unlike that is already in place changes nothing, merge and purge reach a target state. Only posting a comment takes `Idempotency-Key`.
+
+**Settings.**
+
+- `badge`: the BrewPage engage badge on the page (views, likes, comments, a link to your app). `likes`: likes are open; they need `badge`. `likes: true` with `badge: false`, or `badge`/`likes` on a `file` or `json` publication, is `400` `ENGAGEMENT_INVALID`; one `PATCH` may set both to `false`.
+- `comments`: `off` (or `null`: only the owner comments), `signed_in` or `everyone`; answers always use these names. Publications in namespace `public` stay `everyone`; any other value there is `400` `ENGAGEMENT_INVALID`.
+- `keepUntil` (ISO 8601 date-time, write-only) moves `expiresAt` forward, never back, up to your keep limit and the namespace limit; an expired publication answers `404` and never comes back. `notices` (omitted when empty) report `keep-clamped` when the date was lowered, `keep-not-allowed` when your partner has no keep limit (ask partners@brewpage.app).
+- `DELETE …/engagement` keeps stored likes; they stay hidden while `likes` is `false`.
+- Defaults (`PUT …/defaults`) apply to every publication without settings of its own; `comments` takes the same values.
+- The settings routes also reach a publication that is on review hold or hidden for badge tampering, so you can withdraw it or keep it while it is held.
+
+**Counts.** Send `{"actor": "ya:…", "items": [{"type": "site", "namespace": "yasna", "id": "Ab3dE5gH9k"}]}`; `actor` is optional and adds `liked`, duplicates are collapsed. Each item has a `state`:
+
+- `live`, or `held` (on review hold, hidden for badge tampering, or opening behind a notice page): `title` (null when the page has none), `description` (the page's meta description, omitted when none), `views`, `likes`, `likesBySource` `{partner, account, visitor}`, `liked` (only with `actor`), `comments` `{n, open}`, `expiresAt`, `badge`. `likes` reads `0` while likes are off.
+- `expired` or `unavailable`: the key and `state` only.
+
+Reading counts never counts a view. An empty batch, more than 100 items or a bad item is `400` `ENGAGEMENT_INVALID`.
+
+**Likes.** One like per actor and publication, no human check: your signed-in user is the proof. While `likes` is `false` the like routes answer `409` `LIKES_CLOSED`; a `file` or `json` publication answers `404`. Each actor may change its likes 60 times an hour and add 30 new likes a day; past that `429` `LIKE_RATE_LIMITED` with `Retry-After`. Visitors like on the badge itself after a quick human check; their likes count as `visitor`.
+
+**Comments.**
+
+- The list is the page's comment page: `mode`, `count` (live comments), `items` (newest thread first, replies oldest first), `next` (the `cursor` of the next page, null on the last); `limit` 1-50, default 50. An item is `{id, parentId, author, authorName, mine, text, createdAt}`; your users' comments have `author: "partner"` and, on your own comments only, `actor`. `mine` is true when the item's actor equals the `X-Partner-Actor` you sent. A deleted comment still shown above live replies is `{id, parentId, authorName: null, createdAt, deleted: true}`.
+- Post `{text, parentId?, name}`: `name` is the name shown, 2-32 characters on one line, no line breaks or invisible characters, no role words such as admin or support and no BrewPage brand (else `400` `ENGAGEMENT_INVALID`); `text` 1-2000 characters. The page's comment rules apply: its mode, the link allowlist, up to 500 comments, one reply level. Each actor may comment on one publication once every 5 seconds and 100 times a day. With `Idempotency-Key`, a repeat answers the first result (`201` and the same comment), whatever its body.
+- Delete: with `X-Partner-User` naming the publication's owner, any comment of the page; with `X-Partner-Actor`, that actor's own comment. The comment becomes a deleted entry, its replies stay. Anything else answers `404` `PUBLICATION_UNAVAILABLE`.
+
+**Actors.** Merge moves likes (one per publication: a duplicate goes) and comments of `from` to `to`; `from` equal to `to` is `400` `ENGAGEMENT_INVALID`. Purge removes the actor's likes and turns its comments into deleted entries. Both answer how many likes and comments they moved or removed.
+
+**Limits.** All engagement routes share one budget per partner: 600 calls a minute, whatever address your server calls from; past it `429` `PARTNER_RATE_LIMITED` with `Retry-After`.
+
+```bash
+curl -X PATCH 'https://brewpage.app/api/partner/publications/site/yasna/Ab3dE5gH9k/engagement' \
+  -H "X-Partner-Key: $BREWPAGE_PARTNER_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"badge": true, "likes": true, "comments": "signed_in", "keepUntil": "2027-01-07T00:00:00Z"}'
+```
+
+```json
+{
+  "type": "site",
+  "namespace": "yasna",
+  "id": "Ab3dE5gH9k",
+  "badge": true,
+  "likes": true,
+  "comments": "signed_in",
+  "expiresAt": "2027-01-07T00:00:00Z"
+}
+```
+
+```bash
+curl -X PUT 'https://brewpage.app/api/partner/publications/site/yasna/Ab3dE5gH9k/like' \
+  -H "X-Partner-Key: $BREWPAGE_PARTNER_KEY" \
+  -H 'X-Partner-Actor: ya:6f1c2a9e-1b2d-4c3e-9f00-1a2b3c4d5e6f'
+```
+
+```json
+{ "liked": true, "likes": 42 }
+```
+
 ## Errors
 
-Errors are the standard `ErrorResponse` (`status`, `error`, `message`, `timestamp`, `code`).
+Errors are the standard `ErrorResponse` (`status`, `error`, `message`, `timestamp`, `code`; `retryAfterSeconds` on `429` and `503`, the same as `Retry-After`). Match on the status and `code`, not the message.
 
 | Status | `code` | When |
 |--------|--------|------|
 | `400` | `PARTNER_USER_INVALID` | `X-Partner-User` does not match `^[A-Za-z0-9._:-]{1,128}$` |
 | `400` | none | Partner API: invalid `q`, `after`, `user` or `cursor`, `user` with `common=true`, or `hidden` not `true` or `false` |
-| `401` | `PARTNER_AUTH_FAILED` | Key missing (partner API), unknown or revoked |
+| `400` | `PARTNER_ACTOR_REQUIRED` | Engagement: `X-Partner-Actor` (or `from`, `to`, `actor`) missing or not matching where an actor is required |
+| `400` | `ENGAGEMENT_INVALID` | Engagement: invalid settings, defaults, counts batch or comment `name`, or merge `from` equal to `to` |
+| `400` | `COMMENT_INVALID` | Comments: bad `text`, `parentId`, `cursor` or `limit` |
+| `401` | `PARTNER_AUTH_FAILED` | Key missing (partner API), unknown or revoked; engagement: a console session |
 | `403` | `PARTNER_DISABLED` | Your partner access is paused: write to partners@brewpage.app |
-| `404` | `PUBLICATION_UNAVAILABLE` | Partner API delete: no such publication of yours |
+| `403` | `COMMENTS_CLOSED` | Post a comment: the page's mode is `off` |
+| `404` | `PUBLICATION_UNAVAILABLE` | Partner API delete: no such publication of yours. Engagement: outside your scope, `kv`, missing, expired or not eligible for the call (one answer for all) |
+| `409` | `LIKES_CLOSED` | Like or unlike while `likes` is `false` |
+| `409` | `COMMENTS_FULL` | The page holds its maximum of comments |
+| `422` | `COMMENT_REFUSED`, `COMMENT_LINK_NOT_ALLOWED` | The comment text is refused, or links outside the allowlist |
+| `429` | `PARTNER_RATE_LIMITED` | Engagement: your per-partner budget is used up; wait `Retry-After` |
+| `429` | `LIKE_RATE_LIMITED` | Like or unlike: the actor's hourly or daily like limit; wait `Retry-After` |
+| `429` | `COMMENT_RATE_LIMITED` | Post a comment: the actor's 5-second or daily limit; wait `Retry-After` |
+| `503` | `COMMENTS_BUSY`, `COMMENTS_UNAVAILABLE` | Comments are busy or switched off for now; wait `Retry-After` |
 
 Every other answer is the standard one of the route you called.
 
