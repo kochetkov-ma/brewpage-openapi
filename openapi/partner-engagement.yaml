@@ -805,7 +805,7 @@ paths:
       operationId: voidPartnerVotes
       summary: V5 void votes
       description: |-
-        Voids the selected counted votes of your campaigns and entries (exactly one selector: `eventIds`, a `publication` with optional `actorKey`, `networkKey`, `since`, `until`, or a `flagId`); counts are recomputed at commit. An empty selector is `400` `ENGAGEMENT_INVALID`.
+        Voids the selected counted votes of your campaigns and entries (exactly one selector: `eventIds` (1-500), a `publication` with optional `actorKey`, `networkKey`, `since`, `until`, or a `flagId`); counts are recomputed at commit. An empty selector is `400` `ENGAGEMENT_INVALID`.
         A voided actor or network may vote again in a later window (a ban stops later windows). Same `Idempotency-Key` and body answer the first result; a different body is `409` `IDEMPOTENCY_KEY_REUSED`.
       tags: [partner-votes]
       parameters:
@@ -842,7 +842,7 @@ paths:
       operationId: restorePartnerVotes
       summary: V5 restore voided votes
       description: |-
-        Restores one of your own void operations (`opId`) or listed events (`eventIds`); you restore only your own operations, so votes voided by BrewPage are `skipped`. Same `Idempotency-Key` and body answer the first result; a different body is `409` `IDEMPOTENCY_KEY_REUSED`.
+        Restores one of your own void operations (`opId`) or listed events (`eventIds`, 1-500); you restore only your own operations, so votes voided by BrewPage are `skipped`. Same `Idempotency-Key` and body answer the first result; a different body is `409` `IDEMPOTENCY_KEY_REUSED`.
       tags: [partner-votes]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyRequired'
@@ -1513,6 +1513,22 @@ components:
         items:
           type: array
           items: {$ref: '#/components/schemas/SummaryRow'}
+    OpReason:
+      type: string
+      minLength: 1
+      maxLength: 200
+      pattern: '^[^\u0000-\u001F\u007F-\u009F]+$'
+      description: 'Ban or disqualify reason: 1-200 characters on one line (no control characters), trimmed; else `400` `ENGAGEMENT_INVALID`'
+    OpOperator:
+      type: string
+      minLength: 1
+      maxLength: 64
+      pattern: '^[^\u0000-\u001F\u007F-\u009F]+$'
+      description: 'Your operator''s label, kept with the operation: 1-64 characters on one line, trimmed; else `400` `ENGAGEMENT_INVALID`'
+    OpNote:
+      type: string
+      maxLength: 500
+      description: 'At most 500 characters, trimmed; else `400` `ENGAGEMENT_INVALID`'
     VoidReason:
       type: string
       enum: [fraud_network, fraud_actor, self_like, merged_duplicate, entry_disqualified, operator]
@@ -1529,6 +1545,7 @@ components:
                 eventIds:
                   type: array
                   minItems: 1
+                  maxItems: 500
                   items: {type: string, format: uuid}
             - type: object
               required: [publication]
@@ -1545,8 +1562,8 @@ components:
               properties:
                 flagId: {type: string}
         reason: {$ref: '#/components/schemas/VoidReason'}
-        note: {type: string}
-        operator: {type: string, description: Your operator's label, kept with the operation}
+        note: {$ref: '#/components/schemas/OpNote'}
+        operator: {$ref: '#/components/schemas/OpOperator'}
     RestoreRequest:
       type: object
       oneOf:
@@ -1557,9 +1574,10 @@ components:
         eventIds:
           type: array
           minItems: 1
+          maxItems: 500
           items: {type: string, format: uuid}
-        note: {type: string}
-        operator: {type: string}
+        note: {$ref: '#/components/schemas/OpNote'}
+        operator: {$ref: '#/components/schemas/OpOperator'}
     OpResult:
       type: object
       required: [opId, affected]
@@ -1628,14 +1646,14 @@ components:
       type: object
       required: [reason]
       properties:
-        reason: {type: string, minLength: 1}
-        operator: {type: string, description: Your operator's label}
+        reason: {$ref: '#/components/schemas/OpReason'}
+        operator: {$ref: '#/components/schemas/OpOperator'}
     DisqualifyRequest:
       type: object
       required: [reason]
       properties:
-        reason: {type: string, minLength: 1}
-        operator: {type: string, description: Your operator's label}
+        reason: {$ref: '#/components/schemas/OpReason'}
+        operator: {$ref: '#/components/schemas/OpOperator'}
     PublishNotice:
       properties:
         code:
@@ -1906,7 +1924,7 @@ components:
             publicationUnavailable: {$ref: '#/components/examples/PublicationUnavailable'}
             switchOff: {$ref: '#/components/examples/SwitchOff'}
     LedgerInvalid:
-      description: Malformed query or body (an empty selector, a missing `Idempotency-Key`)
+      description: Malformed query or body (an empty selector, a missing `Idempotency-Key`, a value over its limit)
       content:
         application/json:
           schema: {$ref: '#/components/schemas/ErrorResponse'}

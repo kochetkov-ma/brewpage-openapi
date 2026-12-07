@@ -169,6 +169,13 @@ for (const node of nested(schemas)) for (const key of Object.keys(node.propertie
 assert.deepEqual(schemas.VoteRow.properties.net.required, ['orgClass', 'country'], 'Only net{orgClass, country} is shared (N)');
 assert.equal(schemas.VoteKey.pattern, '^[0-9a-f]{64}$', 'Returned keys are HMAC-SHA256 hex (K)');
 assert.deepEqual(schemas.VoteRequest.properties.proof.enum, ['session', 'turnstile', 'pow', 'none'], 'V2 proof values (pow added after freeze)');
+for (const [name, min, max] of [['OpReason', 1, 200], ['OpOperator', 1, 64], ['OpNote', undefined, 500]]) assert.deepEqual(
+  [schemas[name].minLength, schemas[name].maxLength], [min, max], `${name} length as the server checks`);
+assert.deepEqual([schemas.BanRequest.properties.reason, schemas.DisqualifyRequest.properties.reason], Array(2).fill({ $ref: '#/components/schemas/OpReason' }),
+  'Ban and disqualify reasons are free one-line text');
+assert.equal(schemas.VoidRequest.properties.reason.$ref, '#/components/schemas/VoidReason', 'Void reason stays the enum');
+assert.deepEqual([schemas.VoidRequest.properties.selector.oneOf[0].properties.eventIds.maxItems, schemas.RestoreRequest.properties.eventIds.maxItems],
+  [500, 500], 'eventIds 1-500');
 assert.equal(schemas.CampaignSlug.pattern, '^[a-z0-9-]{3,32}$', 'Campaign slug as frozen');
 assert.equal(schemas.Actor.pattern, ACTOR_PATTERN, 'Actor pattern as frozen');
 assert.equal(spec.components.parameters.IdempotencyKey.schema.pattern, '^[A-Za-z0-9._-]{1,64}$', 'Idempotency-Key 1..64 (F22)');
@@ -190,6 +197,7 @@ const FRAGMENT_ID = `https://brewpage.app/${NAME}.json`;
 ajv.addSchema({ $id: FRAGMENT_ID, components: spec.components });
 const validator = (schema) => ajv.compile({ $ref: `${FRAGMENT_ID}${schema.$ref}` });
 assert.equal(validator({ $ref: '#/components/schemas/Actor' })('YA:bad'), false, 'Validator control: a bad actor fails');
+assert.equal(validator({ $ref: '#/components/schemas/OpOperator' })('a\nb'), false, 'Validator control: a two-line operator fails');
 let checked = 0;
 for (const { path, method, operation } of operations) {
   const media = [operation.requestBody?.content?.['application/json'],
