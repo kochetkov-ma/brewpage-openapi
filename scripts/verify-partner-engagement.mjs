@@ -99,6 +99,8 @@ assert.match(spec.info.description, /partner-engagement\/spec\.md/, 'info names 
 assert.equal(spec.info.version, 'bp1-2026-12-06', 'Fixture version bumped for the vote API v1');
 assert.match(spec.info.description, /vote-ledger\/spec\.md/, 'info names the vote-ledger spec as the v1 source');
 assert.match(spec.info.description, /app\.engagement\.votes\.enabled/, 'info states v1 votes sit behind their switch');
+assert.equal(readFileSync(resolve(root, `openapi/${NAME}.yaml`), 'utf8').split('keeps the campaign vote; the vote outside the campaign is voided merged_duplicate').length, 3,
+  'E1 enroll clash keeps the campaign vote (description and field)');
 assert.ok(!/one like per visitor network/.test(readFileSync(resolve(root, `openapi/${NAME}.yaml`), 'utf8')), 'Visitor wording is per window, a vote is final');
 assert.match(spec.info.description, /\/go\/yasna\?p=engage/, 'E6 is a description note (F19)');
 assert.deepEqual(spec.security, [{ PartnerKey: [] }], 'Every operation needs the partner key');
