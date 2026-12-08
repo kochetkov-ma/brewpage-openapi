@@ -1,10 +1,10 @@
 {
-  "backendBuildVersion": "2.113.2",
-  "backendCommit": "08e887e28f7e43bedd7a42797c484e2a6c940c5e",
+  "backendBuildVersion": "2.120.0",
+  "backendCommit": "56b0ac8e49a1c2f9aa9b6f3ea41896b333f3e6f8",
   "backendDirty": false,
-  "backendSourceSha256": "927150c07f7c7997090a11d9ed3ff978ab4026c8ee34b29eeba91d339b5a3448",
+  "backendSourceSha256": "e3ad03a7eeb29c1ba013152f35f6a36468a3a53e1dcc1ff88e2aac292df071fc",
   "exporter": ".codex/scripts/export-openapi.py",
-  "jsonSha256": "e261250b7e6188dd34d88adce2ef5effb9654c71882b8d21cfb35f001b30ece4",
+  "jsonSha256": "5020f66c7f9132a811cf9ed974f5c5db9dd830f47f4b8453b940cb6f01cb2acb",
   "locale": "en",
   "serverOrigin": "https://brewpage.app"
 }
