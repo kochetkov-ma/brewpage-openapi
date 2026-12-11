@@ -6089,7 +6089,7 @@
             ]
           },
           "deletedToday": {
-            "description": "Resources deleted in the last 24 hours",
+            "description": "Publications deleted today (calendar day in the `tz` zone, UTC by default)",
             "format": "int64",
             "type": [
               "integer",
@@ -6532,12 +6532,12 @@
       "TypeBreakdown": {
         "properties": {
           "today": {
-            "description": "Created in the last 24 hours",
+            "description": "Created today (calendar day in the `tz` zone, UTC by default)",
             "format": "int64",
             "type": "integer"
           },
           "todayDeleted": {
-            "description": "Deleted in the last 24 hours",
+            "description": "Deleted today (calendar day in the `tz` zone, UTC by default)",
             "format": "int64",
             "type": [
               "integer",

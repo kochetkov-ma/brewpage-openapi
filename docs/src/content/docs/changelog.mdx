@@ -32,7 +32,7 @@ A create without `namespace` (or with an empty one) sends no `ns`: BrewPage choo
 
 ## API contract 2.122.0 — stats totals and views exclude KV and JSON
 
-`StatsResponse` (`GET /api/stats`): `createdToday`, `totalCreated`, `viewsToday` and `totalViews`, like every other created, deleted and views total, count pages, files, sites and one-time secrets (views: pages, files and sites); KV entries and JSON docs count only in their `breakdown` rows. Description only, field names unchanged. 86 paths and 117 operations, unchanged; Page data host 17 operations.
+`StatsResponse` (`GET /api/stats`): `createdToday`, `totalCreated`, `viewsToday` and `totalViews`, like every other created, deleted and views total, count pages, files, sites and one-time secrets (views: pages, files and sites); KV entries and JSON docs count only in their `breakdown` rows. `deletedToday` and the breakdown's `today` and `todayDeleted` describe the calendar day in the `tz` zone (UTC by default), not the last 24 hours. Description only, field names unchanged. 86 paths and 117 operations, unchanged; Page data host 17 operations.
 
 ## API contract 2.109.0 — gallery type filter
 
