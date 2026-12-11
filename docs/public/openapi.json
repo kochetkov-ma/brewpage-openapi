@@ -6037,7 +6037,7 @@
             ]
           },
           "breakdown": {
-            "description": "Per-type breakdown (html, file, json, kv, site, one-time secrets)",
+            "description": "Per-type breakdown (html, file, json, kv, site, one-time secrets); the KV and JSON rows are outside every total",
             "items": {
               "$ref": "#/components/schemas/TypeBreakdown"
             },
@@ -6068,7 +6068,7 @@
             ]
           },
           "createdToday": {
-            "description": "Resources created in the last 24 hours",
+            "description": "Publications created today: pages, files, sites, one-time secrets. KV entries and JSON docs count only in their breakdown rows, as in every *Created*, *Deleted* and *Views* field",
             "format": "int64",
             "type": "integer"
           },
@@ -6161,7 +6161,7 @@
             ]
           },
           "totalCreated": {
-            "description": "All-time resource count",
+            "description": "All-time publication count: pages, files, sites, one-time secrets (no KV entries or JSON docs)",
             "format": "int64",
             "type": "integer"
           },
@@ -6230,7 +6230,7 @@
             ]
           },
           "totalViews": {
-            "description": "All-time view count",
+            "description": "All-time views of pages, files and sites (KV and JSON reads not counted)",
             "format": "int64",
             "type": "integer"
           },
@@ -6251,7 +6251,7 @@
             ]
           },
           "viewsToday": {
-            "description": "Views in the last 24 hours",
+            "description": "Views today of pages, files and sites (KV and JSON reads not counted)",
             "format": "int64",
             "type": "integer"
           },
@@ -6706,7 +6706,7 @@
     },
     "termsOfService": "https://brewpage.app/terms",
     "title": "BrewPage API",
-    "version": "2.120.0"
+    "version": "2.122.0"
   },
   "openapi": "3.1.0",
   "paths": {

@@ -34,6 +34,11 @@
 
 - Publishing without a namespace no longer makes up a new random private namespace for each page: BrewPage chooses it, and the result tells you which one. Such pages stay private: unlisted, opened only by their link.
 
+## API contract 2.122.0 — Platform totals count publications
+
+- Synced from the integration-tested contract of brewpage-app (source `ba9ebbbd6d8dd9806a67c2311b391d9f45a1f154`, the release branch; re-exported at the release tag), clean tree. 86 paths and 117 operations, unchanged; Page data host 17 operations.
+- Platform stats totals and views (`GET /api/stats`: `createdToday`, `totalCreated`, `viewsToday`, `totalViews`) count pages, files, sites and one-time secrets; KV entries and JSON documents appear only in their own breakdown rows. Field names are unchanged.
+
 ## API contract 2.109.0 — 2026-12-03
 
 - Synced from the integration-tested contract of brewpage-app release v2.109.0 (source `ef7ebc3d793df5318f19b5580ebcf4cee159436a`, the tag), clean tree. 85 paths and 116 operations, unchanged; Page data host 17 operations.

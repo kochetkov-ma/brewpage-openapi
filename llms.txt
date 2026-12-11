@@ -23,6 +23,7 @@ Public contract snapshots, documentation and the BrewPage MCP server. The backen
 
 ## Recent contract changes
 
+- 2.122.0 (backend v2.122.0, source ba9ebbbd): `StatsResponse` totals and views (`createdToday`, `totalCreated`, `viewsToday`, `totalViews` and every other created, deleted and views total) count pages, files, sites and one-time secrets; KV entries and JSON docs only in their `breakdown` rows. Description only: 86 paths and 117 operations; host 17 operations.
 - 2.109.0 (backend v2.109.0, source ef7ebc3d): `GET /api/gallery` adds optional query `type` (38 case-insensitive keywords: html, markdown, site, file, file families image/pdf/office/video/audio/archive/font/table/log/3d, extension keywords such as css/js/json/yaml/csv); AND with `q`, `total` counts the matches; blank = no filter, unknown -> 400 `ErrorResponse`. 85 paths and 116 operations; host 17 operations.
 - 2.105.0 (backend v2.105.0, source ff9953f3): `info.description` drops the MCP generated-namespace note; omitted `ns` stays private. 85 paths and 116 operations; host 17 operations.
 - 2.100.1 (backend v2.100.1, source c2c6e2aa): `GalleryPromoItem` chips add `lambda` (template runs Brew Lambda server code). Template catalogue adds `riddle-lock`, `wedding-guestbook`. 85 paths and 116 operations; host 17 operations.
