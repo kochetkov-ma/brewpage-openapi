@@ -1,10 +1,10 @@
 # Release Notes
 
-## MCP 3.9.0 — Pages made with Claude stay private to their link
+## MCP 3.9.0 — Link-only pages from some AI apps
 
-- Without a BrewPage account, a page Claude publishes opens only by its link, even when public listing is asked for; the answer says so.
-- Connect your BrewPage account in Claude to list a page publicly.
-- Other assistants and the local server are unchanged.
+- Pages published from some AI apps, such as Claude, open only by their link until you connect a BrewPage account.
+- Connect your account in the app to list a page publicly.
+- The local server is unchanged.
 
 ## MCP 3.8.2 — Better insight into where assistants get stuck
 
