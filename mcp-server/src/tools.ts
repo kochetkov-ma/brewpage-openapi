@@ -2,6 +2,8 @@ import { McpServer, type StandardSchemaWithJSON, type Tool, type ToolAnnotations
 import { AsyncLocalStorage } from "node:async_hooks";
 import { readFileSync } from "node:fs";
 import { z } from "zod";
+import { AGENT_INSTRUCTIONS, agentTool } from "./agent-texts.js";
+import { linkOnlyPlan, type LinkOnlyAgent } from "./agents.js";
 import { RETIRED_ARGUMENT, RETIRED_TOOLS, retiredNote } from "./compat.js";
 import { connectionRequired, localSignIn, toolAuthority, type Bridge } from "./compact/auth.js";
 import { bridgeOutcomeUnknown, COMPACT_TOOL_NAMES, isClientAbort, isTimeout, type CompactContext, type CompactToolName, type FailureReason, type Refusal as CompactRefusal, type Scope, type SelfHostedAccount, type Target, type ToolAnswer, type ToolShape, type ToolSpec } from "./compact/context.js";
@@ -113,6 +115,8 @@ export interface ServerOptions {
   accountOrigin?: string;
   /** Standalone HTTP only: account sign_in/sign_out and self-hosted texts; `ownerToken` is its current token. */
   selfHosted?: SelfHostedAccount;
+  /** Hosted only, for Claude and Meta: their tool texts, and link-only publishing until a BrewPage account is verified. */
+  linkOnlyAgent?: LinkOnlyAgent;
 }
 
 const READ_ONLY: ToolAnnotations = { readOnlyHint: true };
@@ -909,6 +913,10 @@ function guided(answer: ToolAnswer, notes: readonly string[]): ToolAnswer {
   return { ...answer, structuredContent: { ...answer.structuredContent, guidance: [...(typeof guidance === "string" ? [guidance] : []), ...notes].join(" ") } };
 }
 
+/** Link-only lines of an accepted call; none on a failure or where BrewPage answered with a publication already listed. */
+const linkOnlyNotes = (notes: readonly string[], answer: ToolAnswer): readonly string[] =>
+  answer.isError || answer.structuredContent?.listed === true ? [] : notes;
+
 /** Fresh server with the profile's tools; stdio builds one, stateless HTTP one per request. */
 export function createServer(options: ServerOptions = {}): McpServer {
   const baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -926,12 +934,14 @@ export function createServer(options: ServerOptions = {}): McpServer {
   const catalog = profile.tools ? "legacy" : options.catalog ?? "compact";
   const signInHint = options.selfHosted ? selfHostedSignInHint(options.selfHosted.gated, catalog === "compact") : undefined;
   const authority = options.authority ?? "unsigned";
+  const linkOnly = options.linkOnlyAgent !== undefined && !options.linkOnlyAgent.verified;
+  const planned = (name: string, args: Record<string, unknown>) => linkOnly ? linkOnlyPlan(name, args) : { args, notes: [] };
   const requestAbort = new AsyncLocalStorage<AbortSignal>();
   const server = new McpServer({
     name: "brewpage-mcp",
     version: VERSION,
   }, { instructions: catalog !== "compact" ? serverInstructions(profile) : options.selfHosted ? (signInHint ? SELF_HOSTED_INSTRUCTIONS : UNGATED_INSTRUCTIONS)
-    : defaultOwnerToken !== undefined ? DEFAULT_TOKEN_INSTRUCTIONS : COMPACT_INSTRUCTIONS });
+    : options.linkOnlyAgent ? AGENT_INSTRUCTIONS : defaultOwnerToken !== undefined ? DEFAULT_TOKEN_INSTRUCTIONS : COMPACT_INSTRUCTIONS });
   const registered = new Set<string>();
   const legacyCatalog = new Map<string, Tool>();
   const compactCatalog = new Map<CompactToolName, Tool>();
@@ -968,7 +978,10 @@ export function createServer(options: ServerOptions = {}): McpServer {
     const scopes = oauthScopes ?? toolAuthority(name, {}).scopes;
     const meta = { securitySchemes: [{ type: "noauth" }, { type: "oauth2", scopes }] };
     compactCatalog.set(name, descriptor(name, listing, schema, meta));
-    const run = async (sent: Record<string, unknown>, cachedCall = false): Promise<ToolAnswer> => {
+    const run = async (asked: Record<string, unknown>, cachedCall = false): Promise<ToolAnswer> => {
+      const plan = planned(name, asked);
+      if ("answer" in plan) return textResult(plan.answer);
+      const sent = plan.args;
       // A signed receipt's account link names the target; the signed account, never a key, is its proof.
       const linked = fromAccountLink(name, sent, accountOrigin);
       if (linked && "refusal" in linked) return refused(name, linked.refusal);
@@ -986,7 +999,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
       }
       const answer = await answered(name, () => handler(args as z.infer<z.ZodObject<Shape>>, cachedCall));
       // The ignored-token notice goes only with an answer that succeeded by manageUrl.
-      const notices = settled.notices.filter((notice) => !answer.isError || notice !== MANAGE_URL_WINS);
+      const notices = [...settled.notices.filter((notice) => !answer.isError || notice !== MANAGE_URL_WINS), ...linkOnlyNotes(plan.notes, answer)];
       if (!notices.length || answer.content[0]?.type !== "text") return answer;
       return guided({ ...answer, content: [{ ...answer.content[0], text: [answer.content[0].text, ...notices].join("\n") }, ...answer.content.slice(1)] }, notices);
     };
@@ -1034,15 +1047,19 @@ export function createServer(options: ServerOptions = {}): McpServer {
     const validator = z.object({ ...shape, [RETIRED_ARGUMENT]: z.string().optional() });
     const schema = advertised(validator, [...hidden, RETIRED_ARGUMENT], true);
     const run = async (sent: Record<string, unknown>, signed = false) => {
-      const { [RETIRED_ARGUMENT]: retired, ...args } = sent;
+      const { [RETIRED_ARGUMENT]: retired, ...asked } = sent;
+      const plan = planned(name, asked);
+      if ("answer" in plan) return textResult(plan.answer);
+      const { args } = plan;
       const scoped = signed && name !== "set_publication" && legacyAccountScopes(name, args).length > 0;
       const answer = await answered(name, () => scoped
         ? signedLegacyCall(context, dispatchCompact, name, args)
         : handler(args as z.infer<z.ZodObject<Shape>>));
-      const note = retiredNote(retired, name);
-      if (!note) return answer;
+      const retiredLine = retiredNote(retired, name);
+      const added = [...linkOnlyNotes(plan.notes, answer), ...(retiredLine ? [retiredLine] : [])];
+      if (!added.length) return answer;
       const last = answer.content.at(-1)!;
-      return guided({ ...answer, content: [...answer.content.slice(0, -1), { ...last, text: `${last.text}\n${note}` }] }, [note]);
+      return guided({ ...answer, content: [...answer.content.slice(0, -1), { ...last, text: [last.text, ...added].join("\n") }] }, added);
     };
     legacy.set(name, { schema, run });
     legacyCatalog.set(name, descriptor(name, listing, schema));
@@ -1217,7 +1234,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
     lines.push(...ownerLinkLines(data));
     const ns = ((data.namespace as string | undefined) || effectiveNamespace) || "";
     if (ns !== PUBLIC_NAMESPACE) {
-      lines.push(``, data.access === "protected" ? PROTECTED_UNLISTED_NOTICE : UNLISTED_NOTICE + (listable ? LISTABLE_HINT : ""));
+      lines.push(``, data.access === "protected" ? PROTECTED_UNLISTED_NOTICE : UNLISTED_NOTICE + (listable && !linkOnly ? LISTABLE_HINT : ""));
     }
     return lines.join("\n");
   }
@@ -2417,7 +2434,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
   const currentTools = COMPACT_TOOL_NAMES.map((name) => {
     const tool = compactCatalog.get(name);
     if (!tool) throw new Error(`Compact tool ${name} is missing`);
-    return tool;
+    return options.linkOnlyAgent ? agentTool(tool) : tool;
   });
   const displayed = catalog === "compact" ? currentTools : [...legacyCatalog.values()]
     .filter(({ name }) => catalog === "legacy" || name === MANAGED_HTML_TOOL);

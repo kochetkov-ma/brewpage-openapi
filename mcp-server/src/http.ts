@@ -15,6 +15,7 @@ import { bridgeChallenge, canUseBearerWithoutExplicitProof, challengeHeader, con
   insufficientScope, invalidToken, toolAuthority, type AuthChallenge, type Bridge } from "./compact/auth.js";
 import { COMPACT_TOOL_NAMES, LEGACY_TOOL_NAMES, type Scope } from "./compact/context.js";
 import { createServer, OWNER_TOKEN_ENV, REMOTE, USER_AGENT, userAgentFor, type FailureReason } from "./tools.js";
+import { AGENT_HEADER, agentOf, linkOnlyAgent } from "./agents.js";
 import { classifyClient, UsageMetrics, type ClientClass } from "./metrics.js";
 import { DEFAULT_STATE_DIR, openOwnerTokenStore, OWNER_TOKEN_SHAPE } from "./standalone-token.js";
 import { DeviceLink } from "./standalone-link.js";
@@ -636,13 +637,16 @@ async function main(): Promise<void> {
       if (entry.tool === "unknown") usage.asked = toolName;
       if (rpc.method === "initialize" || rpc.method === "server/discover") usage.software = declaredSoftware(rpc.params);
       usage.client = classifyClient(egress, (req.headers["user-agent"] ?? "").slice(0, MAX_LOGGED_METHOD));
+      // A self-hosted copy is its deployer's own client: no platform rules and no platform header there.
+      const agent = config.standalone ? undefined : agentOf(egress, req.headers["user-agent"] ?? "");
       usage.sessionKey = `${client}\n${req.headers["user-agent"] ?? ""}\n${requestClientName(rpc.params)}`;
       const isLight = rpc.method !== "tools/call" || (typeof toolName === "string" && LIGHT_TOOLS.has(toolName));
       const file = toolName === "publish_file" || ((toolName === "publish" || toolName === "update_publication") && toolArgs.kind === "file");
       if (file && slot !== heavy && !(await acquire(heavy))) return busy();
       if (slot === light && !isLight && !(await acquire(standard))) return busy();
       if (abort.signal.aborted) return;
-      const forwarded = { "X-Forwarded-For": client, "X-Forwarded-Proto": config.forwardedProto, "X-Forwarded-Host": config.forwardedHost };
+      const forwarded = { "X-Forwarded-For": client, "X-Forwarded-Proto": config.forwardedProto, "X-Forwarded-Host": config.forwardedHost,
+        ...(agent ? { [AGENT_HEADER]: agent } : {}) };
       const callBackend: typeof fetch = (input, init) =>
         backendFetch(input, { ...init, signal: AbortSignal.any([abort.signal, AbortSignal.timeout(BACKEND_TIMEOUT_MS), ...(init?.signal ? [init.signal] : [])]) });
       const callBridge: typeof fetch = (input, init) => {
@@ -669,6 +673,7 @@ async function main(): Promise<void> {
         : refuseCall(error.status, error.description, error);
       if (authorization && !bearer) return challenge(invalidToken);
       let account = false;
+      let verified = false;
       let granted: readonly Scope[] = [];
       if (bearer) {
         const session = await bridge.session();
@@ -676,6 +681,7 @@ async function main(): Promise<void> {
           const denied = bridgeChallenge(session);
           return denied ? challenge(denied) : refuseCall(503, "BrewPage account verification is temporarily unavailable.");
         }
+        verified = true;
         granted = session.scopes;
         const personalizedGuide = toolName === "get_guide" && toolArgs.topic === "limits";
         account = (!selected.explicitProof || toolName === "account") && (selected.scopes.length > 0 || personalizedGuide);
@@ -730,6 +736,7 @@ async function main(): Promise<void> {
         profile: REMOTE,
         catalog: selection === "publish_html" ? "html-only" : selection === "legacy" ? "legacy" : config.catalog,
         authority: account ? "account" : "unsigned",
+        linkOnlyAgent: agent && linkOnlyAgent(agent, verified),
         bridge: bridgeCall,
         onFailure: (reason) => {
           usage.reason ??= reason;

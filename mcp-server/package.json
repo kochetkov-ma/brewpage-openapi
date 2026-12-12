@@ -22,7 +22,7 @@
     "start": "node dist/index.js",
     "start:http": "node dist/http.js",
     "dev": "tsx src/index.ts",
-    "test": "npm run build && node --import tsx --test test/smoke.test.ts test/http.test.ts test/protocol.test.ts test/compact-publications.test.ts test/compact-settings-data.test.ts test/compact-legacy-account.test.ts test/compact-secret.test.ts test/compact-lambda.test.ts test/native-account.test.ts test/standalone-link.test.ts",
+    "test": "npm run build && node --import tsx --test test/smoke.test.ts test/http.test.ts test/protocol.test.ts test/compact-publications.test.ts test/compact-settings-data.test.ts test/compact-legacy-account.test.ts test/compact-secret.test.ts test/compact-lambda.test.ts test/native-account.test.ts test/standalone-link.test.ts test/link-only.test.ts",
     "prepublishOnly": "npm run build"
   },
   "keywords": [
