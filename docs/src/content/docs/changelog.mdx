@@ -6,6 +6,10 @@ order: 5
 
 # Changelog
 
+## MCP 3.9.0 — link-only publishing for Claude without an account
+
+Hosted server only. Calls from Claude (Anthropic egress or a `claude...` User-Agent) or a documented Meta User-Agent without a verified BrewPage connection publish link-only: `public: true`, `namespace: "public"`, `make_public` and `listed: true` succeed without listing anything, and the answer says so. These callers get their own tool descriptions. 13 tools; names and arguments unchanged; other clients and the stdio server unchanged.
+
 ## MCP 3.8.2 — client and session keys in remote log lines
 
 Each remote request log line adds `client` (hash of the caller address) and `session` (hash of address, User-Agent and the client name a 2026-07-28 request carries; the stateless transport has no session id): 22-character keyed hashes under the daily random salt of `brewpage_mcp_clients_today`, equal within one UTC day and process, `null` for a request refused before the address was read. No IP, User-Agent or token is logged. 13 tools; names, arguments, answers and the stdio server unchanged.

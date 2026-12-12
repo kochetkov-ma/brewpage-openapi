@@ -4,7 +4,7 @@ version: '3.7'
 services:
   mcp:
     container_name: brewpage-mcp
-    image: ghcr.io/kochetkov-ma/brewpage-mcp:3.8.2
+    image: ghcr.io/kochetkov-ma/brewpage-mcp:3.9.0
     command: ["node", "--max-old-space-size=192", "dist/http.js"]
     restart: always
     mem_limit: 512m
