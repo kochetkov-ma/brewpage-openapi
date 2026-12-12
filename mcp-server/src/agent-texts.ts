@@ -68,6 +68,7 @@ const TEXTS: Partial<Record<CompactToolName, ToolTexts>> = {
       "source, settings, stats and lambda take owner proof. A site returns its manifest or the named path, a file a download reference, KV without key its keys. " +
       "Long content continues at the returned offset. A secret ({\"kind\":\"secret\",\"id\":<ref>} or its manage link) returns its state, views and open times, never its content.",
     fields: { ...READER_FIELDS,
+      path: "Relative site file path; without it the answer is the owner's manifest.",
       view: "Default content. source, settings, stats and lambda are owner views; lambda: server code of a page or site with switches, counters, usage and the newest runs with logs. What visitors saved is in none of them." },
   },
   update_publication: {

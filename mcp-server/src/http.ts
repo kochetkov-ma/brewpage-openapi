@@ -15,13 +15,14 @@ import { bridgeChallenge, canUseBearerWithoutExplicitProof, challengeHeader, con
   insufficientScope, invalidToken, toolAuthority, type AuthChallenge, type Bridge } from "./compact/auth.js";
 import { COMPACT_TOOL_NAMES, LEGACY_TOOL_NAMES, type Scope } from "./compact/context.js";
 import { createServer, OWNER_TOKEN_ENV, REMOTE, USER_AGENT, userAgentFor, type FailureReason } from "./tools.js";
+import { factAnswer, factText } from "./agent-answers.js";
 import { AGENT_HEADER, agentOf, linkOnlyAgent } from "./agents.js";
 import { classifyClient, UsageMetrics, type ClientClass } from "./metrics.js";
 import { DEFAULT_STATE_DIR, openOwnerTokenStore, OWNER_TOKEN_SHAPE } from "./standalone-token.js";
 import { DeviceLink } from "./standalone-link.js";
 import { DEFAULT_ACCOUNT_ORIGIN } from "./compact/account-url.js";
 import { selfHostedSignInHint } from "./compact/account-guides.js";
-import type { SelfHostedAccount } from "./compact/context.js";
+import type { SelfHostedAccount, ToolAnswer } from "./compact/context.js";
 
 const MIB = 1024 * 1024;
 /** Fits the largest site (25 MiB backend request: 20 MiB of inline text plus JSON escaping).
@@ -436,6 +437,13 @@ function rpcCallRefusal(res: ServerResponse, id: unknown, status: number, text: 
       ...(headers["WWW-Authenticate"] ? { _meta: { "mcp/www_authenticate": [headers["WWW-Authenticate"]] } } : {}) } }));
 }
 
+/** The body with a failed tool answer as plain facts, argument errors of the SDK included; any other body as it is. */
+function statedErrors(body: string): string {
+  if (!body.includes('"isError":true')) return body;
+  const answer = JSON.parse(body) as { result?: ToolAnswer };
+  return answer.result?.isError === true ? JSON.stringify({ ...answer, result: factAnswer(answer.result) }) : body;
+}
+
 /** Tool-level outcome of one JSON-RPC answer; undefined = success. */
 function rpcOutcome(outgoing: unknown): string | undefined {
   if (outgoing === null || typeof outgoing !== "object") return undefined;
@@ -570,13 +578,17 @@ async function main(): Promise<void> {
     // Discards any unread body so the 503 is delivered and the connection stays usable.
     const busy = () => {
       req.resume();
-      rpcError(res, 503, SERVER_ERROR, "Busy, retry shortly.", { "Retry-After": "1" });
+      rpcError(res, 503, SERVER_ERROR, stated("Busy, retry shortly."), { "Retry-After": "1" });
     };
     const known = Number.isFinite(declared);
     const family = isIP(client) === 6 ? "ipv6" : "ipv4";
     const egress = staticEgress.check(client, family) ? "static" : listedEgress.check(client, family) ? "listed" : undefined;
     const shared = egress !== undefined;
     const capKey = shared ? undefined : client;
+    // A self-hosted copy is its deployer's own client: no platform rules and no platform header there.
+    const agent = config.standalone ? undefined : agentOf(egress, req.headers["user-agent"] ?? "");
+    // Claude and Meta read plain facts in every error, also in those the tools never see.
+    const stated = agent && linkOnlyAgent(agent, false) ? factText : (text: string) => text;
     // Registered first: a client that leaves at any point, even while queued, aborts the call.
     const abort = new AbortController();
     res.once("close", () => abort.abort());
@@ -637,8 +649,6 @@ async function main(): Promise<void> {
       if (entry.tool === "unknown") usage.asked = toolName;
       if (rpc.method === "initialize" || rpc.method === "server/discover") usage.software = declaredSoftware(rpc.params);
       usage.client = classifyClient(egress, (req.headers["user-agent"] ?? "").slice(0, MAX_LOGGED_METHOD));
-      // A self-hosted copy is its deployer's own client: no platform rules and no platform header there.
-      const agent = config.standalone ? undefined : agentOf(egress, req.headers["user-agent"] ?? "");
       usage.sessionKey = `${client}\n${req.headers["user-agent"] ?? ""}\n${requestClientName(rpc.params)}`;
       const isLight = rpc.method !== "tools/call" || (typeof toolName === "string" && LIGHT_TOOLS.has(toolName));
       const file = toolName === "publish_file" || ((toolName === "publish" || toolName === "update_publication") && toolArgs.kind === "file");
@@ -658,7 +668,8 @@ async function main(): Promise<void> {
       const refuseCall = (status: number, text: string, challenge?: AuthChallenge) => {
         entry.outcome = "tool_error";
         usage.reason = "api_auth";
-        rpcCallRefusal(res, rpc.id, status, text, challenge ? { "WWW-Authenticate": challengeHeader(challenge, config.publicOrigin) } : {});
+        rpcCallRefusal(res, rpc.id, status, stated(text), challenge
+          ? { "WWW-Authenticate": challengeHeader({ ...challenge, description: stated(challenge.description) }, config.publicOrigin) } : {});
       };
       // Standalone has no account bridge: Authorization is the deployer gate only, never an account bearer.
       const authorization = config.standalone ? undefined : req.headersDistinct.authorization;
@@ -755,8 +766,9 @@ async function main(): Promise<void> {
         const response = await (modern
           ? modern.fetch(request, { parsedBody: message })
           : legacy!.handleRequest(request, { parsedBody: message }));
-        const text = await response.text();
+        const answered = await response.text();
         if (signedFailure) return challenge(signedFailure);
+        const text = stated === factText && response.headers.get("content-type")?.startsWith("application/json") ? statedErrors(answered) : answered;
         if (response.headers.get("content-type")?.startsWith("application/json")) {
           try {
             entry.outcome = rpcOutcome(JSON.parse(text)) ?? null;

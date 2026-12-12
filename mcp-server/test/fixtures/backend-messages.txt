@@ -1,0 +1,281 @@
+Custom domain unchanged: set it with PUT /api/publications/X1/X1/X1/domain.
+X1 custom domains need a free BrewPage profile: sign in at X1, press Add existing token and paste this owner token, then set the domain with X1.
+X1 this token is in several profiles. Set the domain with a profile token of the profile that should hold it.
+X1 this profile already uses all X1 custom domains. Remove or move one.
+This domain is blocked by security filters, so many visitors couldn't open your page. Use a domain from a regular registrar, or a free option: a brewpage.app link name in your profile, is-a.dev (developer sites) or eu.org.
+Custom domains need a free BrewPage profile: sign in at X1, press Add existing token and paste this owner token, then set the domain again.
+This profile already uses all X1 custom domains. Remove or move one.
+This token is in several profiles. Set the domain with a profile token of the profile that should hold it.
+Adding custom domains is paused for now. Try again later.
+X1 isn't registered yet. Buy it from a domain registrar first, then X1. Just bought it? Try again in a few minutes.
+Checked a moment ago. Try again in X1 seconds.
+The DNS records are found and the HTTPS certificate is being issued; nothing to change. Read X1 until status is active, usually within 30 minutes.
+The DNS records are verified; nothing to change. Read X1 until serving is true.
+The domain X1 is not registered yet: buy it from a domain registrar first (BrewPage does not sell domains), or check its spelling. Then create X1 at its DNS provider, call POST X1/check once and read X1 until status is active.
+The DNS servers did not answer the last check; BrewPage retries on its own. Nothing to change unless X1 are not created yet: then create them at the DNS provider of X1. Read X1 until status is active.
+This hostname is not available. Remove it with DELETE X1 and connect another hostname, or write to X1.
+The DNS records are right; verification waits its turn and starts automatically. Nothing to change: read X1 until status is active.
+The bp-verify TXT record has another value: replace it with the TXT row of records[] exactly as given. X1
+Add the CAA record listed in records[]: the domain's existing CAA records do not allow the HTTPS certificate. X1
+Create X1 at the DNS provider of X1 (host is the name DNS panels ask for; keep MX records; replace an A, AAAA or CNAME record at the same name; at Cloudflare set Proxy status to DNS only). X1
+Show a live HTML page or site on it: PUT /api/domains/X1/attachment with {"type":"html","ns":"...","id":"..."}, or PUT /api/publications/{type}/{ns}/{id}/domain with {"hostname":"X1"}.
+Choose one publishing owner.
+Send tokenId and label only.
+Choose one owner proof.
+Send a bare hostname.
+Supply the required hostname or publication address for this domain action.
+Send a UTF-8 JSON object.
+Send the site files.
+Send the site files as an array.
+Send a JSON object.
+Send X1 as text.
+Send X1 as a boolean.
+Send tags as a string array.
+Send positive notification IDs or all: true.
+Send at least one notification setting.
+Use an HTML page or site.
+entries must be true, false or null.
+send state as an object or null
+choose exactly one delete selector
+send a valid publication address
+kind must be html or site
+include must be docs or files
+select a list to read its entries or files
+send docs with 1 to X1 entries
+docs must be an array
+send 1 to X1 entry objects
+send at least one entry
+send valid JSON entries
+entry key must be text
+version must be a positive integer
+send the entry value
+X1 must be an integer
+X1 must be true or false
+X1 must be an array of IDs
+send 1 to X1 text IDs
+Rate limited. Retry after X1 s.
+Read the current list before retrying this item.
+send an ID from the list
+status does not apply to secrets: use ended.
+Use view=content for this publication.
+Choose a supported read view.
+Use the file update route.
+Send the JSON value.
+Send content with format, tags, filename, template, verbatim or deliveryMode.
+Send files with entry, tags or deliveryMode.
+Send args and file once.
+Select a publication kind.
+Select a publication ID.
+Try again after Retry-After.
+Read the current setting before retrying.
+Select a public publication.
+Select a private publication.
+Send a secret change.
+Send the disruptive action by itself.
+Send action as text.
+Send listed as a boolean.
+Send extend as true.
+Send path or subdomain as deliveryMode.
+Send a positive integer expectedVersion.
+Send state as an object or null.
+Send a publication change.
+Send lambda as {"enabled": true|false, "accountRead": true|false} (either or both) or null.
+Send a complete publication address.
+Send the publication kind to disambiguate this address.
+secretKind must be text or file.
+A secret has no namespace: send its ref as id.
+Select a secret ref.
+change is set exactly for page_link_changed
+section must be notices or activity
+limit must be 1-X1
+Send ids or all: true.
+channel must be site or site_email
+Unknown group: use X1.
+The check is unavailable. Try again in a minute.
+Wait X1 s before your next comment here.
+Too many comments right now. Try again later.
+Add this page to your profile to turn on comments.
+Send comments off, signed_in or everyone.
+Busy right now. Try again.
+Change comments in your account.
+Comments stay open on a public page outside a profile. Add it to your profile to choose who can comment.
+A private page outside a profile has no comments. Add it to your profile to turn them on.
+Send anchor as an object with exact.
+anchor.exact must be 1-X1 characters.
+anchor.X1 must be 1-X1 characters.
+limit must be 1-X1.
+cursor must be the next value of an earlier page.
+Publishing refused: hiding, removing or changing the BrewPage badge is not allowed. Remove the CSS or script that targets the badge and publish again. Signed in, you can turn the badge off on up to 5 publications.
+Encrypted pages are not accepted: content that is encrypted inside the page and decrypted in the browser cannot be checked, so it is not published. To protect a page, publish it unencrypted and use BrewPage's own page password: send the X-Password header with the publish request, or fill in Password under More settings when you publish; readers enter it before the page opens. To send a secret, create a one-time secret link instead: https://brewpage.app/one-time-secret (API: POST /api/secrets). Help: https://brewpage.app/help
+Obfuscated code is not accepted: this page was not published. To keep a page private, protect it with a password (Password under More settings when you publish, or the X-Password header in the API), or share the link only with people you trust.
+Not found or expired. Publish a new copy with POST /api/X1.
+Wrong type: this id is X1. Use X1 X1.
+Unsupported Accept header. Send Accept: X1 (or */*).
+File name or path is too long; each file's name and path must fit in X1 bytes of part headers. Shorten the path to at most X1 characters and try again.
+Upload too large; a site upload is limited to X1 per request (X1 of files in total). Remove some files or upload a smaller ZIP.
+Upload too large; a request may be at most X1.
+Use header X-Owner-Token, not X1.
+Invalid percent-encoding in request parameters; send '%' as %25.
+Upload was interrupted before it finished: the connection closed early. Retry on a steadier connection; a smaller upload finishes sooner.
+Upload stalled: no data arrived for too long, so the server stopped waiting. Retry on a steadier connection; a smaller upload finishes sooner.
+Not the owner: send the X-Owner-Token used to create it.
+Unknown API path. Create with POST /api/html, /api/sites, /api/files, /api/json or /api/kv.
+This domain can't be used. Use a domain you own.
+Request body is not valid gzip (Content-Encoding: gzip): send one complete gzip member of the body, or drop the header.
+Server is busy receiving other large uploads; nothing was stored. Retry in X1 seconds.
+Owner token must be 32 characters of base62 (A-Z, a-z, 0-9)
+JSON 'password' must be a string or a number; send it as the X-Password header.
+Ignored 'password' in the JSON body: ${if (create)
+Password must be at least X1 characters
+Password must be at most X1 bytes (UTF-8)
+Namespace 'X1' in the path differs from ns='X1'; send one.
+Namespace 'X1' read from the path; send ?ns=X1 instead.
+Accepted X1; send X1 instead.
+Read the management key from X1; send the key alone as X1.
+Query 'X1' is not valid URL encoding; send the password as the X1 header.
+Read 'X1' as 'ttl'; send ttl instead.
+X1 must not contain NUL (U+0000) characters
+Title must be one line of text without control characters.
+Each tag must be 1-X1 characters.
+A tag must be one line of text without commas or control characters.
+New ownerToken: keep it; send it as X-Owner-Token on later publishes and updates. Give the user link and manageUrl (private: it edits or deletes this publication).
+TTL X1 X1 is above the X1-day maximum; set to X1 X1.
+TTL X1 X1 is below the X1-day minimum; set to X1 day.
+Republishing keeps the address mode; change it in Manage.
+Turn off page data to move this page back to brewpage.app.
+X-Delivery-Mode must be path or subdomain
+deliveryMode must be path or subdomain
+expectedVersion must be an integer of at least 1
+Publication hosts are read-only. API: X1/api; create with POST /api/html, /api/sites, /api/files, /api/json or /api/kv.
+This publication just changed. Try again.
+add this publication's owner token to the profile first.
+This page uses X1, which BrewPage links do not provide, so it was published on its own subdomain. To move it back, change the address mode in Manage.
+Published privately (no ns): unlisted, not indexed. Meant to be found? Send ns=public: gallery + Google, Bing & AI search; anyone can read it.
+Anyone can find and read a public page: never put secrets, tokens or personal data there.
+Made before 5 October 2026: read-only. Publish a new copy: POST /api/X1; the old link keeps working.
+Owner token revoked. Omit it to get a new one.
+Notifications and other profile features need X-Owner-Token with a token added to exactly one free BrewPage profile. A token from publishing without a profile is in none: sign in at X1, press Add existing token and paste it (MCP clients: connect BrewPage by signing in). Do not retry with the sam
+Title must be a string.
+Rename needs a profile
+Listed in gallery. Send listed=false to unlist.
+This publication is an HTML page: send an HTML or Markdown file or use PUT /api/html.
+File must not be empty
+File is X1; X1 allow at most X1. Shrink it and try again.
+Check archive contents before opening. We run basic checks but can't guarantee safety.
+JSON files are not listed in the public gallery; to store JSON data use /api/json (or publish to your own namespace).
+This HTML file is stored as a file and shown as source. To publish a page, save it as UTF-8 within the page size limit or use POST /api/html.
+A file name in this upload cannot be stored; rename the file and try again
+type must be one of X1
+Content must not be empty
+Binary content cannot replace an HTML page; publish it with POST /api/files instead.
+This page wants to save data, but it doesn't say what to save yet: send `state` in the JSON publish body, or PATCH /api/{ns}/{id}/state with {}.
+Page data is on, but this page never loads the saving script: add <script src="https://brewpage.app/js/state.js"></script> before your own code.
+HTML content must not be empty
+Move images and other large assets into separate files with POST /api/sites.
+KV key must not be empty
+KV key must be at most X1 characters
+KV value must not be empty
+beforeWrite must return nothing, { refuse: "text" } or { value: json }; the save was refused.
+Server code is switched off for now; try again later.
+offset must be a whole number from 0 to X1 (the run history keeps the newest runs).
+Server code cannot be checked right now, so nothing was saved; try again in a few seconds.
+`lambda` must be the text of lambda.js (a JSON string).
+`lambda` holds exactly one file, lambda.js: send its text as a string (other files go in the page or site).
+Send enabled and/or accountRead as true or false.
+Owner token revoked or expired; or OWNER_AUTHORIZATION_FAILED: a public publication you do not own
+LAMBDA_UNAVAILABLE: server code is switched off for now; wait Retry-After
+STATE_RATE_LIMITED: too much at once; wait Retry-After
+This page has no server code: publish lambda.js with it (field `lambda`, with your profile token).
+"Reads your other pages" can be changed only from the profile that published this server code: send X-Owner-Token with a token of that profile, or use the manage page signed in.
+Server code needs a page with its own address; this one has an old brewpage.app link, so `lambda` was not saved: publish it anew.
+Server code needs your free BrewPage profile: send X-Owner-Token with a token of the profile that publishes this page (or publish signed in), so `lambda` was not saved.
+Server code is saved but switched off, so it does not run: turn it on with PATCH /api/{ns}/{id}/lambda {"enabled": true}.
+url must be an absolute http(s) link to a BrewPage publication
+This is a manage link: send it as manageUrl. Over REST use its path /manage/<type>/<ns>/<id> as /api/<type>/<ns>/<id> and the #k= key as X-Manage-Key.
+since must be an ISO-8601 instant, e.g. 2026-11-16T00:00:00Z
+status must be one of X1
+type must be html, site, file, json or kv
+Send tags as an array of strings.
+Link names need a free BrewPage profile: sign in at X1, press Add existing token and paste this owner token, then set the link name again.
+That's a lot of tries. Take a short break and try again in a minute.
+Link name unchanged: set it with POST /api/X1/X1/X1/link-name.
+Read 'slug' as 'linkName'; send linkName instead.
+Ignored 'slug': 'linkName' was sent; send only linkName.
+Tags must be a list of text; none saved.
+keyCheck must be 22 base64url characters; saved without it.
+ciphertext must be the AES-GCM output (encrypted text plus its 16-byte tag) as base64url text.
+iv must be the 12-byte AES-GCM nonce as 16 base64url characters.
+ttl must be one of 1h, 1d, 7d, 30d.
+maxViews must be a whole number from 1 to X1.
+kind must be text or file.
+At most %d live one-time secrets per owner: delete one or wait until one ends.
+Note must be a string.
+Note must be text without control characters.
+kind must be text or file
+Upload limit reached (X1 stored files without an account). A free account gets higher limits.
+Upload limit reached for files without an account. Try again later; a free account gets higher limits.
+File 'X1' has no extension; give it a supported extension
+File type could not be determined; give the file a supported extension
+Bytes are not text (NUL or control bytes). Save text as UTF-8 or UTF-16 with a BOM; upload binaries under their real type.
+Too many partner requests; retry later.
+The archive expands past its X1 archive expansion limit, skipped system files included. Remove unneeded files such as __MACOSX/ and re-create the ZIP.
+File 'X1' is over X1; sites allow at most X1 per file. Shrink or remove it and try again.
+Site files add up to more than X1 uncompressed; sites allow at most X1 in total. Remove some files and try again.
+The archive has more than X1 files; sites allow at most X1 files (system files such as .DS_Store don't count). Remove some files and try again.
+Invalid path: 'X1' contains '..'; use paths relative to the site folder.
+File 'X1' is X1; sites allow at most X1 per file. Shrink or remove it and try again.
+Site files add up to X1; sites allow at most X1 in total. Remove some files and try again.
+No HTML file found in upload. X1 Add an .html page, or publish the code as text via POST /api/html.
+This site serves a file named lambda.js or with the same bytes as `lambda`, so `lambda` alone would publish your server code: send the site files again together with `lambda` (that file is then left out), or rename or change the file.
+The upload has X1 files; sites allow at most X1 files (system files such as .DS_Store don't count). Remove some files and try again.
+Allowed site file types: GET /api/limits.
+rename: POST X1/title with {
+Upload too large; a site upload is limited to X1 per request.
+Read the request body as the site ZIP archive.
+Read the request body as the site page 'X1'.
+A file in the JSON body is over X1; sites allow at most X1 per file. Shrink or remove it and try again.
+Read X1 from the JSON bodyX1.
+Read file part X1 as the site ZIP; name it 'archive'.
+Read X1 from file parts named X1; name them 'files', each with a matching 'paths' field.
+Read X1 from text fields named X1; send each as a file part (with filename).
+Read text field X1 as the site ZIP; send it as an 'archive' file part (with filename).
+Read text field X1 as 'X1'; send it as a 'files' file part (with filename).
+keep must be browser or account
+`X1` has no effect on a list only the author writes; read as false.
+captcha must be "auto" or "always"
+collections must be an object of lists
+list X1 must be an object
+a list name must start with a-z and use only a-z, 0-9, _ and -, up to 32 characters
+mode of list X1 must be "private" or "shared"
+index of list X1 must be a field name: a letter or _, then letters, digits or _, up to 64 characters
+X1 of list X1 must be true or false
+write of list X1 must be "visitors", "author" or "accounts"
+choices of list X1 must be an object of field -> values
+a choices field of list X1 must be a letter or _, then letters, digits or _, up to 64 characters
+choices.X1 of list X1 must be a list of texts
+each choice of list X1 must be 1 to X1 characters
+X1 must be a whole number
+This entry changed since you read it. Read it again, then save.
+Too much at once. Try again in a moment.
+This can't be saved in a shared list. Use text and numbers, and link to files instead of embedding them.
+This list already has visitors' entries that only they can see, so it can't become shared. Use a new list name for the shared version.
+Use X1 on this address.
+format must be json or csv
+STATE_UNAVAILABLE: page data is switched off for now; wait Retry-After
+STATE_UNAVAILABLE: page data or its files are switched off for now; wait Retry-After
+List X1 stays private (visitor entries exist); use a new list name for a shared one.
+the entry id must be the 22-character id from a listing
+the file id must be the 22-character id from an upload
+give before, after or both
+a value in it cannot be stored; change or shorten it
+use 1-32 lowercase letters, digits, - or _, starting with a letter
+use 1-128 letters, digits, '.', - or _, not starting with _
+limit must be a whole number from 1 to X1
+If-Match must be a version number
+X1 must be a date and time like 2026-11-10T12:00:00Z
+X1 must be between the years 1 and 9999
+tz must be an IANA time zone
+schedule.example.org points elsewhere: replace its CNAME record with the CNAME row of records[]; at Cloudflare set Proxy status to DNS only. Then call POST /api/domains/schedule.example.org/check once and read GET /api/domains/schedule.example.org until status is active.
+The HTTPS certificate could not be issued. Make sure exactly the DNS records in records[] exist exactly as given (at Cloudflare set Proxy status to DNS only). Then call POST /api/domains/schedule.example.org/check once and read GET /api/domains/schedule.example.org until status is active.
+The DNS records broke after going live; the domain is still served until 2026-12-30T10:00:00Z, then disconnected. Restore exactly the DNS records in records[] at the DNS provider. Then call POST /api/domains/schedule.example.org/check once and read GET /api/domains/schedule.example.org until status is active.
+Delete the AAAA record of schedule.example.org listed in records[]: it points elsewhere. Then call POST /api/domains/schedule.example.org/check once and read GET /api/domains/schedule.example.org until status is active.

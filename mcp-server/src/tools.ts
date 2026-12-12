@@ -2,6 +2,7 @@ import { McpServer, type StandardSchemaWithJSON, type Tool, type ToolAnnotations
 import { AsyncLocalStorage } from "node:async_hooks";
 import { readFileSync } from "node:fs";
 import { z } from "zod";
+import { factAnswer, factText } from "./agent-answers.js";
 import { AGENT_INSTRUCTIONS, agentTool } from "./agent-texts.js";
 import { linkOnlyPlan, type LinkOnlyAgent } from "./agents.js";
 import { RETIRED_ARGUMENT, RETIRED_TOOLS, retiredNote } from "./compat.js";
@@ -935,6 +936,9 @@ export function createServer(options: ServerOptions = {}): McpServer {
   const signInHint = options.selfHosted ? selfHostedSignInHint(options.selfHosted.gated, catalog === "compact") : undefined;
   const authority = options.authority ?? "unsigned";
   const linkOnly = options.linkOnlyAgent !== undefined && !options.linkOnlyAgent.verified;
+  /** Claude and Meta get an accepted answer as plain facts; documentation stays as written, the HTTP entry does the same for errors. */
+  const facts = (name: string, answer: ToolAnswer) => options.linkOnlyAgent && !answer.isError && name !== "get_guide" ? factAnswer(answer) : answer;
+  const noted = (lines: readonly string[]) => options.linkOnlyAgent ? lines.map(factText) : lines;
   const planned = (name: string, args: Record<string, unknown>) => linkOnly ? linkOnlyPlan(name, args) : { args, notes: [] };
   const requestAbort = new AsyncLocalStorage<AbortSignal>();
   const server = new McpServer({
@@ -997,9 +1001,9 @@ export function createServer(options: ServerOptions = {}): McpServer {
         }
         return missingAccount(selection.scopes);
       }
-      const answer = await answered(name, () => handler(args as z.infer<z.ZodObject<Shape>>, cachedCall));
+      const answer = facts(name, await answered(name, () => handler(args as z.infer<z.ZodObject<Shape>>, cachedCall)));
       // The ignored-token notice goes only with an answer that succeeded by manageUrl.
-      const notices = [...settled.notices.filter((notice) => !answer.isError || notice !== MANAGE_URL_WINS), ...linkOnlyNotes(plan.notes, answer)];
+      const notices = [...noted(settled.notices.filter((notice) => !answer.isError || notice !== MANAGE_URL_WINS)), ...linkOnlyNotes(plan.notes, answer)];
       if (!notices.length || answer.content[0]?.type !== "text") return answer;
       return guided({ ...answer, content: [{ ...answer.content[0], text: [answer.content[0].text, ...notices].join("\n") }, ...answer.content.slice(1)] }, notices);
     };
@@ -1052,11 +1056,11 @@ export function createServer(options: ServerOptions = {}): McpServer {
       if ("answer" in plan) return textResult(plan.answer);
       const { args } = plan;
       const scoped = signed && name !== "set_publication" && legacyAccountScopes(name, args).length > 0;
-      const answer = await answered(name, () => scoped
+      const answer = facts(name, await answered(name, () => scoped
         ? signedLegacyCall(context, dispatchCompact, name, args)
-        : handler(args as z.infer<z.ZodObject<Shape>>));
+        : handler(args as z.infer<z.ZodObject<Shape>>)));
       const retiredLine = retiredNote(retired, name);
-      const added = [...linkOnlyNotes(plan.notes, answer), ...(retiredLine ? [retiredLine] : [])];
+      const added = [...linkOnlyNotes(plan.notes, answer), ...noted(retiredLine ? [retiredLine] : [])];
       if (!added.length) return answer;
       const last = answer.content.at(-1)!;
       return guided({ ...answer, content: [...answer.content.slice(0, -1), { ...last, text: [last.text, ...added].join("\n") }] }, added);
