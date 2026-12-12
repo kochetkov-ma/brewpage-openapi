@@ -362,7 +362,9 @@ components:
             ADMIN_TOKEN_REQUIRED, OLD_PUBLICATION_READ_ONLY, WRONG_RESOURCE_TYPE, PUBLICATION_UNAVAILABLE,
             ROTATE_LIMITED, TITLE_INVALID, BADGE_HIDDEN_LIMIT, NOT_PUBLIC, NOT_PRIVATE, PUBLIC_COPY_EXISTS,
             MOVE_UNAVAILABLE, ENCRYPTED_CONTENT_NOT_ALLOWED (422: the page decrypts its content in the browser; publish
-            it unencrypted with X-Password, or send a secret with POST /api/secrets).
+            it unencrypted with X-Password, or send a secret with POST /api/secrets), OBFUSCATED_CODE_NOT_ALLOWED (422:
+            obfuscated code is not accepted; protect the page with X-Password or share the link only with people you
+            trust).
           type: string
         createUrl:
           description: >-
@@ -5264,7 +5266,7 @@ info:
     url: https://www.apache.org/licenses/LICENSE-2.0
   termsOfService: https://brewpage.app/terms
   title: BrewPage API
-  version: 2.122.0
+  version: 2.124.1
 openapi: 3.1.0
 paths:
   /api/domains:
