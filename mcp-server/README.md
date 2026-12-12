@@ -46,17 +46,17 @@ Claude Code: `claude mcp add --transport http brewpage --scope user https://brew
 
 ### Local (npx)
 
-For clients that start a local stdio server, pin the package version. Version 3.9.0 lists the [13 compact tools](#tools) and accepts cached legacy calls.
+For clients that start a local stdio server, pin the package version. Version 3.9.1 lists the [13 compact tools](#tools) and accepts cached legacy calls.
 
 ```bash
-npx -y brewpage-mcp@3.9.0
+npx -y brewpage-mcp@3.9.1
 ```
 
 Requires Node.js 20 or newer.
 
-On macOS, run `npx -y brewpage-mcp@3.9.0 login` to open BrewPage consent and save the grant in Keychain. With `login --no-browser`, open the link from your terminal and keep the command running until your browser returns to the loopback callback. Restart the MCP client to use the connection. Run `npx -y brewpage-mcp@3.9.0 logout` to revoke and clear the selected grant. An ordinary stdio run uses the selected grant through the same HTTPS MCP endpoint on a compatible MCP 3.x server. Run with `--anonymous` for a session without the stored account or default owner token.
+On macOS, run `npx -y brewpage-mcp@3.9.1 login` to open BrewPage consent and save the grant in Keychain. With `login --no-browser`, open the link from your terminal and keep the command running until your browser returns to the loopback callback. Restart the MCP client to use the connection. Run `npx -y brewpage-mcp@3.9.1 logout` to revoke and clear the selected grant. An ordinary stdio run uses the selected grant through the same HTTPS MCP endpoint on a compatible MCP 3.x server. Run with `--anonymous` for a session without the stored account or default owner token.
 
-The default login requests `publications:read`, `publications:write` and `account:read`: publishing, owned listings and account status in one consent, the same set the remote server asks for. Explicit `--scope` flags replace that set, so repeat `--scope` for every permission the new grant should include. For example, changing Page data settings also needs `page-data:write`: run `npx -y brewpage-mcp@3.9.0 login --scope publications:read --scope publications:write --scope account:read --scope page-data:write`, approve it and restart the client. A denied permission leaves the action pending until the owner consents.
+The default login requests `publications:read`, `publications:write` and `account:read`: publishing, owned listings and account status in one consent, the same set the remote server asks for. Explicit `--scope` flags replace that set, so repeat `--scope` for every permission the new grant should include. For example, changing Page data settings also needs `page-data:write`: run `npx -y brewpage-mcp@3.9.1 login --scope publications:read --scope publications:write --scope account:read --scope page-data:write`, approve it and restart the client. A denied permission leaves the action pending until the owner consents.
 
 Set `BREWPAGE_MCP_CATALOG=legacy` to discover the previous 25 tools in stdio. For a managed HTML-only client, set `BREWPAGE_MCP_TOOL_SELECTION=publish_html` to discover and call only the original HTML publishing tool. This narrower setting takes precedence and applies with either an account or anonymous access. Managed HTTP clients can send `BrewPage-Tool-Selection: publish_html` for the same behavior.
 
@@ -82,7 +82,7 @@ For the pinned stdio fallback, add this to `~/Library/Application Support/Claude
   "mcpServers": {
     "brewpage": {
       "command": "npx",
-      "args": ["-y", "brewpage-mcp@3.9.0"]
+      "args": ["-y", "brewpage-mcp@3.9.1"]
     }
   }
 }
@@ -105,7 +105,7 @@ Custom servers follow your ChatGPT plan and workspace settings.
 The remote command above is the default. Sign in (recommended): type `/mcp`, pick **brewpage** and choose **Authenticate**, or run `claude mcp login brewpage` in a terminal. Local fallback: register a project-scoped stdio server:
 
 ```bash
-claude mcp add --transport stdio --scope project brewpage -- npx -y brewpage-mcp@3.9.0
+claude mcp add --transport stdio --scope project brewpage -- npx -y brewpage-mcp@3.9.1
 ```
 
 This writes `.mcp.json` in the project root. Use `--scope user` for user-scoped registration. See the [official Claude Code MCP guide](https://code.claude.com/docs/en/mcp).
@@ -131,7 +131,7 @@ For the pinned stdio fallback, open **Settings > MCP** and add this configuratio
   "mcpServers": {
     "brewpage": {
       "command": "npx",
-      "args": ["-y", "brewpage-mcp@3.9.0"]
+      "args": ["-y", "brewpage-mcp@3.9.1"]
     }
   }
 }
@@ -145,7 +145,7 @@ Open the Cline MCP settings panel and add:
 {
   "brewpage": {
     "command": "npx",
-    "args": ["-y", "brewpage-mcp@3.9.0"]
+    "args": ["-y", "brewpage-mcp@3.9.1"]
   }
 }
 ```
@@ -183,7 +183,7 @@ Send the smallest input that carries the material.
 | JSON document | `{"kind":"json","json":{"ready":true}}` |
 | KV store | `{"kind":"kv","key":"status","value":"ready"}` |
 
-Omit both `public` and `namespace` for an ordinary unlisted publication that anyone with its link can open. Send `public: true` (or `namespace: "public"`) to select the shared public namespace. Use the returned `listed` value for gallery/search presence. Calls to the hosted server from Claude, or from an agent with one of Meta's documented User-Agents, stay link-only until a BrewPage account is connected: a request for public listing succeeds, the page is not listed and the answer says so. For content that needs access control, use a reader password. Return the exact reader link, effective access and expiry from the result.
+Omit both `public` and `namespace` for an ordinary unlisted publication that anyone with its link can open. Send `public: true` (or `namespace: "public"`) to select the shared public namespace. Use the returned `listed` value for gallery/search presence. Calls to the hosted server from Claude, or from an agent with one of Meta's documented User-Agents, stay link-only until a BrewPage account is connected: a request for public listing succeeds, the page is not listed and the answer says so. Answers to these clients state facts and name no other tool. For content that needs access control, use a reader password. Return the exact reader link, effective access and expiry from the result.
 
 Use `update_publication` with the returned `kind`, `namespace` and `id`, plus the new content. A site replacement takes the complete set of files and the intended `entry`. Reuse the existing `entryFile` unless the owner wants to change it. Inline updates with the default preservation setting keep the saved format when `format` is omitted. Send `format: "html"` when replacing Markdown or code with HTML. Reuse the intended account or existing owner proof. Keep any management link private. [Owner credentials](#owner-token)
 

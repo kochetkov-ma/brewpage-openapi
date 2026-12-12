@@ -6,6 +6,10 @@ order: 5
 
 # Changelog
 
+## MCP 3.9.1 — plain-fact answers for Claude
+
+Hosted server only. For the callers of 3.9.0 that get their own tool descriptions (Claude and documented Meta User-Agents, signed in or not), the text of every result, notice, refusal and error states facts: what happened, which argument is accepted, which value is private. It names no other tool. Codes, field names, stored content, entries and the `get_guide` documents are returned as before. 13 tools; names and arguments unchanged; other clients and the stdio server unchanged.
+
 ## MCP 3.9.0 — link-only publishing for Claude without an account
 
 Hosted server only. Calls from Claude (Anthropic egress or a `claude...` User-Agent) or a documented Meta User-Agent without a verified BrewPage connection publish link-only: `public: true`, `namespace: "public"`, `make_public` and `listed: true` succeed without listing anything, and the answer says so. These callers get their own tool descriptions. 13 tools; names and arguments unchanged; other clients and the stdio server unchanged.
