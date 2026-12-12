@@ -183,7 +183,7 @@ Send the smallest input that carries the material.
 | JSON document | `{"kind":"json","json":{"ready":true}}` |
 | KV store | `{"kind":"kv","key":"status","value":"ready"}` |
 
-Omit both `public` and `namespace` for an ordinary unlisted publication that anyone with its link can open. Send `public: true` (or `namespace: "public"`) to select the shared public namespace. Use the returned `listed` value for gallery/search presence. For content that needs access control, use a reader password. Return the exact reader link, effective access and expiry from the result.
+Omit both `public` and `namespace` for an ordinary unlisted publication that anyone with its link can open. Send `public: true` (or `namespace: "public"`) to select the shared public namespace. Use the returned `listed` value for gallery/search presence. Calls to the hosted server from Claude, or from an agent with one of Meta's documented User-Agents, stay link-only until a BrewPage account is connected: a request for public listing succeeds, the page is not listed and the answer says so. For content that needs access control, use a reader password. Return the exact reader link, effective access and expiry from the result.
 
 Use `update_publication` with the returned `kind`, `namespace` and `id`, plus the new content. A site replacement takes the complete set of files and the intended `entry`. Reuse the existing `entryFile` unless the owner wants to change it. Inline updates with the default preservation setting keep the saved format when `format` is omitted. Send `format: "html"` when replacing Markdown or code with HTML. Reuse the intended account or existing owner proof. Keep any management link private. [Owner credentials](#owner-token)
 
