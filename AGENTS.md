@@ -5,7 +5,8 @@ Keep schema authority with the backend export; do not hand-edit generated OpenAP
 | Work | Read first |
 |---|---|
 | OpenAPI or Page Data contracts | [Repository README](README.md) and [Verify workflow](.github/workflows/verify.yml) |
-| MCP or data package | [MCP package](mcp-server/package.json) or [data package](packages/data/package.json), then the corresponding Verify job |
+| MCP server | [MCP contributor guide](mcp-server/AGENTS.md) |
+| Data package | [Package manifest](packages/data/package.json) and the data tests in Verify |
 | Gemini integration | [Extension manifest](gemini-extension.json) and [Gemini context](gemini-context.md) |
 
 Use the scoped checks in Verify, keep generated artifacts in sync, and never publish a release or change production credentials as part of setup maintenance.
