@@ -3,7 +3,7 @@ import { PUBLICATION_SEGMENTS as SEGMENTS, validatedAccountManagementUrl } from 
 import { bridgeOutcomeUnknown } from "./auth.js";
 import { isClientAbort, type ApiAnswer, type BridgeInputs, type CompactContext, type PublicationKind, type Refusal, type Target } from "./context.js";
 import { LAMBDA_NOTE, READ_NOTE, RECEIPT_NOTE, said, SAVE_ISSUED, TITLES_NOTE } from "./guidance.js";
-import { matchesHtmlHeadTitle } from "./html-title.js";
+import { checkHtmlTitle, normalizeTitle } from "./html-title.js";
 import { publishSecret, secretItemAnswer, secretListPath, selectSecret, SECRET_MAX_VIEWS, SECRET_NOTE_MAX, SECRET_TTLS } from "./secret.js";
 import { KV_NAMESPACE_NEEDED } from "./target-tolerance.js";
 import { ID_OR_REF_TEXT, linkConflict, NAMESPACE_TEXT, OWNER_PROOF_NEEDED, ownerLink, PASSWORD_ASK, readerLink, readMiss, resolveLink, statusReason, TARGET_NEXT,
@@ -61,6 +61,39 @@ const CODE_ONLY_EXCLUDED = Object.keys(materialFields).filter((field) => !["lamb
 type Material = Exclude<BridgeInputs["publish"], { kind: "secret" }> | FileSource;
 type Operation = "publish" | "update";
 
+const TITLE_DIFFERS = { why: "`title` differs from the <title> in the HTML (case-sensitive).",
+  next: "Publish again with `title` equal to that <title>, or omit `title`: the page keeps the <title> in its HTML." };
+const TITLE_UNCHECKED = { why: "`title` could not be checked: a <title> in the HTML is not closed, or starts after the first 16,384 characters.",
+  next: "Publish again without `title`, or with a closed <title> near the start of the HTML." };
+/** A create's `title`, kept for the receipt; `own` = the HTML carries it as its <title>. */
+interface GivenTitle { text: string; own: boolean }
+
+const DROP_TITLE = "Send the call again without `title`.";
+const RENAME = "To name the page, use publication_settings with `title` (a BrewPage profile is needed); do not publish it again.";
+/** [what names such a page, the step that changes it]; BrewPage derives every name from the content. */
+const NAMED_BY = {
+  html: ["an HTML page is named by its <title>, else by its first heading",
+    "To name the page, set <title> in the HTML with update_publication; do not publish it again."],
+  site: ["a site is named by the <title> of its entry page, else by that page's first heading",
+    "To name the site, set <title> in the entry page with update_publication; do not publish it again."],
+  markdown: ["a Markdown page is named by its top heading", "To name the page, add a `# ` heading with update_publication; do not publish it again."],
+  json: ["a JSON page is named by its root `title` or `name`, else by `filename`", RENAME],
+  code: ["a page in this format is named by `filename`", RENAME],
+} as const;
+
+/** Notices of a create that stored nothing of the request, or a site without some of its files: "published unchanged" would be false. */
+const NOT_STORED_AS_SENT = /^(?:content-not-published|site-(?:files|path)-.+|reserved-path-skipped|lambda-member-skipped)$/;
+
+/** What became of a given title; undefined = the page has that name. An account receipt reports no stored name, so nothing is claimed about it. */
+function titleNotice(kind: PublicationKind, { text, own }: GivenTitle, data: Record<string, unknown>): string | undefined {
+  if (own) return;
+  const format = kind === "site" ? "site" : String(data.format ?? "html");
+  const [named, step] = NAMED_BY[format in NAMED_BY ? format as keyof typeof NAMED_BY : "code"];
+  if (typeof data.title !== "string") return `The content was published unchanged and \`title\` itself is not stored: ${named}.`;
+  if (normalizeTitle(data.title) === normalizeTitle(text)) return;
+  return `\`title\` was not applied: ${named}, and the content was published unchanged. ${step}`;
+}
+
 const EXAMPLES: Record<PublicationKind, string> = {
   html: '{"content":"<h1>Hello</h1>"}',
   site: '{"kind":"site","files":[{"path":"index.html","content":"<h1>Hello</h1>"}]}',
@@ -69,8 +102,35 @@ const EXAMPLES: Record<PublicationKind, string> = {
   kv: '{"kind":"kv","key":"example","value":"hello"}',
 };
 
-function materialFor(kind: PublicationKind, args: MaterialFields & { template?: string; title?: string }, operation: Operation): Material | Refusal {
-  const { content, format, filename, template, files, entry, url, json, key, value, tags, state, verbatim, title, lambda } = args;
+const HTML_NAME = /^(?:text\/|application\/)?\.?(?:htm|x?html|shtml|html5)$/;
+
+/** BrewPage's order: `format`, else a filename extension, else HTML; a "." before anything but a word is no extension. */
+function readsAsHtml(format?: string, filename?: string): boolean {
+  const name = format?.trim().toLowerCase() || /\.([a-z][a-z0-9+_-]*)$/.exec(filename?.trim().toLowerCase() ?? "")?.[1];
+  return !name || HTML_NAME.test(name);
+}
+
+/** Checks a create's `title`: only an HTML page whose own one differs or is broken refuses, every other content goes out as sent. */
+function checkTitle(kind: PublicationKind, { title, content, format, filename, verbatim }: MaterialFields & { title?: string }): Refusal | { given?: GivenTitle } {
+  // Missing content has its own refusal in materialFor.
+  if (title === undefined || kind === "html" && content === undefined) return {};
+  // The server picks the entry page, so a site's title is never compared here.
+  if (kind === "site") return { given: { text: title, own: false } };
+  if (kind !== "html") {
+    return { why: "`title` checks submitted HTML source on create only.", next: DROP_TITLE };
+  }
+  if (verbatim === false) {
+    return { why: "`title` cannot check source while paste repair is requested.", next: DROP_TITLE };
+  }
+  const check = checkHtmlTitle(content!, title);
+  const html = readsAsHtml(format, filename);
+  if (html && check === "different") return TITLE_DIFFERS;
+  if (html && check === "unchecked") return TITLE_UNCHECKED;
+  return { given: { text: title, own: html && check === "match" } };
+}
+
+function materialFor(kind: PublicationKind, args: MaterialFields & { template?: string }, operation: Operation): Material | Refusal {
+  const { content, format, filename, template, files, entry, url, json, key, value, tags, state, verbatim, lambda } = args;
   const otherFields = { content, format, filename, template, files, entry, url, json, key, value, tags, state, verbatim, lambda };
   const perKind = {
     html: ["content", "format", "verbatim", "tags", "state", "lambda", ...(operation === "publish" ? ["filename", "template"] : [])],
@@ -80,21 +140,6 @@ function materialFor(kind: PublicationKind, args: MaterialFields & { template?: 
     kv: ["key", "value", ...(operation === "publish" ? ["tags"] : [])],
   };
   const next = `Use ${EXAMPLES[kind]}${operation === "update" ? " with the original target and owner proof" : ""}.`;
-  if (title !== undefined) {
-    if (kind !== "html" || operation !== "publish" || format !== undefined && format.toLowerCase() !== "html") {
-      return { why: "`title` checks submitted HTML source on create only.", next: "Use kind=html with HTML content and format=html for this source assertion." };
-    }
-    if (verbatim === false) {
-      return { why: "`title` cannot check source while paste repair is requested.", next: "Preserve the intended HTML source when checking its title." };
-    }
-    if (filename !== undefined && format === undefined) {
-      return { why: "A filename with `title` requires an explicit HTML format.", next: 'Set format:"html" to avoid filename-based format inference.' };
-    }
-    if (content === undefined || !matchesHtmlHeadTitle(content, title)) {
-      return { why: "`title` must match a nonblank, explicitly closed document head title within the first 16,384 UTF-16 code units (HTML whitespace normalized, case-sensitive).",
-        next: "Supply matching HTML or correct the expected title. If preserving supplied source conflicts with the requested title, ask which document/title is intended." };
-    }
-  }
   const unexpected = Object.entries(otherFields).find(([field, value]) => value !== undefined && !perKind[kind].includes(field));
   if (unexpected) return { why: `\`${unexpected[0]}\` is unavailable for ${kind} ${operation}.`, next };
   if (kind === "html" && content !== undefined) {
@@ -274,7 +319,7 @@ function lambdaLine(ctx: CompactContext, sent: string | null, codes: string[], f
 }
 
 function receipt(ctx: CompactContext, operation: Operation, kind: PublicationKind, answer: ApiAnswer, proof: Record<string, string>,
-  state?: MaterialFields["state"], domain?: string, linkName?: string, fromEnv = false, lambda?: MaterialFields["lambda"]) {
+  state?: MaterialFields["state"], domain?: string, linkName?: string, fromEnv = false, lambda?: MaterialFields["lambda"], given?: GivenTitle) {
   if (!answer.ok) return failure(ctx, operation, answer, proof);
   const data = record(answer.data);
   const link = data.link ?? data.url;
@@ -315,6 +360,10 @@ function receipt(ctx: CompactContext, operation: Operation, kind: PublicationKin
   out.say(`URL: ${link}`);
   out.say(RECEIPT_NOTE.text, RECEIPT_NOTE.guide);
   out.say(JSON.stringify(structuredContent));
+  // A merge into another owner's publication created nothing; the account receipt also says it by `contentDropped`.
+  const storedAsSent = isOwner && data.contentDropped !== true && !notices.some(({ code }) => NOT_STORED_AS_SENT.test(String(code)));
+  const unnamed = given && storedAsSent ? titleNotice(kind, given, data) : undefined;
+  if (unnamed) both(unnamed);
   if (pageDataApplied) both(`Page data: ${state === null ? "off; saved entries kept" : "on"}.`);
   else if (pageDataBlocked) both("BrewPage reported that Page data is unavailable for this publication.");
   else if (pageDataRequested) both(data.stateApplied === false ? "BrewPage did not apply the requested Page data change."
@@ -489,6 +538,8 @@ export function registerPublications(ctx: CompactContext): void {
     }
     const namespace = args.public === true ? "public" : requestedNamespace;
     const selectedKind = args.kind ?? "html";
+    const titled = checkTitle(selectedKind, args);
+    if ("why" in titled) return ctx.refuse("publish", titled);
     const material = materialFor(selectedKind, args, "publish");
     if ("why" in material) return ctx.refuse("publish", material);
     const { ttlDays, password, deliveryMode, tags, state, domain, linkName, ownerToken } = args;
@@ -525,7 +576,7 @@ export function registerPublications(ctx: CompactContext): void {
       answer = await attemptWrite(() => ctx.authority === "account" ? ctx.bridge("publish", { ...material, ...options })
         : writeMaterial(ctx, "POST", material, path, headers, state, query, lambda));
     }
-    return receipt(ctx, "publish", selectedKind, answer, headers, state, domain, linkName, selectedToken?.fromEnv ?? false, lambda);
+    return receipt(ctx, "publish", selectedKind, answer, headers, state, domain, linkName, selectedToken?.fromEnv ?? false, lambda, titled.given);
   });
 
   ctx.register("list_publications", {

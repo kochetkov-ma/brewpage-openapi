@@ -3,25 +3,34 @@ import { defaultTreeAdapter, parse, type DefaultTreeAdapterTypes } from "parse5"
 const TITLE_PREFIX_LENGTH = 16_384;
 const HTML_NAMESPACE = "http://www.w3.org/1999/xhtml";
 
-function htmlChild(parent: DefaultTreeAdapterTypes.ParentNode | undefined, name: string) {
-  return parent?.childNodes.find((child): child is DefaultTreeAdapterTypes.Element =>
-    defaultTreeAdapter.isElementNode(child) && child.namespaceURI === HTML_NAMESPACE && child.tagName === name);
+/** First HTML `<title>` in document order, as a browser picks the page title; template, SVG and script text never count. */
+function documentTitle(document: DefaultTreeAdapterTypes.Document): DefaultTreeAdapterTypes.Element | undefined {
+  const pending: DefaultTreeAdapterTypes.Node[] = [document];
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (defaultTreeAdapter.isElementNode(node) && node.namespaceURI === HTML_NAMESPACE && node.tagName === "title") return node;
+    if ("childNodes" in node) pending.push(...[...node.childNodes].reverse());
+  }
 }
 
-function normalizeTitle(title: string): string {
+/** HTML whitespace collapsed and trimmed. */
+export function normalizeTitle(title: string): string {
   return title.replace(/[\t\n\f\r ]+/g, " ").replace(/^ | $/g, "");
 }
 
-/** Check the submitted document head without running scripts or changing the source. */
-export function matchesHtmlHeadTitle(content: string, expectedTitle: string): boolean {
-  const expected = normalizeTitle(expectedTitle);
-  if (!expected) return false;
+/** `unchecked`: a title that is not closed within the inspected start, or may begin after it. */
+export type TitleCheck = "match" | "none" | "different" | "unchecked";
+
+/** Compare [expectedTitle] with the source's own title, without running scripts or changing the source. */
+export function checkHtmlTitle(content: string, expectedTitle: string): TitleCheck {
   const prefix = content.slice(0, TITLE_PREFIX_LENGTH);
-  const document = parse(prefix.startsWith("\uFEFF") ? prefix.slice(1) : prefix, { sourceCodeLocationInfo: true });
-  const head = htmlChild(htmlChild(document, "html"), "head");
-  const title = htmlChild(head, "title");
+  const title = documentTitle(parse(prefix.startsWith("\uFEFF") ? prefix.slice(1) : prefix, { sourceCodeLocationInfo: true }));
+  if (!title) {
+    // From the last `<` of the prefix: a tag cut by the boundary is still seen.
+    const rest = content.length > prefix.length ? content.slice(Math.max(0, prefix.lastIndexOf("<"))) : "";
+    return /<title[\s/>]/i.test(rest) ? "unchecked" : "none";
+  }
   // An artificial EOF can close an unfinished title at the inspection boundary.
-  if (!title?.sourceCodeLocation?.endTag) return false;
+  if (!title.sourceCodeLocation?.endTag) return "unchecked";
   const actual = title.childNodes.filter(defaultTreeAdapter.isTextNode).map(node => node.value).join("");
-  return normalizeTitle(actual) === expected;
+  return normalizeTitle(actual) === normalizeTitle(expectedTitle) ? "match" : "different";
 }

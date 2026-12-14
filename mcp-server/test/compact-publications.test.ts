@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { isDeepStrictEqual } from "node:util";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/server";
 import { createServer, type ServerOptions } from "../src/tools.js";
 import { currentCall } from "../src/compat.js";
@@ -516,7 +517,7 @@ test("Compact title assertions preserve the whole create payload and backend tit
   const pageDataOn = `${RECEIPT_NOTE} Page data: on.`;
   const publicResult = { ...stored, kind: "html", isOwner: true, existing: false, pageDataEnabled: true, guidance: pageDataOn };
   const prior = { namespace: "public", id, link, isOwner: false };
-  const account = { namespace: "priv-account", id, link: `${origin}/priv-account/${id}`, title: "Account receipt title", stateApplied: true };
+  const account = { namespace: "priv-account", id, link: `${origin}/priv-account/${id}`, stateApplied: true };
   const rows = [
     { name: "explicit head and HTML whitespace", tool: "publish",
       args: { content: explicit, title: "\tNorth & South\n agenda ", state, namespace: "public" },
@@ -570,40 +571,152 @@ test("Compact title assertions preserve the whole create payload and backend tit
   })), "Title checking must not alter source, Page data, authority, visibility or recorded receipt metadata");
 });
 
+type Outcome = "new" | "identical" | "dropped" | "skipped";
+const NOT_STORED = "Not published as a new page; a closely matching publication was returned. To update your own page, use PUT /api/html/quiet-word/DEMO123456 with its owner token.";
+const IDENTICAL = "This exact content is already published at the returned link; this request created or changed nothing, and this request's owner token cannot edit or delete that page.";
+const outcomeNotices = (outcome: Outcome) => outcome === "dropped" ? [{ code: "content-not-published", message: NOT_STORED }]
+  : outcome === "skipped" ? [{ code: "site-files-skipped", message: "Skipped 1 file that can't be served: 'notes.exe'." }] : [];
+
+/** Anonymous REST create answer (backend `HtmlUploadResponse`, `SiteUploadResponse`): a merge into another owner's row reports no title and no owner link. */
+function restAnswer(kind: string, format: string | undefined, title: string | undefined, outcome: Outcome) {
+  const site = kind === "site", segment = site ? "sites" : "html", merged = outcome === "identical" || outcome === "dropped";
+  const api = `${origin}/api/${segment}/quiet-word/${id}`;
+  const body = { id, namespace: "quiet-word", link, ownerLink: api, expiresAt: "2026-12-29T00:00:00Z", tags: [], ownerToken: owner, listed: false,
+    visibilityNotice: "Private link.", stateApplied: false,
+    ...(site ? { entryFile: "index.html", fileCount: 1, totalSizeBytes: 20 } : { format, sizeBytes: 20, listable: true }),
+    ...(merged ? { result: { code: "duplicate", action: "merged", reason: outcome === "dropped" ? NOT_STORED : IDENTICAL, extras: { isOwner: false } } }
+      : { ...(title === undefined ? {} : { title }), result: { code: "success", action: "created" }, manageUrl, visibilityUrl: `${api}/visibility` }),
+    managementLink: null, routingCohort: "NEW", deliveryMode: "subdomain", requestedDeliveryMode: null, effectiveDeliveryMode: "subdomain", deliveryModeMatched: null,
+    access: "unlisted", modeLocked: false, hostingVersion: 1,
+    notices: [...outcomeNotices(outcome), { code: "namespace-defaulted", message: "Published privately (no ns): unlisted, not indexed." }] };
+  return { body, status: merged ? 200 : 201, headers: merged ? { "X-Existing-Resource": "1" } : undefined };
+}
+
+/** Account bridge receipt (backend `McpPublishReceipt`, nulls omitted): it has no stored title. */
+function accountReceipt(kind: string, format: string | undefined, outcome: Outcome) {
+  const site = kind === "site", merged = outcome === "identical" || outcome === "dropped";
+  return { kind, namespace: "quiet-word", id, link, access: "unlisted", listed: false, listable: true, expiresAt: "2026-12-29T00:00:00Z", sizeBytes: 20,
+    isOwner: !merged, created: !merged, updated: false, notices: outcomeNotices(outcome), stateApplied: false,
+    ...(site ? { entryFile: "index.html", fileCount: 1 } : { format }), ...(merged ? { contentDropped: outcome === "dropped" } : {}) };
+}
+
+test("A title that names nothing publishes the content as without it and says what names the page", async () => {
+  // GIVEN creates with the name BrewPage stores; the account receipt never reports that name.
+  const title = "Workshop notes";
+  const site = (content: string) => ({ kind: "site", files: [{ path: "index.html", content }] });
+  const names = {
+    html: ["an HTML page is named by its <title>, else by its first heading", "To name the page, set <title> in the HTML with update_publication"],
+    site: ["a site is named by the <title> of its entry page, else by that page's first heading", "To name the site, set <title> in the entry page with update_publication"],
+    markdown: ["a Markdown page is named by its top heading", "To name the page, add a `# ` heading with update_publication"],
+    json: ["a JSON page is named by its root `title` or `name`, else by `filename`", "To name the page, use publication_settings with `title` (a BrewPage profile is needed)"],
+    code: ["a page in this format is named by `filename`", "To name the page, use publication_settings with `title` (a BrewPage profile is needed)"],
+  } as const;
+  const rows: Array<{ name: string; args: Record<string, unknown>; format?: string; stored?: string; by: keyof typeof names; own?: boolean; outcome?: Outcome }> = [
+    { name: "markdown", args: { content: "# Plan\n\n- one", format: "markdown" }, format: "markdown", stored: "Plan", by: "markdown" },
+    { name: "markdown whose heading is the title", args: { content: `# ${title}`, format: "markdown" }, format: "markdown", stored: title, by: "markdown" },
+    { name: "HTML document kept as Markdown", args: { content: "<title>Other</title><p>a</p>", format: "md" }, format: "markdown", stored: "a", by: "markdown" },
+    { name: "Markdown filename", args: { content: "# Plan", filename: "plan.md" }, format: "markdown", stored: "Plan", by: "markdown" },
+    { name: "code format", args: { content: "a: 1", format: "yaml" }, format: "yaml", stored: "YAML snippet", by: "code" },
+    { name: "code filename", args: { content: "a,b", filename: "plan.csv" }, format: "csv", stored: "plan.csv", by: "code" },
+    { name: "code filename that is the title", args: { content: "a,b", filename: `${title}.csv`, title: `${title}.csv` }, format: "csv", stored: `${title}.csv`, by: "code" },
+    { name: "JSON format", args: { content: '{"name":"Plan"}', format: "json" }, format: "json", stored: "Plan", by: "json" },
+    { name: "JSON whose root title is the title", args: { content: JSON.stringify({ title }), format: "json" }, format: "json", stored: title, by: "json" },
+    { name: "site", args: site("<title>Plan</title>"), stored: "Plan", by: "site" },
+    { name: "site whose entry page has the title", args: site(`<title>${title}</title>`), stored: title, by: "site" },
+    { name: "HTML without a title", args: { content: "<h1>Plan</h1>", filename: "plan.html" }, format: "html", stored: "Plan", by: "html" },
+    { name: "HTML whose heading is the title", args: { content: `<h1>Workshop\n notes</h1>` }, format: "html", stored: title, by: "html" },
+    { name: "HTML with the title as its own", args: { content: `<title>${title}</title>`, filename: "plan.html" }, format: "html", stored: title, by: "html", own: true },
+    { name: "unknown format stored as HTML with a title of its own", args: { content: "<html><title>Other</title></html>", format: "webpage" }, format: "html", stored: "Other", by: "html" },
+    { name: "HTML that BrewPage names nothing", args: { content: "<hr>" }, format: "html", by: "html" },
+    { name: "only lookalikes of a title, beyond the inspected start", args: { content: "<!--<title>A</title>--><svg><title>B</title></svg><template><title>C</title></template>" +
+      `<script>const page = "<title>D</title>";</script><h1>Plan</h1><p>${"x".repeat(17_000)}</p><titlebar>E</titlebar>` }, format: "html", stored: "Plan", by: "html" },
+    { name: "title after the first heading is the page's own", args: { content: `<h1>Hello</h1><title>${title}</title>` }, format: "html", stored: title, by: "html", own: true },
+    ...(["identical", "dropped"] as const).flatMap((outcome) => [
+      { name: `${outcome} HTML of another owner`, args: { content: "<h1>Plan</h1>" }, format: "html", by: "html" as const, outcome },
+      { name: `${outcome} Markdown of another owner`, args: { content: "# Plan", format: "markdown" }, format: "markdown", by: "markdown" as const, outcome },
+      { name: `${outcome} site of another owner`, args: site("<h1>Plan</h1>"), by: "site" as const, outcome },
+    ]),
+    { name: "site with a skipped file", args: site("<h1>Plan</h1>"), stored: "Plan", by: "site", outcome: "skipped" },
+  ];
+  // WHEN each is published with a title and again without one, anonymously and for a connected account.
+  const results = await Promise.all(rows.flatMap((row) => ([undefined, "account"] as const).map(async (authority) => {
+    const { name, args, format, stored, outcome = "new" } = row;
+    const kind = String(args.kind ?? "html");
+    const writes: unknown[] = [];
+    const rest = restAnswer(kind, format, stored, outcome);
+    const options: ServerOptions = { authority,
+      fetch: async (url, init) => {
+        const form = init?.body instanceof FormData ? await Promise.all([...init.body].map(async ([field, value]) =>
+          [field, typeof value === "string" ? value : [value.name, await value.text()]])) : undefined;
+        writes.push([init?.method, String(url), form ?? parseBody(init?.body)]);
+        return Response.json(rest.body, { status: rest.status, headers: rest.headers });
+      },
+      bridge: async (operation, sent) => {
+        writes.push([operation, JSON.parse(JSON.stringify(sent))]);
+        return { ok: true, status: 201, headers: new Headers(), data: accountReceipt(kind, format, outcome) };
+      } };
+    const titled = await call("publish", { title, ...args }, options);
+    const { title: _, ...untitled } = args;
+    const plain = await call("publish", untitled, options);
+    return { name, authority, errors: [titled.isError, plain.isError], sameWrite: writes.length === 2 && isDeepStrictEqual(writes[0], writes[1]),
+      guidance: titled.structuredContent?.guidance, plain: plain.structuredContent?.guidance };
+  })));
+  // THEN the write is the one sent without a title; no notice when the page has the name or the content was not stored as sent, and an unreported name is never called wrong.
+  const expected = rows.flatMap(({ name, args, stored, by, own, outcome = "new" }) => ([undefined, "account"] as const).map((authority) => {
+    const reported = authority ? undefined : stored;
+    const [named, step] = names[by];
+    const notice = own || outcome !== "new" || reported === (args.title ?? title) ? ""
+      : reported === undefined ? ` The content was published unchanged and \`title\` itself is not stored: ${named}.`
+        : ` \`title\` was not applied: ${named}, and the content was published unchanged. ${step}; do not publish it again.`;
+    const rest = outcome === "identical" || outcome === "dropped" ? " The selected credential does not manage this publication." : authority ? "" : ` ${SAVE_ISSUED}`;
+    return { name, authority, errors: [undefined, undefined], sameWrite: true, guidance: RECEIPT_NOTE + notice + rest, plain: RECEIPT_NOTE + rest };
+  }));
+  assert.deepEqual(results, expected, "A title that cannot apply must not change or stop the publication, nor be called missing without evidence");
+});
+
 test("Invalid title assertions stop before publishing or downloading and remain create-only", async () => {
   // GIVEN mismatches, unsafe formats and head lookalikes with otherwise usable material.
   const title = "Workshop notes";
   const content = `<title>${title}</title><p>Read the schedule.</p>`;
-  const mismatch = "Failed to publish (refused): `title` must match a nonblank, explicitly closed document head title within the first 16,384 UTF-16 code units (HTML whitespace normalized, case-sensitive).";
+  const differs = "Failed to publish (refused): `title` differs from the <title> in the HTML (case-sensitive).";
+  const unchecked = "Failed to publish (refused): `title` could not be checked: a <title> in the HTML is not closed, or starts after the first 16,384 characters.";
   const scope = "Failed to publish (refused): `title` checks submitted HTML source on create only.";
-  const lookalikes = [
-    ["case mismatch", content, "workshop notes"],
-    ["different title", content, "Other notes"],
-    ["blank assertion", content, " \t\n"],
-    ["heading alone", `<h1>${title}</h1>`, title],
-    ["unclosed title", `<title>${title}`, title],
-    ["late title", `<!--${"x".repeat(17_000)}-->${content}`, title],
-    ["BOM counts toward a closing tag one code unit past the limit", bomBoundaryHead.replace("<!--", "<!--x"), boundaryTitle],
-    ["only one leading BOM is ignored", `\uFEFF\uFEFF${content}`, title],
-    ["comment title", `<!--<title>${title}</title>--><p>Read the schedule.</p>`, title],
-    ["script title", `<script>const title = "<title>${title}</title>";</script>`, title],
-    ["template title", `<template><title>${title}</title></template>`, title],
-    ["SVG title", `<svg><title>${title}</title></svg>`, title],
-    ["body title", `<body><title>${title}</title></body>`, title],
-    ["nonbreaking space is not HTML whitespace", "<title>Workshop&nbsp;notes</title>", title],
+  const repair = "Failed to publish (refused): `title` cannot check source while paste repair is requested.";
+  const repairs: Record<string, string> = {
+    [differs]: "Next: Publish again with `title` equal to that <title>, or omit `title`: the page keeps the <title> in its HTML.",
+    [unchecked]: "Next: Publish again without `title`, or with a closed <title> near the start of the HTML.",
+    [scope]: "Next: Send the call again without `title`.",
+    [repair]: "Next: Send the call again without `title`.",
+  };
+  const mismatches = [
+    ["case mismatch", content, "workshop notes", differs],
+    ["different title", content, "Other notes", differs],
+    ["different title in the body", `<body><h1>Hello</h1>${content}</body>`, "Other notes", differs],
+    ["blank assertion", content, " \t\n", differs],
+    ["empty title", "<title></title><p>Read the schedule.</p>", title, differs],
+    ["nonbreaking space is not HTML whitespace", "<title>Workshop&nbsp;notes</title>", title, differs],
+    ["unclosed title", `<title>${title}`, title, unchecked],
+    ["late title", `<!--${"x".repeat(17_000)}-->${content}`, title, unchecked],
+    ["title tag cut by the inspection boundary", `<p>${"x".repeat(16_370)}</p><title lang="en">${title}</title>`, title, unchecked],
+    ["BOM counts toward a closing tag one code unit past the limit", bomBoundaryHead.replace("<!--", "<!--x"), boundaryTitle, unchecked],
   ];
   const rows = [
-    ...lookalikes.map(([name, source, expected]) => ({ name, tool: "publish", args: { content: source, title: expected }, reason: mismatch })),
+    ...mismatches.map(([name, source, expected, reason]) => ({ name, tool: "publish", args: { content: source, title: expected }, reason })),
+    { name: "title without content asks for the content", tool: "publish", args: { title },
+      reason: "Failed to publish (refused): `content` is required for html." },
     { name: "file source must not download", tool: "publish",
       args: { kind: "file", url: "https://example.org/notes.pdf", title, ownerToken: owner }, reason: scope },
-    { name: "site bundle", tool: "publish", args: { kind: "site", files: [{ path: "index.html", content }], title }, reason: scope },
-    { name: "non-HTML format", tool: "publish", args: { content, title, format: "markdown" }, reason: scope },
     { name: "paste repair", tool: "publish", args: { content, title, verbatim: false },
-      reason: "Failed to publish (refused): `title` cannot check source while paste repair is requested." },
-    { name: "filename without explicit format", tool: "publish", args: { content, title, filename: "notes.md" },
-      reason: "Failed to publish (refused): A filename with `title` requires an explicit HTML format." },
+      reason: repair },
+    { name: "different title with an HTML filename", tool: "publish", args: { content, title: "Other notes", filename: "notes.HTM" }, reason: differs },
+    { name: "different title with a filename that has no extension", tool: "publish", args: { content, title: "Other notes", filename: "Plan v1.2" }, reason: differs },
+    { name: "unclosed title in HTML sent by MIME name", tool: "publish", args: { content: `<title>${title}`, title, format: "text/html" }, reason: unchecked },
+    { name: "Markdown with paste repair", tool: "publish", args: { content: "# Plan", title, format: "markdown", verbatim: false },
+      reason: repair },
+    { name: "JSON kind", tool: "publish", args: { kind: "json", json: { a: 1 }, title }, reason: scope },
+    { name: "KV kind", tool: "publish", args: { kind: "kv", key: "a", value: "b", title }, reason: scope },
     { name: "signed mismatch", tool: "publish", authority: "account" as const,
-      args: { content, title: "Other notes", requireAccount: true }, reason: mismatch },
+      args: { content, title: "Other notes", requireAccount: true }, reason: differs },
     { name: "more than 200 Unicode code points", tool: "publish",
       args: { content: `<title>${"🌿".repeat(201)}</title>`, title: "🌿".repeat(201) }, reason: undefined },
     { name: "oversized assertion refuses before any write", tool: "publish",
@@ -623,13 +736,12 @@ test("Invalid title assertions stop before publishing or downloading and remain 
     const [reason, next] = answer.content[0].text.split("\n");
     return { name: row.name, error: answer.isError, effects,
       reason: row.reason === undefined ? undefined : reason,
-      repair: row.reason === mismatch ? next : undefined };
+      repair: row.reason !== undefined && row.reason in repairs ? next : undefined };
   }));
   // THEN refusals issue no token, download, create, update or rename; mismatches identify the next decision.
-  const next = "Next: Supply matching HTML or correct the expected title. If preserving supplied source conflicts with the requested title, ask which document/title is intended.";
   assert.deepEqual(results, rows.map(({ name, reason }) => ({
-    name, error: true, effects: [], reason, repair: reason === mismatch ? next : undefined,
-  })), "Every invalid assertion must refuse locally without side effects or advice to drop the check");
+    name, error: true, effects: [], reason, repair: reason === undefined ? undefined : repairs[reason],
+  })), "Every invalid assertion must refuse locally without side effects and name a step that works at once");
 });
 
 test("Signed site replacement resolves a retained entry while cached calls preserve fallback", async () => {

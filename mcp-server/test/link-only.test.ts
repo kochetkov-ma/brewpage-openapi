@@ -268,7 +268,7 @@ const old = { type: "html", ...proof };
 const CALLS: ReadonlyArray<readonly [string, Record<string, unknown>]> = [
   ...[PAGE, { ...PAGE, state: {}, lambda: "export default {}", domain: "schedule.example.org" }, { ...PAGE, linkName: "plan-2026", public: true }, { kind: "site", files: FILES }, { kind: "json", json: { a: 1 } },
     { kind: "kv", key: "a", value: "b" }, { kind: "kv", key: " ", value: "\0" }, { ...PAGE, namespace: "Not Valid" }, { kind: "secret", title: "Wi-Fi", text: "pass phrase" }, { kind: "secret", title: "Wi-Fi" },
-    { ...PAGE, title: "Other" }, { kind: "file", url: "ftp://example.org/a" }, { ...PAGE, requireAccount: true }].map((args) => ["publish", args] as const),
+    { ...PAGE, title: "Other" }, { content: "<title>Plan</title>", title: "Other" }, { kind: "file", url: "ftp://example.org/a" }, { ...PAGE, requireAccount: true }].map((args) => ["publish", args] as const),
   ...[{}, { scope: "gallery" }, { scope: "mine" }, { scope: "mine", ownerToken: "fixture-owner" }, { kind: "secret", ownerToken: "fixture-owner" }, { scope: "gallery", tag: "x" }].map((args) => ["list_publications", args] as const),
   ...[{ link: `https://brewpage.app/public/${ID}` }, { link: "https://example.org/x" }, { link: MANAGE }, { link: `https://brewpage.app/public/${ID}`, id: ID }, { kind: "secret", link: "https://brewpage.app/secret/x" }, { id: ID },
     { kind: "html", id: ID }, { ...page, view: "source" }, { ...page, view: "lambda" }, { ...page, view: "stats" }, { ...page, view: "settings" }, { kind: "kv", ...proof, key: "a" }, { kind: "json", ...proof },
@@ -340,8 +340,8 @@ test("every answer states facts for Claude and Meta and stays as it was for ever
     });
   }
   assert.deepEqual(wrong, [], "an answer instructs the model, is empty or differs between the two agents");
-  // THEN every other client gets the bytes of 3.9.0; a text changed for all clients on purpose moves this digest.
-  assert.equal(others.digest("hex"), "75c648660c5a5922a5e12cc69f36d61c641b016fc7a99f0433351a2ed4a840a9", "answers of other clients are unchanged");
+  // THEN every other client gets its pinned bytes; a text changed for all clients on purpose moves this digest.
+  assert.equal(others.digest("hex"), "0b74015c860e4da1c98ba0caaf7dfe39e0c138bc3f0b98e8d2314007ca491f53", "answers of other clients are unchanged");
 });
 
 test("stored content, titles and entries reach Claude as they are", { timeout: 20_000 }, async (t) => {
