@@ -9,4 +9,4 @@ Keep schema authority with the backend export; do not hand-edit generated OpenAP
 | Data package | [Package manifest](packages/data/package.json) and the data tests in Verify |
 | Gemini integration | [Extension manifest](gemini-extension.json) and [Gemini context](gemini-context.md) |
 
-Use the scoped checks in Verify, keep generated artifacts in sync, and never publish a release or change production credentials as part of setup maintenance.
+For MCP code, run `npm ci && npm test` in `mcp-server/`. Guide-only PRs check the text, not the MCP suite. Keep generated artifacts in sync; setup maintenance never publishes releases or changes production credentials.
