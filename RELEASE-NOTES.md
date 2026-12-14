@@ -1,5 +1,10 @@
 # Release Notes
 
+## MCP 3.9.2 — A title no longer stops your page
+
+- When your assistant sends a title along with a page that has none of its own, the page is now published, and the answer says how to name it.
+- A title that differs from the one inside your page still stops before publishing, with a clear way to continue.
+
 ## MCP 3.9.1 — Plainer answers in some AI apps
 
 - In some AI apps, such as Claude, every answer, notice and error now simply says what happened, what is accepted and what is private.

@@ -46,17 +46,17 @@ Claude Code: `claude mcp add --transport http brewpage --scope user https://brew
 
 ### Local (npx)
 
-For clients that start a local stdio server, pin the package version. Version 3.9.1 lists the [13 compact tools](#tools) and accepts cached legacy calls.
+For clients that start a local stdio server, pin the package version. Version 3.9.2 lists the [13 compact tools](#tools) and accepts cached legacy calls.
 
 ```bash
-npx -y brewpage-mcp@3.9.1
+npx -y brewpage-mcp@3.9.2
 ```
 
 Requires Node.js 20 or newer.
 
-On macOS, run `npx -y brewpage-mcp@3.9.1 login` to open BrewPage consent and save the grant in Keychain. With `login --no-browser`, open the link from your terminal and keep the command running until your browser returns to the loopback callback. Restart the MCP client to use the connection. Run `npx -y brewpage-mcp@3.9.1 logout` to revoke and clear the selected grant. An ordinary stdio run uses the selected grant through the same HTTPS MCP endpoint on a compatible MCP 3.x server. Run with `--anonymous` for a session without the stored account or default owner token.
+On macOS, run `npx -y brewpage-mcp@3.9.2 login` to open BrewPage consent and save the grant in Keychain. With `login --no-browser`, open the link from your terminal and keep the command running until your browser returns to the loopback callback. Restart the MCP client to use the connection. Run `npx -y brewpage-mcp@3.9.2 logout` to revoke and clear the selected grant. An ordinary stdio run uses the selected grant through the same HTTPS MCP endpoint on a compatible MCP 3.x server. Run with `--anonymous` for a session without the stored account or default owner token.
 
-The default login requests `publications:read`, `publications:write` and `account:read`: publishing, owned listings and account status in one consent, the same set the remote server asks for. Explicit `--scope` flags replace that set, so repeat `--scope` for every permission the new grant should include. For example, changing Page data settings also needs `page-data:write`: run `npx -y brewpage-mcp@3.9.1 login --scope publications:read --scope publications:write --scope account:read --scope page-data:write`, approve it and restart the client. A denied permission leaves the action pending until the owner consents.
+The default login requests `publications:read`, `publications:write` and `account:read`: publishing, owned listings and account status in one consent, the same set the remote server asks for. Explicit `--scope` flags replace that set, so repeat `--scope` for every permission the new grant should include. For example, changing Page data settings also needs `page-data:write`: run `npx -y brewpage-mcp@3.9.2 login --scope publications:read --scope publications:write --scope account:read --scope page-data:write`, approve it and restart the client. A denied permission leaves the action pending until the owner consents.
 
 Set `BREWPAGE_MCP_CATALOG=legacy` to discover the previous 25 tools in stdio. For a managed HTML-only client, set `BREWPAGE_MCP_TOOL_SELECTION=publish_html` to discover and call only the original HTML publishing tool. This narrower setting takes precedence and applies with either an account or anonymous access. Managed HTTP clients can send `BrewPage-Tool-Selection: publish_html` for the same behavior.
 
@@ -82,7 +82,7 @@ For the pinned stdio fallback, add this to `~/Library/Application Support/Claude
   "mcpServers": {
     "brewpage": {
       "command": "npx",
-      "args": ["-y", "brewpage-mcp@3.9.1"]
+      "args": ["-y", "brewpage-mcp@3.9.2"]
     }
   }
 }
@@ -105,7 +105,7 @@ Custom servers follow your ChatGPT plan and workspace settings.
 The remote command above is the default. Sign in (recommended): type `/mcp`, pick **brewpage** and choose **Authenticate**, or run `claude mcp login brewpage` in a terminal. Local fallback: register a project-scoped stdio server:
 
 ```bash
-claude mcp add --transport stdio --scope project brewpage -- npx -y brewpage-mcp@3.9.1
+claude mcp add --transport stdio --scope project brewpage -- npx -y brewpage-mcp@3.9.2
 ```
 
 This writes `.mcp.json` in the project root. Use `--scope user` for user-scoped registration. See the [official Claude Code MCP guide](https://code.claude.com/docs/en/mcp).
@@ -131,7 +131,7 @@ For the pinned stdio fallback, open **Settings > MCP** and add this configuratio
   "mcpServers": {
     "brewpage": {
       "command": "npx",
-      "args": ["-y", "brewpage-mcp@3.9.1"]
+      "args": ["-y", "brewpage-mcp@3.9.2"]
     }
   }
 }
@@ -145,7 +145,7 @@ Open the Cline MCP settings panel and add:
 {
   "brewpage": {
     "command": "npx",
-    "args": ["-y", "brewpage-mcp@3.9.1"]
+    "args": ["-y", "brewpage-mcp@3.9.2"]
   }
 }
 ```
@@ -156,7 +156,7 @@ The compact catalog advertises 13 tools on HTTP and stdio. Check the tool list t
 
 | Tool | Purpose |
 |------|---------|
-| `publish` | Create HTML, Markdown, a static site, a file from a public URL, JSON or a KV store. Optional `public:true` selects the shared public namespace; `namespace:"public"` remains supported. Omit both for existing private defaults. `public:false` conflicts with namespace `public`; true conflicts with a custom namespace. Empty namespace counts as omitted. Listing still depends on eligibility; password-protected publications and JSON/KV stay unlisted. Optional `title` checks the existing HTML head title before creating an HTML page; it never renames or changes the source or asserts stored metadata. The explicitly closed title must be within the first 16,384 UTF-16 code units, including any leading BOM (one initial U+FEFF is skipped only for inspection); matching is case-sensitive after HTML entity decoding and ASCII whitespace normalization (expected title: at most 200 Unicode code points). With a filename, set `format:"html"`; paste repair and other formats/kinds cannot use this check. `kind:"secret"` with `title` (required, the recipient sees it before opening) and `text` (optional `ttl` `1h`/`1d`/`7d`/`30d`, `maxViews` 1-10, owner-only `note` and `tags`) returns a one-time secret link: this server encrypts the text (AES-GCM-256) and BrewPage stores only ciphertext and a key check; the key is only in the link's `#fragment`. With `filename` (a key, certificate, config or text name such as `id_ed25519`, `.pem`, `.env`) the text arrives as that file. The secret is yours like a publication: the result gives the owner token and private manage link, or the account page when connected. The assistant and this MCP process see the plain text. Optional `lambda` adds [server code](#server-code) to an HTML page or site |
+| `publish` | Create HTML, Markdown, a static site, a file from a public URL, JSON or a KV store. Optional `public:true` selects the shared public namespace; `namespace:"public"` remains supported. Omit both for existing private defaults. `public:false` conflicts with namespace `public`; true conflicts with a custom namespace. Empty namespace counts as omitted. Listing still depends on eligibility; password-protected publications and JSON/KV stay unlisted. Optional `title` checks the existing HTML head title before creating an HTML page; it never renames or changes the source or asserts stored metadata. A different title is refused before any write; HTML without one is published unchanged, with a notice of what names the page. The explicitly closed title must be within the first 16,384 UTF-16 code units, including any leading BOM (one initial U+FEFF is skipped only for inspection); matching is case-sensitive after HTML entity decoding and ASCII whitespace normalization (expected title: at most 200 Unicode code points). Markdown, code and sites are published as sent, with the same kind of notice; `title` with paste repair (`verbatim:false`) or kind `file`, `json` or `kv` is refused. `kind:"secret"` with `title` (required, the recipient sees it before opening) and `text` (optional `ttl` `1h`/`1d`/`7d`/`30d`, `maxViews` 1-10, owner-only `note` and `tags`) returns a one-time secret link: this server encrypts the text (AES-GCM-256) and BrewPage stores only ciphertext and a key check; the key is only in the link's `#fragment`. With `filename` (a key, certificate, config or text name such as `id_ed25519`, `.pem`, `.env`) the text arrives as that file. The secret is yours like a publication: the result gives the owner token and private manage link, or the account page when connected. The assistant and this MCP process see the plain text. Optional `lambda` adds [server code](#server-code) to an HTML page or site |
 | `list_publications` | List publications you own (optional exact `tag`; items carry your private `tags`), or search the public gallery with `scope: "gallery"`. Without an account, an owner token or a mine-only argument, an omitted `scope` lists the gallery with a notice. The first page adds `secretCounts` and your active one-time `secrets`; `kind: "secret"` lists only them (`ended: true` for ended ones) |
 | `read_publication` | Read content, original source, settings, statistics or server code (`view: "lambda"`, with recent runs). Any browser address as `link` reads the content with no owner proof (owner tools take `link` too, with proof). A management link alone reads the content too. A secret (`kind: "secret"`, `id` = its ref, or its manage link) returns its state, views and open times, never its content |
 | `update_publication` | Replace content on the existing publication, or only its server code (`lambda`; `null` removes it) |

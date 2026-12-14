@@ -6,6 +6,10 @@ order: 5
 
 # Changelog
 
+## MCP 3.9.2 — `title` no longer stops a publish
+
+`publish` with `title` and HTML without a `<title>` publishes the content unchanged, and a notice says what names the page; before, the call was refused. Markdown, code and sites are published with `title` too, with a notice of what names that format. A `title` that differs from the HTML `<title>` is still refused before any write, as is `title` with `kind` `file`, `json` or `kv` or with `verbatim: false`; each refusal now names the next call. 13 tools; names, arguments and tool texts unchanged.
+
 ## MCP 3.9.1 — plain-fact answers for Claude
 
 Hosted server only. For the callers of 3.9.0 that get their own tool descriptions (Claude and documented Meta User-Agents, signed in or not), the text of every result, notice, refusal and error states facts: what happened, which argument is accepted, which value is private. It names no other tool. Codes, field names, stored content, entries and the `get_guide` documents are returned as before. 13 tools; names and arguments unchanged; other clients and the stdio server unchanged.
