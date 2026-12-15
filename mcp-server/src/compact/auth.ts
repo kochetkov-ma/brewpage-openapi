@@ -2,7 +2,10 @@ import { COMPACT_TOOL_NAMES, isClientAbort, type ApiAnswer, type BridgeInputs, t
 import { legacyAccountScopes } from "./legacy-account.js";
 import { DEFAULT_ACCOUNT_ORIGIN, fromAccountLink } from "./account-url.js";
 
-export const RESOURCE_METADATA_PATH = "/.well-known/oauth-protected-resource/mcp";
+export const MCP_PATH = "/mcp";
+/** Same server and tools, 401 until sign-in: some hosts start OAuth only on that answer to the connect. */
+export const SIGN_IN_PATH = "/mcp/account";
+const resourceMetadata = (origin: string, address: string): string => new URL(`/.well-known/oauth-protected-resource${address}`, origin).href;
 const BRIDGE_PATH = "/internal/mcp/v1";
 const SCOPES: readonly Scope[] = [
   "publications:read", "publications:write", "page-data:read", "page-data:write",
@@ -47,10 +50,15 @@ export const insufficientScope = (needed: readonly Scope[], granted: readonly Sc
   scopes: scopeUnion(DEFAULT_SCOPE_BUNDLE, granted, needed),
 });
 
-export function challengeHeader(challenge: AuthChallenge, origin: string): string {
+/** `address` = the path the client called: its metadata names exactly that resource (RFC 9728 §3.3). */
+export function challengeHeader(challenge: AuthChallenge, origin: string, address = MCP_PATH): string {
   const scope = challenge.scopes.length ? `, scope="${challenge.scopes.join(" ")}"` : "";
-  return `Bearer resource_metadata="${new URL(RESOURCE_METADATA_PATH, origin).href}", error="${challenge.error}", error_description="${challenge.description}"${scope}`;
+  return `Bearer resource_metadata="${resourceMetadata(origin, address)}", error="${challenge.error}", error_description="${challenge.description}"${scope}`;
 }
+
+/** Challenge to a request without any authentication: no error code (RFC 6750 §3.1). */
+export const signInHeader = (origin: string): string =>
+  `Bearer resource_metadata="${resourceMetadata(origin, SIGN_IN_PATH)}", scope="${DEFAULT_SCOPE_BUNDLE.join(" ")}"`;
 
 function object(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};

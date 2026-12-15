@@ -12,7 +12,7 @@ import { toWebRequest } from "@modelcontextprotocol/node";
 import { currentCall, HTML_ONLY_FAILURE, permitsHtmlOnly, RETIRED_TOOLS, TOOL_SELECTION_HEADER } from "./compat.js";
 import { pageDataCommitted } from "./compact/page-data.js";
 import { bridgeChallenge, canUseBearerWithoutExplicitProof, challengeHeader, connectionRequired, createBridge,
-  insufficientScope, invalidToken, toolAuthority, type AuthChallenge, type Bridge } from "./compact/auth.js";
+  insufficientScope, invalidToken, MCP_PATH, SIGN_IN_PATH, signInHeader, toolAuthority, type AuthChallenge, type Bridge } from "./compact/auth.js";
 import { COMPACT_TOOL_NAMES, LEGACY_TOOL_NAMES, type Scope } from "./compact/context.js";
 import { createServer, OWNER_TOKEN_ENV, REMOTE, USER_AGENT, userAgentFor, type FailureReason } from "./tools.js";
 import { factAnswer, factText } from "./agent-answers.js";
@@ -559,7 +559,7 @@ async function main(): Promise<void> {
   refreshEgressLists();
   setInterval(refreshEgressLists, SHARED_LIST_REFRESH_MS).unref();
 
-  async function handleMcp(req: IncomingMessage, res: ServerResponse, entry: LogFields, usage: Usage): Promise<void> {
+  async function handleMcp(req: IncomingMessage, res: ServerResponse, entry: LogFields, usage: Usage, address: string): Promise<void> {
     if (req.headers.origin !== undefined) return rpcError(res, 403, SERVER_ERROR, "Origin not allowed.");
     const peer = peerAddress(req);
     const proxied = isIP(peer) !== 0 && config.trustedProxies.check(peer, isIP(peer) === 6 ? "ipv6" : "ipv4");
@@ -569,6 +569,11 @@ async function main(): Promise<void> {
     if (client !== undefined) usage.sessionKey = `${client}\n${req.headers["user-agent"] ?? ""}\n`;
     if (config.authToken && !deployerAuthorized(req.headersDistinct.authorization, config.authToken)) {
       return rpcError(res, 401, SERVER_ERROR, "Unauthorized: send Authorization: Bearer <BREWPAGE_HTTP_AUTH_TOKEN>.");
+    }
+    // Before the method and the body: a probe of any kind learns where to sign in.
+    if (address === SIGN_IN_PATH && req.headers.authorization === undefined) {
+      req.resume();
+      return rpcError(res, 401, SERVER_ERROR, "This address needs a BrewPage account sign-in.", { "WWW-Authenticate": signInHeader(config.publicOrigin) });
     }
     if (req.method !== "POST") return rpcError(res, 405, SERVER_ERROR, "Method not allowed.", { Allow: "POST" });
     if (client === undefined) return rpcError(res, 400, SERVER_ERROR, "Missing client address.");
@@ -669,7 +674,7 @@ async function main(): Promise<void> {
         entry.outcome = "tool_error";
         usage.reason = "api_auth";
         rpcCallRefusal(res, rpc.id, status, stated(text), challenge
-          ? { "WWW-Authenticate": challengeHeader({ ...challenge, description: stated(challenge.description) }, config.publicOrigin) } : {});
+          ? { "WWW-Authenticate": challengeHeader({ ...challenge, description: stated(challenge.description) }, config.publicOrigin, address) } : {});
       };
       // Standalone has no account bridge: Authorization is the deployer gate only, never an account bearer.
       const authorization = config.standalone ? undefined : req.headersDistinct.authorization;
@@ -803,11 +808,12 @@ async function main(): Promise<void> {
       res.end(metrics.render());
       return Promise.resolve();
     }
-    if (path !== "/mcp") {
+    // A self-hosted copy has no account sign-in, so no sign-in address.
+    if (path !== MCP_PATH && (path !== SIGN_IN_PATH || config.standalone)) {
       rpcError(res, 404, SERVER_ERROR, "Not found.");
       return Promise.resolve();
     }
-    return handleMcp(req, res, entry, usage).catch((error: unknown) => {
+    return handleMcp(req, res, entry, usage, path).catch((error: unknown) => {
       entry.outcome = "exception";
       log({ event: "request_failed", message: error instanceof Error ? error.message : String(error) });
       if (!res.headersSent) rpcError(res, 500, SERVER_ERROR, "Internal error.");

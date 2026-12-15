@@ -123,8 +123,8 @@ async function fixture(t: TestContext, trusted = "127.0.0.1/32",
       await client.connect(new StreamableHTTPClientTransport(new URL(mcpUrl), { requestInit: { headers } }));
       return client;
     },
-    post(headers: Record<string, string>, method = "POST", body: string = JSON.stringify(INITIALIZE)) {
-      return fetch(mcpUrl, { method, headers: { Accept: MCP_ACCEPT, "Content-Type": "application/json", ...headers },
+    post(headers: Record<string, string>, method = "POST", body: string = JSON.stringify(INITIALIZE), path = "/mcp") {
+      return fetch(new URL(path, mcpUrl), { method, headers: { Accept: MCP_ACCEPT, "Content-Type": "application/json", ...headers },
         body: method === "POST" ? body : undefined });
     },
     /** Raw request on its own socket; resolves with the status line once the server answers. */
@@ -352,6 +352,44 @@ test("challenges ask for the default bundle plus held and needed scopes", { time
   }
   // THEN one consent covers publish, list and status, and re-consent never drops a held scope.
   assert.deepEqual(actual, rows.map(({ label, expected }) => ({ label, expected })), "each challenge names the bundle, held and needed scopes in catalog order");
+});
+
+test("the sign-in address challenges every unsigned request and serves the same tools once signed in", { timeout: 15_000 }, async (t) => {
+  // GIVEN one hosted server with a verifier that knows one grant, and one self-hosted copy.
+  const hosted = await fixture(t, undefined, { catalog: "", bridgeSecret: "mock-internal-service",
+    respond: ({ headers }) => headers.authorization === "Bearer signed" ? { status: 200, body: { scopes: ["account:read"] } }
+      : { status: 401, body: { code: "invalid_token" } } });
+  const own = await fixture(t, undefined, { mode: "standalone" });
+  const metadata = 'resource_metadata="https://brewpage.app/.well-known/oauth-protected-resource/mcp/account"';
+  const bundle = 'scope="publications:read publications:write account:read"';
+  const connect = { status: 401, header: `Bearer ${metadata}, ${bundle}` };
+  const expired = { status: 401, header: `Bearer ${metadata}, error="invalid_token", error_description="The BrewPage connection is expired or invalid. Reconnect in this client."` };
+  const initialize = JSON.stringify(INITIALIZE);
+  const rows = [
+    { label: "unsigned initialize", f: hosted, path: "/mcp/account", expected: connect },
+    { label: "unsigned tools/list", f: hosted, path: "/mcp/account", body: TOOLS_LIST, expected: connect },
+    { label: "unsigned GET", f: hosted, path: "/mcp/account", method: "GET", expected: connect },
+    { label: "revoked token", f: hosted, path: "/mcp/account", token: "Bearer revoked", expected: expired },
+    { label: "other scheme", f: hosted, path: "/mcp/account", token: "Basic Zml4dHVyZQ==", expected: expired },
+    { label: "missing scope", f: hosted, path: "/mcp/account", token: "Bearer signed", body: toolCall("list_publications", {}),
+      expected: { status: 403, header: `Bearer ${metadata}, error="insufficient_scope", error_description="The BrewPage connection lacks the required permissions.", ${bundle}` } },
+    { label: "signed initialize", f: hosted, path: "/mcp/account", token: "Bearer signed", expected: { status: 200, header: null } },
+    { label: "anonymous address", f: hosted, path: "/mcp", expected: { status: 200, header: null } },
+    { label: "path below", f: hosted, path: "/mcp/account/x", expected: { status: 404, header: null } },
+    { label: "self-hosted copy", f: own, path: "/mcp/account", expected: { status: 404, header: null } },
+  ];
+  // WHEN each request reaches its address and both addresses list their tools.
+  const actual = [];
+  for (const [index, { label, f, path, token, method, body }] of rows.entries()) {
+    const answer = await f.post({ "X-Forwarded-For": `198.51.100.${111 + index}`, ...(token ? { Authorization: token } : {}) }, method, body ?? initialize, path);
+    await answer.body?.cancel();
+    actual.push({ label, expected: { status: answer.status, header: answer.headers.get("WWW-Authenticate") } });
+  }
+  const anonymous = await (await hosted.post({ "X-Forwarded-For": "198.51.100.131" }, "POST", TOOLS_LIST)).json();
+  const signed = await (await hosted.post({ "X-Forwarded-For": "198.51.100.132", Authorization: "Bearer signed" }, "POST", TOOLS_LIST, "/mcp/account")).json();
+  // THEN only the sign-in address challenges, it names its own metadata, and a token opens the same catalog.
+  assert.deepEqual({ actual, signed }, { actual: rows.map(({ label, expected }) => ({ label, expected })), signed: anonymous },
+    "sign-in address: 401 with its own resource metadata until a valid token, then the tools of /mcp");
 });
 
 test("account, notification and guide calls choose the configured authority and mask token metadata", { timeout: 15_000 }, async (t) => {
