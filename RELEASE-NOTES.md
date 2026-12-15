@@ -5,6 +5,7 @@
 - Connect your BrewPage account in your AI app and ask it to publish a video from a link: one video can now be up to 50 MiB. Without an account it is up to 20 MiB, as before.
 - When a file is too big, the answer says which limit applies and how to get the higher one; when its source is too slow, the answer says that too.
 - When BrewPage is busy with other large uploads, the answer says that nothing was saved and when to try again.
+- Memory is released as soon as a call ends.
 
 ## API contract 2.130.0 — 2026-12-15
 

@@ -2,6 +2,7 @@ import { isJSONRPCNotification, isJSONRPCRequest, parseJSONRPCMessage, type JSON
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { HTML_ONLY_FAILURE, permitsHtmlOnly, TOOL_SELECTION_HEADER, type ToolSelection } from "../compat.js";
 import { LEGACY_TOOL_NAMES } from "../compact/context.js";
+import { deadlines, type Deadlines } from "../deadlines.js";
 import { NativeReconnectRequired, nativeLoginScope, type nativeSession } from "./oauth.js";
 
 const MODERN = "2026-07-28";
@@ -61,7 +62,7 @@ export function mcpRelay(resource: string, session: Session, request: typeof fet
   if (url.protocol !== "https:" || url.href !== `${url.origin}/mcp`) throw new Error("Account mode requires the configured HTTPS MCP resource.");
   let negotiated: string | undefined;
   let compatible = false;
-  return async (message: JSONRPCMessage, signal?: AbortSignal): Promise<JSONRPCMessage | undefined> => {
+  const send = async (message: JSONRPCMessage, limits: Deadlines, signal?: AbortSignal): Promise<JSONRPCMessage | undefined> => {
     signal?.throwIfAborted();
     const method = "method" in message ? message.method : undefined;
     const handshake = method === "initialize" || method === "server/discover";
@@ -90,7 +91,7 @@ export function mcpRelay(resource: string, session: Session, request: typeof fet
         if (message.method === "tools/call" && typeof params?.name === "string") headers.set("Mcp-Name", params.name);
       }
     }
-    const timeout = AbortSignal.timeout(120_000);
+    const timeout = limits.after(120_000);
     const response = await request(url, { method: "POST", headers, body: JSON.stringify(message), redirect: "error",
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
     const challenge = response.headers.get("WWW-Authenticate") ?? "";
@@ -123,6 +124,10 @@ export function mcpRelay(resource: string, session: Session, request: typeof fet
       if (typeof protocolVersion === "string" && VERSIONS.has(protocolVersion)) negotiated = protocolVersion;
     }
     return incoming;
+  };
+  return (message: JSONRPCMessage, signal?: AbortSignal) => {
+    const limits = deadlines();
+    return send(message, limits, signal).finally(limits.end);
   };
 }
 

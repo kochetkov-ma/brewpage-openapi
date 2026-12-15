@@ -12,7 +12,7 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { ACCOUNT_SOURCE, fetchSourceSafely, isBlockedSource, STANDARD_SOURCE } from "../dist/http.js";
+import { ACCOUNT_SOURCE, fetchSourceSafely, isBlockedSource, Pool, RequestSlot, STANDARD_SOURCE } from "../dist/http.js";
 import { COMPACT_TOOL_NAMES, LEGACY_TOOL_NAMES } from "../dist/compact/context.js";
 import { COMPACT_INSTRUCTIONS } from "../dist/tools.js";
 
@@ -950,12 +950,13 @@ for (const scenario of [
 }
 
 /** The 75 s total limit fires after 0.2 s, the 10 s silence limit after 1 s. */
-const QUICK_LIMITS = "const timeout = AbortSignal.timeout; AbortSignal.timeout = (ms) => timeout.call(AbortSignal, ms === 75000 ? 200 : ms); idle = (ms) => ms === 10000 ? 1000 : ms;";
+const QUICK_LIMITS = "const set = setTimeout; globalThis.setTimeout = (run, ms, ...rest) => set(run, ms === 75000 ? 200 : ms, ...rest); idle = (ms) => ms === 10000 ? 1000 : ms;";
+const importing = (code: string) => `--import=data:text/javascript,${encodeURIComponent(code)}`;
 /** Preload for the spawned server: `source.example` is served from loopback, past DNS and the address guard. */
-const sourceHost = (base: string, limits = "") => `--import=data:text/javascript,${encodeURIComponent(`import http from "node:http"; import { syncBuiltinESMExports } from "node:module"; const send = http.request; let idle = (ms) => ms;
+const sourceHost = (base: string, limits = "") => importing(`import http from "node:http"; import { syncBuiltinESMExports } from "node:module"; const send = http.request; let idle = (ms) => ms;
 http.request = (url, options, done) => { if (url.hostname !== "source.example") return send(url, options, done);
 const req = send(new URL(url.pathname, "${base}"), { ...options, lookup: undefined }, done); const setTimeout = req.setTimeout; req.setTimeout = (ms, done) => setTimeout.call(req, idle(ms), done); return req; };
-syncBuiltinESMExports(); ${limits}`)}`;
+syncBuiltinESMExports(); ${limits}`);
 const OVER_20 = "The file is over 20 MiB, the limit for this call.\nNext: With a connected BrewPage account and no ownerToken, one video can be up to 50 MiB; any other file up to 5 MiB.";
 const OVER_50 = "The file is over 50 MiB, the limit for this call.\nNext: One video can be up to 50 MiB; any other file up to 5 MiB.";
 const VIDEO = { kind: "file", url: "http://source.example/clip.mp4" };
@@ -988,30 +989,36 @@ for (const scenario of [
 }
 
 const FILE_LINK = "https://brewpage.app/public/TestPage01";
+const STALLED_UPDATE = { ...VIDEO, ...STORED, ownerToken: "fixture-owner", url: "http://source.example/stalled" };
+/** A signed-in raw tool call, `modern` = in the 2026 envelope. */
+const signedPost = (ip: string, name: string, args: Record<string, unknown>, modern = false) =>
+  rawPost(ip, JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args, ...(modern ? MODERN_META : {}) } }))
+    .replace("Host: x", `Host: x\r\nAuthorization: Bearer verified-fixture${modern ? `\r\nMCP-Protocol-Version: ${MODERN}\r\nMcp-Method: tools/call\r\nMcp-Name: ${name}` : ""}`);
 for (const scenario of [
+  { label: "publish", tool: "publish", args: VIDEO, statuses: [503, 200, 200] },
+  { label: "old publish_file", tool: "publish_file", args: { url: VIDEO.url }, statuses: [503, 200, 200] },
   { label: "update by kind and id", args: { ...VIDEO, ...STORED }, statuses: [503, 200, 200] },
   { label: "update by link", args: { link: FILE_LINK, url: VIDEO.url }, statuses: [503, 200, 200] },
   { label: "update by a link sent as id", args: { id: FILE_LINK, url: VIDEO.url }, statuses: [503, 200, 200] },
   { label: "update by account management link", args: { manageUrl: "https://account.brewpage.app/p/files/public/TestPage01", url: VIDEO.url }, statuses: [503, 200, 200] },
   { label: "update by private management link", args: { manageUrl: `https://brewpage.app/manage/files/public/TestPage01#k=${MANAGE_KEY}`, url: VIDEO.url }, statuses: [503, 200, 200] },
   { label: "page update by link, no download", args: { link: "https://brewpage.app/public/HtmlPage01", content: "<p>x</p>" }, statuses: [200, 200, 200] },
-]) {
+] as Array<{ label: string; tool?: string; args: Record<string, unknown>; statuses: number[] }>) {
   test(`one source download at a time: ${scenario.label}`, { timeout: 15_000 }, async (t) => {
+    const tool = scenario.tool ?? "update_publication";
     // GIVEN a client whose file call holds the large slot on a stalled source.
     const base = await rawSource(t, { "/clip.mp4": declared(51 * MIB) });
     const f = await fixture(t, undefined, { catalog: "compact", bridgeSecret: "mock-internal-service", nodeOptions: sourceHost(base),
       respond: ({ url }) => ({ status: 200, body: url.endsWith("/session") ? { scopes: ["publications:write"] }
         : { ...STORED, kind: url.includes("HtmlPage01") ? "html" : "file", link: FILE_LINK, passwordRequired: false } }) });
-    const signed = (ip: string, args: Record<string, unknown>) => rawPost(ip, toolCall("update_publication", args)).replace("Host: x", "Host: x\r\nAuthorization: Bearer verified-fixture");
-    const held = f.raw(signed("198.51.100.1", { ...VIDEO, ...STORED, ownerToken: "fixture-owner", url: "http://source.example/stalled" }));
+    const held = f.raw(signedPost("198.51.100.1", "update_publication", STALLED_UPDATE));
     await f.until(() => f.requests.length === 1);
-    const status = async () => Number((await f.raw(signed("198.51.100.1", scenario.args)).status).split(" ")[1]);
+    const status = async () => Number((await f.raw(signedPost("198.51.100.1", tool, scenario.args)).status).split(" ")[1]);
     // WHEN it sends the call, another client leaves while waiting with the same one, and the held call ends.
     const during = await status();
     const seen = f.requests.length;
     // The 2026 protocol settles at once when its client leaves, with the tool still waiting.
-    const leaving = f.raw(rawPost("198.51.100.2", JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "update_publication", arguments: scenario.args, ...MODERN_META } }))
-      .replace("Host: x", `Host: x\r\nAuthorization: Bearer verified-fixture\r\nMCP-Protocol-Version: ${MODERN}\r\nMcp-Method: tools/call\r\nMcp-Name: update_publication`));
+    const leaving = f.raw(signedPost("198.51.100.2", tool, scenario.args, true));
     await f.until(() => f.requests.length === 2 * seen - 1);
     await f.post({ "X-Forwarded-For": "198.51.100.3" }, "POST", TOOLS_LIST);
     leaving.socket.destroy();
@@ -1020,6 +1027,90 @@ for (const scenario of [
     await f.until(() => f.logs.length === 4);
     // THEN only a call that downloads waits for the slot, and every call gives it back.
     assert.deepEqual([during, await status(), await status()], scenario.statuses, "the download itself takes the large slot");
+  });
+}
+
+test("downloads that wait leave the write slots free and have a short queue of their own", { timeout: 15_000 }, async (t) => {
+  // GIVEN one file call on a stalled source and eight more waiting for their download.
+  const base = await rawSource(t, {});
+  const f = await fixture(t, undefined, { catalog: "compact", bridgeSecret: "mock-internal-service", nodeOptions: sourceHost(base),
+    respond: ({ url }) => ({ status: 200, body: url.endsWith("/session") ? { scopes: ["publications:write"] } : { ...STORED, kind: "file", link: FILE_LINK, passwordRequired: false } }) });
+  const open = [f.raw(signedPost("198.51.100.1", "update_publication", STALLED_UPDATE))];
+  await f.until(() => f.requests.length === 1);
+  open.push(...Array.from({ length: 8 }, (_, client) => f.raw(signedPost(`198.51.100.${client + 10}`, "update_publication", { link: FILE_LINK, url: VIDEO.url }))));
+  await f.until(() => f.requests.length === 17);
+  for (const ip of ["198.51.100.30", "198.51.100.31"]) await f.post({ "X-Forwarded-For": ip }, "POST", TOOLS_LIST);
+  // WHEN one more client asks for a download and another publishes a page.
+  const download = await f.post({ "X-Forwarded-For": "198.51.100.40" }, "POST", toolCall("publish", VIDEO));
+  const write = await f.post({ "X-Forwarded-For": "198.51.100.41" }, "POST", toolCall("publish", { content: "<p>x</p>" }));
+  open.forEach(({ socket }) => socket.destroy());
+  // THEN the download is told to come back and the page goes through.
+  assert.deepEqual([download.status, download.headers.get("Retry-After"), write.status], [503, "1", 200], "waiting downloads hold up nobody else");
+});
+
+for (const scenario of [
+  { label: "ended while it waits", act: async (slot: RequestSlot, small: Pool, large: Pool) => {
+    const late = slot.move(large, true);
+    slot.end();
+    large.give("other");
+    return late;
+  }, left: [0, 0] },
+  { label: "moved after its end", act: async (slot: RequestSlot, small: Pool, large: Pool) => {
+    slot.end();
+    large.give("other");
+    return slot.move(large, true);
+  }, left: [0, 0] },
+  { label: "client gone while it waits", act: async (slot: RequestSlot, small: Pool, large: Pool, leave: () => void) => {
+    const waiting = slot.move(large, true);
+    leave();
+    return waiting;
+  }, left: [0, 1] },
+]) {
+  test(`request slot: ${scenario.label}`, { timeout: 5_000 }, async () => {
+    // GIVEN a request holding a small slot while another one holds the only large slot.
+    const [small, large, gone] = [new Pool(2, 2), new Pool(1, 1), new AbortController()];
+    const slot = new RequestSlot("client", gone.signal);
+    await slot.move(small, false);
+    await large.take("other");
+    // WHEN the request ends around its move to the large pool.
+    const moved = await scenario.act(slot, small, large, () => gone.abort());
+    // THEN it gets no slot and every slot it had is back exactly once.
+    assert.deepEqual({ moved, left: [small.active, large.active] }, { moved: false, left: scenario.left }, "slots taken are slots returned");
+  });
+}
+
+/** Preload for the spawned server: SIGUSR2 logs how many time limits of 30 s and more are pending. */
+const COUNT_LIMITS = importing(`const [set, clear, limit] = [setTimeout, clearTimeout, AbortSignal.timeout]; const pending = new Set();
+globalThis.setTimeout = (run, ms, ...rest) => { const timer = set((...args) => { pending.delete(timer); run(...args); }, ms, ...rest); if (ms >= 30000) pending.add(timer); return timer; };
+globalThis.clearTimeout = (timer) => { pending.delete(timer); clear(timer); };
+AbortSignal.timeout = (ms) => { pending.add({}); return limit.call(AbortSignal, ms); };
+process.on("SIGUSR2", () => process.stdout.write(JSON.stringify({ event: "limits", pending: pending.size }) + "\\n"));`);
+for (const modern of [false, true]) for (const scenario of [
+  { label: "answered", status: 200, args: { content: "<p>x</p>" }, end: "release" },
+  { label: "failed", status: 500, args: { content: "<p>x</p>" }, end: "release" },
+  { label: "left by its client", status: 200, args: { content: "<p>x</p>" }, end: "leave" },
+  { label: "left during its download", status: 200, args: { ...VIDEO, url: "http://source.example/stalled" }, end: "leave" },
+] as const) {
+  test(`a call ${scenario.label} keeps no time limit (${modern ? MODERN : "2025"})`, { timeout: 15_000 }, async (t) => {
+    // GIVEN one open call.
+    const base = await rawSource(t, {});
+    const f = await fixture(t, undefined, { catalog: "compact", hold: "content" in scenario.args, bridgeSecret: "mock-internal-service", nodeOptions: `${COUNT_LIMITS} ${sourceHost(base)}`,
+      respond: () => ({ status: scenario.status, body: { ...STORED, kind: "html", link: FILE_LINK } }) });
+    const limits = async () => {
+      const seen = f.events.length;
+      f.child.kill("SIGUSR2");
+      await f.until(() => f.events.length > seen);
+      return f.events.at(-1)!.pending;
+    };
+    const call = f.raw(signedPost("198.51.100.1", "publish", scenario.args, modern).replace("Authorization: Bearer verified-fixture", "X-Fixture: unsigned"));
+    while (await limits() === 0);
+    const open = await limits();
+    // WHEN it ends.
+    if (scenario.end === "release") f.backend.release();
+    else call.socket.destroy();
+    await f.until(() => f.logs.length === 1);
+    // THEN its time limit ended with it.
+    assert.deepEqual({ open, after: await limits() }, { open: 1, after: 0 }, "nothing of a finished call waits for a timer");
   });
 }
 

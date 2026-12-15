@@ -1,6 +1,7 @@
 import { COMPACT_TOOL_NAMES, isClientAbort, type ApiAnswer, type BridgeInputs, type BridgeOperation, type BridgeOptions, type Scope } from "./context.js";
 import { legacyAccountScopes } from "./legacy-account.js";
 import { DEFAULT_ACCOUNT_ORIGIN, fromAccountLink } from "./account-url.js";
+import { deadlines } from "../deadlines.js";
 
 export const MCP_PATH = "/mcp";
 /** Same server and tools, 401 until sign-in: some hosts start OAuth only on that answer to the connect. */
@@ -179,8 +180,9 @@ export function createStdioBridge(baseUrl: string, configuredResource?: string, 
     const segment = target.kind === "site" ? "sites" : "html";
     const managePath = `/manage/${segment}/${encodeURIComponent(target.namespace)}/${encodeURIComponent(target.id)}`;
     const owner = "ownerToken" in proof ? { ownerToken: proof.ownerToken } : { manageUrl: `${resource.origin}${managePath}#k=${proof.manageKey}` };
+    const limits = deadlines();
     try {
-      const timeout = AbortSignal.timeout(60_000);
+      const timeout = limits.after(60_000);
       const response = await request(resource, {
         method: "POST", redirect: "error", signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
         headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", "MCP-Protocol-Version": "2025-11-25" },
@@ -201,6 +203,8 @@ export function createStdioBridge(baseUrl: string, configuredResource?: string, 
       checkCancellation(signal);
       if (isClientAbort(error)) throw error;
       return uncertain();
+    } finally {
+      limits.end();
     }
   };
 }

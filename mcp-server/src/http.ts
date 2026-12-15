@@ -22,6 +22,7 @@ import { DEFAULT_STATE_DIR, openOwnerTokenStore, OWNER_TOKEN_SHAPE } from "./sta
 import { DeviceLink } from "./standalone-link.js";
 import { DEFAULT_ACCOUNT_ORIGIN } from "./compact/account-url.js";
 import { selfHostedSignInHint } from "./compact/account-guides.js";
+import { deadlines } from "./deadlines.js";
 import type { SelfHostedAccount, ToolAnswer } from "./compact/context.js";
 
 const MIB = 1024 * 1024;
@@ -44,6 +45,8 @@ const MAX_HEAVY_PER_CLIENT = 1;
 /** A full pool queues a request (before its body is read) for up to 30 s instead of answering 503. */
 const QUEUE_WAIT_MS = 30_000;
 const MAX_QUEUED = 64;
+/** Calls that wait for their download with the tool already running; a request waiting before its body is far lighter. */
+const MAX_QUEUED_DOWNLOADS = 8;
 /** Read-only tools with small answers; content reads (get_page/json/kv, get_page_data) stay in the standard pool. */
 const LIGHT_TOOLS = new Set(["get_limits", "get_stats", "search_gallery", "list_domains", "get_guide", "list_publications"]);
 const CREATE_TOOLS = new Set(["publish", "publish_html", "publish_json", "publish_kv", "publish_file"]);
@@ -288,7 +291,7 @@ function sourceHop(url: URL, signal: AbortSignal, isBlocked: (address: string) =
       const status = res.statusCode ?? 0;
       const location = res.headers.location;
       if ([301, 302, 303, 307, 308].includes(status) && location) {
-        res.resume();
+        res.destroy();
         return settle(() => resolve({ location }));
       }
       if (status < 200 || status > 299) {
@@ -326,16 +329,21 @@ function sourceHop(url: URL, signal: AbortSignal, isBlocked: (address: string) =
 /** SSRF-safe publish_file download: every hop re-checked, at most 3 redirects, one Blob copy; `abort` cancels it. */
 export async function fetchSourceSafely(url: string, isBlocked: (address: string) => boolean = isBlockedSource,
   abort?: AbortSignal, limit: SourceLimit = STANDARD_SOURCE): Promise<Blob> {
-  const timeout = AbortSignal.timeout(limit.timeoutMs);
+  const limits = deadlines();
+  const timeout = limits.after(limit.timeoutMs);
   const signal = abort ? AbortSignal.any([timeout, abort]) : timeout;
   let current = new URL(url);
-  for (let hop = 0; ; hop++) {
-    const answer = await sourceHop(current, signal, isBlocked, limit.maxMib).catch((error: unknown) => {
-      throw timeout.aborted && !abort?.aborted ? new SourceTooSlow(limit.timeoutMs / 1000) : error;
-    });
-    if ("blob" in answer) return answer.blob;
-    if (hop >= MAX_REDIRECTS) throw new Error("Source URL refused: more than 3 redirects.");
-    current = new URL(answer.location, current);
+  try {
+    for (let hop = 0; ; hop++) {
+      const answer = await sourceHop(current, signal, isBlocked, limit.maxMib);
+      if ("blob" in answer) return answer.blob;
+      if (hop >= MAX_REDIRECTS) throw new Error("Source URL refused: more than 3 redirects.");
+      current = new URL(answer.location, current);
+    }
+  } catch (error) {
+    throw timeout.aborted && !abort?.aborted ? new SourceTooSlow(limit.timeoutMs / 1000) : error;
+  } finally {
+    limits.end();
   }
 }
 
@@ -461,7 +469,7 @@ function rpcOutcome(outgoing: unknown): string | undefined {
 }
 
 /** Slot pool: global limit with a FIFO wait queue, plus a per-client cap (client undefined = shared egress, no cap). */
-class Pool {
+export class Pool {
   active = 0;
   private readonly clients = new Map<string, number>();
   private readonly waiters: Array<() => void> = [];
@@ -478,22 +486,26 @@ class Pool {
     return false;
   }
 
-  /** True once a slot is held; false at once over the per-client cap or a full queue, or after QUEUE_WAIT_MS. */
-  async take(client: string | undefined): Promise<boolean> {
-    if (!this.reserve(client)) return false;
+  /** True once a slot is held; false at once over the per-client cap or a full queue, after QUEUE_WAIT_MS, or when `signal` aborts. */
+  async take(client: string | undefined, signal?: AbortSignal): Promise<boolean> {
+    if (signal?.aborted || !this.reserve(client)) return false;
     if (this.active < this.limit) {
       this.active++;
       return true;
     }
     const granted = this.waiters.length < MAX_QUEUED && await new Promise<boolean>((resolve) => {
-      const wake = () => {
+      const settle = (granted: boolean) => {
         clearTimeout(timer);
-        resolve(true);
+        signal?.removeEventListener("abort", leave);
+        resolve(granted);
       };
-      const timer = setTimeout(() => {
+      const wake = () => settle(true);
+      const leave = () => {
         this.waiters.splice(this.waiters.indexOf(wake), 1);
-        resolve(false);
-      }, QUEUE_WAIT_MS);
+        settle(false);
+      };
+      const timer = setTimeout(leave, QUEUE_WAIT_MS);
+      signal?.addEventListener("abort", leave);
       this.waiters.push(wake);
     });
     if (!granted) this.release(client);
@@ -524,6 +536,42 @@ class Pool {
   }
 }
 
+/** The one slot of a request, held until `end`. A tool can outlive its request, so an ended one neither keeps nor returns a slot. */
+export class RequestSlot {
+  held?: Pool;
+  private ended = false;
+  constructor(private readonly client: string | undefined, private readonly signal?: AbortSignal) {}
+
+  /** Waits for a slot of `pool`, false = busy; `freeFirst` gives the held one up before the wait, so a queue never holds capacity of others. */
+  async move(pool: Pool, freeFirst: boolean): Promise<boolean> {
+    if (freeFirst) this.free();
+    if (this.ended || !(await pool.take(this.client, this.signal))) return false;
+    return this.keep(pool);
+  }
+
+  /** A free slot of `pool` now, or false. */
+  tryMove(pool: Pool): boolean {
+    return pool.tryTake(this.client) && this.keep(pool);
+  }
+
+  end(): void {
+    this.ended = true;
+    this.free();
+  }
+
+  private keep(pool: Pool): boolean {
+    this.free();
+    this.held = pool;
+    if (this.ended) this.free();
+    return !this.ended;
+  }
+
+  private free(): void {
+    this.held?.give(this.client);
+    this.held = undefined;
+  }
+}
+
 async function main(): Promise<void> {
   const config = loadConfig();
   const gated = config.authToken !== undefined;
@@ -539,6 +587,7 @@ async function main(): Promise<void> {
   const light = new Pool(MAX_LIGHT_IN_FLIGHT, MAX_LIGHT_PER_CLIENT);
   const standard = new Pool(MAX_IN_FLIGHT, MAX_PER_CLIENT);
   const heavy = new Pool(MAX_HEAVY_IN_FLIGHT, MAX_HEAVY_PER_CLIENT);
+  let queuedDownloads = 0;
   let draining = false;
   const listed = new Map<string, Cidr[]>();
   const staticEgress = blockList(config.sharedEgress);
@@ -606,36 +655,16 @@ async function main(): Promise<void> {
     const abort = new AbortController();
     res.once("close", () => abort.abort());
     // One slot per request, released only after the handler settles, never on socket close.
-    let slot: Pool | undefined;
-    let settled = false;
-    const acquire = async (pool: Pool, freeFirst = slot === light) => {
-      // A light slot, or the slot of a small file call, is freed before waiting, so a queue never holds capacity of others.
-      if (freeFirst) {
-        slot?.give(capKey);
-        slot = undefined;
-      }
-      if (!(await pool.take(capKey))) return false;
-      // A tool can outlive its request while it waits: its late slot goes straight back.
-      if (settled) {
-        pool.give(capKey);
-        return false;
-      }
-      slot?.give(capKey);
-      slot = pool;
-      return true;
-    };
+    const slot = new RequestSlot(capKey, abort.signal);
+    const limits = deadlines();
     try {
       const first = !known ? standard : declared <= SMALL_BODY_BYTES ? light : declared <= LARGE_BODY_BYTES ? standard : heavy;
-      if (!(await acquire(first))) return busy();
+      if (!(await slot.move(first, false))) return busy();
       if (abort.signal.aborted) return;
 
       // Unknown length that grows past 1 MiB must find a free heavy slot at once.
       const body = await readBody(req, MAX_BODY_BYTES, () => {
-        if (slot === heavy) return true;
-        if (!heavy.tryTake(capKey)) return false;
-        slot?.give(capKey);
-        slot = heavy;
-        return true;
+        return slot.held === heavy || slot.tryMove(heavy);
       });
       if (!(body instanceof Buffer)) {
         if (body === "aborted") return;
@@ -670,12 +699,12 @@ async function main(): Promise<void> {
       usage.client = classifyClient(egress, (req.headers["user-agent"] ?? "").slice(0, MAX_LOGGED_METHOD));
       usage.sessionKey = `${client}\n${req.headers["user-agent"] ?? ""}\n${requestClientName(rpc.params)}`;
       const isLight = rpc.method !== "tools/call" || (typeof toolName === "string" && LIGHT_TOOLS.has(toolName));
-      if (slot === light && !isLight && !(await acquire(standard))) return busy();
+      if (slot.held === light && !isLight && !(await slot.move(standard, true))) return busy();
       if (abort.signal.aborted) return;
       const forwarded = { "X-Forwarded-For": client, "X-Forwarded-Proto": config.forwardedProto, "X-Forwarded-Host": config.forwardedHost,
         ...(agent ? { [AGENT_HEADER]: agent } : {}) };
       const callBackend: typeof fetch = (input, init) =>
-        backendFetch(input, { ...init, signal: AbortSignal.any([abort.signal, AbortSignal.timeout(BACKEND_TIMEOUT_MS), ...(init?.signal ? [init.signal] : [])]) });
+        backendFetch(input, { ...init, signal: AbortSignal.any([abort.signal, limits.after(BACKEND_TIMEOUT_MS), ...(init?.signal ? [init.signal] : [])]) });
       const callBridge: typeof fetch = (input, init) => {
         const headers = new Headers(init?.headers);
         for (const [name, value] of Object.entries(forwarded)) headers.set(name, value);
@@ -759,9 +788,11 @@ async function main(): Promise<void> {
       let downloadBusy = false;
       // The large slot is taken here, not by argument shape: every tool call that fetches a file passes this one door.
       const download = async (url: string, signal?: AbortSignal) => {
-        if (slot !== heavy && !(await acquire(heavy, body.length <= SMALL_BODY_BYTES))) {
-          downloadBusy = true;
-          throw new Error("Busy, retry shortly.");
+        if (slot.held !== heavy) {
+          const queued = queuedDownloads < MAX_QUEUED_DOWNLOADS;
+          if (queued) queuedDownloads++;
+          downloadBusy = !queued || !(await slot.move(heavy, body.length <= SMALL_BODY_BYTES).finally(() => queuedDownloads--));
+          if (downloadBusy) throw new Error("Busy, retry shortly.");
         }
         if (!shared && !takeDownload(client)) throw new Error("Download limit reached for this address; try again in a few minutes.");
         return fetchSourceSafely(url, isBlockedSource, signal ? AbortSignal.any([signal, abort.signal]) : abort.signal, sourceLimit);
@@ -816,9 +847,8 @@ async function main(): Promise<void> {
         await server.close();
       }
     } finally {
-      settled = true;
-      slot?.give(capKey);
-      slot = undefined;
+      slot.end();
+      limits.end();
     }
   }
 
