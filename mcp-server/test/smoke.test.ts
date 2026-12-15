@@ -1198,7 +1198,8 @@ test("owner tool 403 names the configured default token in its hint", { timeout:
 });
 
 for (const scenario of [
-  { label: "no profile owns the publication", response: { code: "OWNER_AUTHORIZATION_FAILED", message: "Rename needs a profile" },
+  { label: "no profile owns the publication", response: { code: "RENAME_NEEDS_PROFILE", message: "Rename needs a free profile. Without one: change the page's <title> " +
+    "and update it with PUT /api/html/{ns}/{id}. Or add the page's owner token to a free profile at https://account.brewpage.app/tokens (Add existing token), then rename." },
     hint: "\nNext: Rename needs a profile: sign in at https://account.brewpage.app, add this publication's owner token with bind_token, then retry." },
   { label: "wrong token", response: { code: "OWNER_AUTHORIZATION_FAILED", message: "Owner authorization failed" },
     hint: "\nNext: Wrong owner token for this publication. Use ownerToken from create." },

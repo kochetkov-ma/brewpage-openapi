@@ -160,8 +160,8 @@ const BADGE_NEEDS_PROFILE_CODE = "badge-hide-needs-profile";
 const BADGE_NEEDS_PROFILE_NEXT = "Next: sign in at https://account.brewpage.app, add this publication's owner token with bind_token, then retry.";
 const OLD_READ_ONLY_CODE = "OLD_PUBLICATION_READ_ONLY";
 const WRONG_TYPE_CODE = "WRONG_RESOURCE_TYPE";
-/** 403 message of a rename on a publication no profile owns. */
-const RENAME_NEEDS_PROFILE = "Rename needs a profile";
+/** 403 code of a rename on a publication no profile owns. */
+const RENAME_NEEDS_PROFILE = "RENAME_NEEDS_PROFILE";
 /** Notice codes the agent must relay to the user. */
 const WARNING_CODES = new Set(["secret-detected"]);
 /** Live BrewPage token or manage link in public content: printed first as a security alert, never listed. */
@@ -635,8 +635,8 @@ function parsedAnswer(text: unknown): unknown {
 function ownerNext(operation: string, status: number, data: unknown, fromEnv: boolean, extraHints: string[] = [],
   sent = OWNER_TOKEN_ENV): string | undefined {
   const hints: string[] = [];
-  const { code, message, result } = (data ?? {}) as { code?: unknown; message?: unknown; result?: unknown };
-  if (status === 403 && code === "OWNER_AUTHORIZATION_FAILED" && message === RENAME_NEEDS_PROFILE) {
+  const { code, result } = (data ?? {}) as { code?: unknown; result?: unknown };
+  if (status === 403 && code === RENAME_NEEDS_PROFILE) {
     hints.push("Rename needs a profile: sign in at https://account.brewpage.app, add this publication's owner token with bind_token, then retry.");
   } else if (status === 403 && (code === "OWNER_AUTHORIZATION_FAILED" || (code === undefined && result === undefined))) {
     hints.push(`Wrong owner token for this publication. Use ownerToken from create.${fromEnv ? ` Sent: ${sent}.` : ""}`);

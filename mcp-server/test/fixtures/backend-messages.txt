@@ -156,7 +156,7 @@ Made before 5 October 2026: read-only. Publish a new copy: POST /api/X1; the old
 Owner token revoked. Omit it to get a new one.
 Notifications and other profile features need X-Owner-Token with a token added to exactly one free BrewPage profile. A token from publishing without a profile is in none: sign in at X1, press Add existing token and paste it (MCP clients: connect BrewPage by signing in). Do not retry with the sam
 Title must be a string.
-Rename needs a profile
+Rename needs a free profile. Without one: change the page's <title> and update it with PUT /api/html/X1/X1. Or add the page's owner token to a free profile at X1 (Add existing token), then rename.
 Listed in gallery. Send listed=false to unlist.
 This publication is an HTML page: send an HTML or Markdown file or use PUT /api/html.
 File must not be empty
