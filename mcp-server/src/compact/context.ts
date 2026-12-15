@@ -55,6 +55,19 @@ export function isTimeout(error: unknown): boolean {
   return name === "TimeoutError" || (name === "AbortError" && cause?.name === "TimeoutError");
 }
 
+/** Source download over this call's cap. */
+export class SourceTooLarge extends Error {
+  constructor(readonly maxMib: number) {
+    super(`The file is over ${maxMib} MiB, the limit for this call.`);
+  }
+}
+
+/** The size refusal in plain words; a self-hosted copy has no account connection to offer. */
+export function sourceTooLarge({ message, maxMib }: SourceTooLarge, selfHosted: boolean): Refusal {
+  const video = maxMib < 50 && !selfHosted ? "With a connected BrewPage account and no ownerToken, one video can be up to 50 MiB" : `One video can be up to ${maxMib} MiB`;
+  return { why: message, next: `${video}; any other file up to 5 MiB.` };
+}
+
 export function isClientAbort(error: unknown): boolean {
   return (error as { name?: unknown } | null)?.name === "AbortError" && !isTimeout(error);
 }

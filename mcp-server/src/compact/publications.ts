@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { PUBLICATION_SEGMENTS as SEGMENTS, validatedAccountManagementUrl } from "./account-url.js";
 import { bridgeOutcomeUnknown } from "./auth.js";
-import { isClientAbort, type ApiAnswer, type BridgeInputs, type CompactContext, type PublicationKind, type Refusal, type Target } from "./context.js";
+import { isClientAbort, SourceTooLarge, sourceTooLarge, type ApiAnswer, type BridgeInputs, type CompactContext, type PublicationKind, type Refusal, type Target } from "./context.js";
 import { LAMBDA_NOTE, READ_NOTE, RECEIPT_NOTE, said, SAVE_ISSUED, TITLES_NOTE } from "./guidance.js";
 import { checkHtmlTitle, normalizeTitle } from "./html-title.js";
 import { publishSecret, secretItemAnswer, secretListPath, selectSecret, SECRET_MAX_VIEWS, SECRET_NOTE_MAX, SECRET_TTLS } from "./secret.js";
@@ -262,15 +262,20 @@ function record(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
 
+const BUSY_NEXT = "temporary: repeat the same call once after a short wait; if it fails again, tell the user.";
+
 function failure(ctx: CompactContext, operation: string, answer: ApiAnswer, proof: Record<string, string> = {}) {
   ctx.report(statusReason(answer.status));
   const details = typeof answer.data === "string" ? record(parseJson(answer.data)) : record(answer.data);
   const hideProof = (value: unknown) => typeof value === "string" ? Object.values(proof).filter(Boolean)
     .reduce((message, secret) => message.replaceAll(secret, "[redacted]"), value) : undefined;
-  const redacted = JSON.stringify({ code: hideProof(details.code), message: hideProof(details.message), createUrl: hideProof(details.createUrl) });
   const retryAfter = answer.headers.get("Retry-After");
+  // Busy with other uploads: a message, no code, nothing stored. A code names a lasting state; an edge 503 without a message may hide a finished write.
+  const busy = answer.status === 503 && retryAfter !== null && typeof details.message === "string" && (details.code ?? null) === null;
+  const redacted = JSON.stringify({ code: hideProof(details.code), message: hideProof(details.message), createUrl: hideProof(details.createUrl),
+    ...(busy ? { retryable: true } : {}) });
   return ctx.text([`Failed to ${operation} (${answer.status})${redacted === "{}" ? "." : ` ${redacted}`}`,
-    ...(retryAfter ? [`Retry-After: ${retryAfter}`] : [])].join("\n"), true);
+    ...(retryAfter ? [`Retry-After: ${retryAfter}`] : []), ...(busy ? [`Next: ${BUSY_NEXT}`] : [])].join("\n"), true);
 }
 
 function parseJson(value: string): unknown {
@@ -424,6 +429,7 @@ async function downloadSource(ctx: CompactContext, source: FileSource): Promise<
     return { file, filename };
   } catch (error) {
     if (isClientAbort(error)) throw error;
+    if (error instanceof SourceTooLarge) return sourceTooLarge(error, ctx.selfHosted !== undefined);
     return { why: "The source download failed.", next: "Supply a public HTTP(S) file link that opens without sign-in." };
   }
 }

@@ -7,7 +7,7 @@ import { AGENT_INSTRUCTIONS, agentTool } from "./agent-texts.js";
 import { linkOnlyPlan, type LinkOnlyAgent } from "./agents.js";
 import { RETIRED_ARGUMENT, RETIRED_TOOLS, retiredNote } from "./compat.js";
 import { connectionRequired, localSignIn, toolAuthority, type Bridge } from "./compact/auth.js";
-import { bridgeOutcomeUnknown, COMPACT_TOOL_NAMES, isClientAbort, isTimeout, type CompactContext, type CompactToolName, type FailureReason, type Refusal as CompactRefusal, type Scope, type SelfHostedAccount, type Target, type ToolAnswer, type ToolShape, type ToolSpec } from "./compact/context.js";
+import { bridgeOutcomeUnknown, COMPACT_TOOL_NAMES, isClientAbort, isTimeout, SourceTooLarge, sourceTooLarge, type CompactContext, type CompactToolName, type FailureReason, type Refusal as CompactRefusal, type Scope, type SelfHostedAccount, type Target, type ToolAnswer, type ToolShape, type ToolSpec } from "./compact/context.js";
 import { registerAccountGuides, selfHostedSignInHint } from "./compact/account-guides.js";
 import { ACCOUNT_LINK_NEEDS_ACCOUNT, DEFAULT_ACCOUNT_ORIGIN, fromAccountLink } from "./compact/account-url.js";
 import { legacyAccountScopes, signedLegacyCall, type CompactDispatch } from "./compact/legacy-account.js";
@@ -1345,7 +1345,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
     "publish_file",
     {
       ...toolMeta("Publish file from URL", ADDITIVE),
-      description: "Publish a file fetched from a public http(s) URL, not a local path (max 5 MiB, video 20 MiB); HTML and Markdown files become pages. " +
+      description: "Publish a file fetched from a public http(s) URL, not a local path (max 5 MiB, video 20 MiB, or 50 MiB with a connected BrewPage account); HTML and Markdown files become pages. " +
         shared("returns"),
       inputSchema: {
         // Checked in the handler: a local path or pasted content gets the step that works, not a bare validator error.
@@ -1367,6 +1367,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
         blob = await fetchSource(fileUrl);
       } catch (error) {
         if (isClientAbort(error)) throw error;
+        if (error instanceof SourceTooLarge) return failure("upload file", "source", error.message, sourceTooLarge(error, options.selfHosted !== undefined).next);
         return failure("upload file", "source", isTimeout(error) ? "Source download timed out." : error instanceof Error ? error.message : String(error), SOURCE_NEXT);
       }
       const formData = new FormData();

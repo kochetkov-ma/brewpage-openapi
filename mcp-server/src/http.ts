@@ -13,7 +13,7 @@ import { currentCall, HTML_ONLY_FAILURE, permitsHtmlOnly, RETIRED_TOOLS, TOOL_SE
 import { pageDataCommitted } from "./compact/page-data.js";
 import { bridgeChallenge, canUseBearerWithoutExplicitProof, challengeHeader, connectionRequired, createBridge,
   insufficientScope, invalidToken, MCP_PATH, SIGN_IN_PATH, signInHeader, toolAuthority, type AuthChallenge, type Bridge } from "./compact/auth.js";
-import { COMPACT_TOOL_NAMES, LEGACY_TOOL_NAMES, type Scope } from "./compact/context.js";
+import { COMPACT_TOOL_NAMES, LEGACY_TOOL_NAMES, SourceTooLarge, type Scope } from "./compact/context.js";
 import { createServer, OWNER_TOKEN_ENV, REMOTE, USER_AGENT, userAgentFor, type FailureReason } from "./tools.js";
 import { factAnswer, factText } from "./agent-answers.js";
 import { AGENT_HEADER, agentOf, linkOnlyAgent } from "./agents.js";
@@ -26,7 +26,7 @@ import type { SelfHostedAccount, ToolAnswer } from "./compact/context.js";
 
 const MIB = 1024 * 1024;
 /** Fits the largest site (25 MiB backend request: 20 MiB of inline text plus JSON escaping).
- * Two 32 MiB sites + 8x1 MiB + 32 light per round peaked at 373 MiB (heap 192): run with mem_limit 512m. */
+ * Two 32 MiB sites + 8x1 MiB + 32 light per round peaked at 373 MiB, 50 MiB files with the same mix at 269 (heap 192): mem_limit 512m. */
 const MAX_BODY_BYTES = 32 * MIB;
 const LARGE_BODY_BYTES = 1 * MIB;
 const SMALL_BODY_BYTES = 64 * 1024;
@@ -38,7 +38,7 @@ const MAX_LIGHT_IN_FLIGHT = 32;
 const MAX_LIGHT_PER_CLIENT = 4;
 const MAX_IN_FLIGHT = 8;
 const MAX_PER_CLIENT = 2;
-/** Heavy = body over 1 MiB or publish_file; one at a time keeps a 32 MiB call inside the container memory. */
+/** Heavy = body over 1 MiB or publish_file; one at a time keeps a 32 MiB call or a 50 MiB file inside the container memory. */
 const MAX_HEAVY_IN_FLIGHT = 1;
 const MAX_HEAVY_PER_CLIENT = 1;
 /** A full pool queues a request (before its body is read) for up to 30 s instead of answering 503. */
@@ -55,9 +55,12 @@ const SHARED_LIST_MAX_BYTES = 1 * MIB;
 const SHARED_LIST_MIN_RANGES = 100;
 const MIN_LISTED_PREFIX_V4 = 16;
 const MIN_LISTED_PREFIX_V6 = 32;
-const MAX_SOURCE_BYTES = 20 * MIB;
+/** Cap and total time of one source download. */
+export interface SourceLimit { maxMib: number; timeoutMs: number }
+export const STANDARD_SOURCE: SourceLimit = { maxMib: 20, timeoutMs: 30_000 };
+/** Verified account grant with write access: same minimum speed as 20 MiB in 30 s. */
+export const ACCOUNT_SOURCE: SourceLimit = { maxMib: 50, timeoutMs: 75_000 };
 const MAX_REDIRECTS = 3;
-const SOURCE_TIMEOUT_MS = 30_000;
 const SOURCE_IDLE_MS = 10_000;
 const DOWNLOADS_PER_WINDOW = 10;
 const DOWNLOAD_WINDOW_MS = 10 * 60_000;
@@ -250,7 +253,6 @@ export function isBlockedSource(address: string): boolean {
 
 const SOURCE_REFUSED = "Source URL refused: private or reserved address.";
 const BODY_TOO_LARGE = "Request body over 32 MiB.";
-const SOURCE_TOO_LARGE = "Source file over 20 MiB.";
 
 type LookupCallback = (error: NodeJS.ErrnoException | null, address: string | LookupAddress[], family?: number) => void;
 
@@ -269,7 +271,8 @@ function guardedLookup(isBlocked: (address: string) => boolean) {
 type Hop = { blob: Blob } | { location: string };
 
 /** One HTTP(S) hop: literal and resolved addresses checked, non-2xx rejected, body capped; never throws outside the promise. */
-function sourceHop(url: URL, signal: AbortSignal, isBlocked: (address: string) => boolean): Promise<Hop> {
+function sourceHop(url: URL, signal: AbortSignal, isBlocked: (address: string) => boolean, maxMib: number): Promise<Hop> {
+  const maxBytes = maxMib * MIB;
   return new Promise<Hop>((resolve, reject) => {
     if (url.protocol !== "http:" && url.protocol !== "https:") return reject(new Error("Source URL refused: only http and https."));
     const host = url.hostname.replace(/^\[|\]$/g, "");
@@ -294,14 +297,14 @@ function sourceHop(url: URL, signal: AbortSignal, isBlocked: (address: string) =
       }
       const tooLarge = () => {
         res.destroy();
-        settle(() => reject(new Error(SOURCE_TOO_LARGE)));
+        settle(() => reject(new SourceTooLarge(maxMib)));
       };
-      if (Number(res.headers["content-length"] ?? 0) > MAX_SOURCE_BYTES) return tooLarge();
+      if (Number(res.headers["content-length"] ?? 0) > maxBytes) return tooLarge();
       const chunks: Uint8Array<ArrayBuffer>[] = [];
       let size = 0;
       res.on("data", (chunk: Buffer<ArrayBuffer>) => {
         size += chunk.length;
-        if (size > MAX_SOURCE_BYTES) return tooLarge();
+        if (size > maxBytes) return tooLarge();
         if (!settled) chunks.push(chunk);
       });
       res.on("error", (error) => settle(() => reject(error)));
@@ -319,12 +322,12 @@ function sourceHop(url: URL, signal: AbortSignal, isBlocked: (address: string) =
 
 /** SSRF-safe publish_file download: every hop re-checked, at most 3 redirects, one Blob copy; `abort` cancels it. */
 export async function fetchSourceSafely(url: string, isBlocked: (address: string) => boolean = isBlockedSource,
-  abort?: AbortSignal): Promise<Blob> {
-  const timeout = AbortSignal.timeout(SOURCE_TIMEOUT_MS);
+  abort?: AbortSignal, limit: SourceLimit = STANDARD_SOURCE): Promise<Blob> {
+  const timeout = AbortSignal.timeout(limit.timeoutMs);
   const signal = abort ? AbortSignal.any([timeout, abort]) : timeout;
   let current = new URL(url);
   for (let hop = 0; ; hop++) {
-    const answer = await sourceHop(current, signal, isBlocked);
+    const answer = await sourceHop(current, signal, isBlocked, limit.maxMib);
     if ("blob" in answer) return answer.blob;
     if (hop >= MAX_REDIRECTS) throw new Error("Source URL refused: more than 3 redirects.");
     current = new URL(answer.location, current);
@@ -742,8 +745,10 @@ async function main(): Promise<void> {
         if (account && !committed) signedFailure ??= bridgeChallenge(answer, granted);
         return answer;
       };
+      // Only the grant the bridge verified above raises the cap; an owner token alone never does.
+      const sourceLimit = account && granted.includes("publications:write") ? ACCOUNT_SOURCE : STANDARD_SOURCE;
       const download = (url: string, signal?: AbortSignal) => shared || takeDownload(client)
-        ? fetchSourceSafely(url, isBlockedSource, signal ? AbortSignal.any([signal, abort.signal]) : abort.signal)
+        ? fetchSourceSafely(url, isBlockedSource, signal ? AbortSignal.any([signal, abort.signal]) : abort.signal, sourceLimit)
         : Promise.reject(new Error("Download limit reached for this address; try again in a few minutes."));
       const server = createServer({
         baseUrl: config.backendUrl,

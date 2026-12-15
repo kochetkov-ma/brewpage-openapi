@@ -12,7 +12,7 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { fetchSourceSafely, isBlockedSource } from "../dist/http.js";
+import { ACCOUNT_SOURCE, fetchSourceSafely, isBlockedSource, STANDARD_SOURCE } from "../dist/http.js";
 import { COMPACT_TOOL_NAMES, LEGACY_TOOL_NAMES } from "../dist/compact/context.js";
 import { COMPACT_INSTRUCTIONS } from "../dist/tools.js";
 
@@ -42,9 +42,10 @@ const PUBLISH = toolCall("publish_html", { content: "<p>x</p>" });
  * Backend counts open calls; `hold` = answers wait for `backend.release()`; `shared`/`list` = shared-egress CIDRs and list body. */
 async function fixture(t: TestContext, trusted = "127.0.0.1/32",
   { hold = false, shared = "", list = "", gzip = false, redirect = false, metrics = "", body = LIMITS as unknown,
-    catalog = "legacy", bridgeSecret, respond, mode, authToken, ownerToken }: { hold?: boolean; shared?: string; list?: string; gzip?: boolean; redirect?: boolean;
+    catalog = "legacy", bridgeSecret, respond, mode, authToken, ownerToken, nodeOptions }: { hold?: boolean; shared?: string; list?: string; gzip?: boolean; redirect?: boolean;
       metrics?: string; body?: unknown; catalog?: string; bridgeSecret?: string;
-      respond?: (request: RequestSnapshot) => { status: number; body: unknown }; mode?: string; authToken?: string; ownerToken?: string } = {}) {
+      respond?: (request: RequestSnapshot) => { status: number; body: unknown }; mode?: string; authToken?: string; ownerToken?: string;
+      nodeOptions?: string } = {}) {
   const stateDir = mode === "standalone" ? mkdtempSync(join(tmpdir(), "bp-standalone-")) : undefined;
   if (stateDir) t.after(() => rmSync(stateDir, { recursive: true, force: true }));
   const requests: RequestSnapshot[] = [];
@@ -78,7 +79,7 @@ async function fixture(t: TestContext, trusted = "127.0.0.1/32",
   const backendUrl = `http://127.0.0.1:${(api.address() as { port: number }).port}`;
   const listUrl = list ? await listServer(t, list, { gzip, redirect }) : undefined;
   const child = spawn(process.execPath, [HTTP_ENTRY], {
-    env: { PATH: process.env.PATH, BREWPAGE_BACKEND_URL: backendUrl, BREWPAGE_TRUSTED_PROXY_CIDRS: trusted,
+    env: { PATH: process.env.PATH, NODE_OPTIONS: nodeOptions, BREWPAGE_BACKEND_URL: backendUrl, BREWPAGE_TRUSTED_PROXY_CIDRS: trusted,
       BREWPAGE_MCP_HOST: "127.0.0.1", BREWPAGE_MCP_PORT: "0", BREWPAGE_SHARED_EGRESS_CIDRS: shared,
       BREWPAGE_SHARED_EGRESS_LIST_URLS: listUrl?.url ?? "", NODE_EXTRA_CA_CERTS: listUrl?.ca ?? "", BREWPAGE_METRICS_CIDRS: metrics,
       BREWPAGE_MCP_CATALOG: catalog || undefined, BREWPAGE_MCP_BRIDGE_SERVICE_SECRET: bridgeSecret,
@@ -914,9 +915,6 @@ for (const scenario of [
   { label: "redirect to file scheme", path: "/x", response: redirect("file:///etc/passwd"), expected: "Source URL refused: only http and https." },
   { label: "three redirects", path: "/r3", response: undefined, expected: "ok" },
   { label: "four redirects", path: "/r4", response: undefined, expected: "Source URL refused: more than 3 redirects." },
-  { label: "declared size over cap", path: "/x", response: `HTTP/1.1 200 OK\r\nContent-Length: ${21 * MIB}\r\n\r\n`, expected: "Source file over 20 MiB." },
-  { label: "streamed size over cap", path: "/x", response: Buffer.concat([Buffer.from("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n"), Buffer.alloc(21 * MIB, 65)]),
-    expected: "Source file over 20 MiB." },
 ]) {
   test(`source fetch: ${scenario.label}`, { timeout: 15_000 }, async (t) => {
     // GIVEN a raw loopback source (loopback allowed for this test only).
@@ -927,6 +925,57 @@ for (const scenario of [
     const outcome = await fetchSourceSafely(`${base}${scenario.path}`, allowLoopback).then((blob) => blob.text(), (error: Error) => error.message);
     // THEN the bytes or the exact refusal come back as a value, never a crash.
     assert.equal(outcome, scenario.expected, `${scenario.label} settles as ${scenario.expected}`);
+  });
+}
+
+const streamed = (bytes: number) => Buffer.concat([Buffer.from("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n"), Buffer.alloc(bytes, 65)]);
+const declared = (bytes: number) => `HTTP/1.1 200 OK\r\nContent-Length: ${bytes}\r\n\r\n`;
+for (const scenario of [
+  { label: "20 MiB on the standard cap", limit: STANDARD_SOURCE, response: streamed(20 * MIB), expected: "20971520 bytes" },
+  { label: "one byte over the standard cap, declared", limit: STANDARD_SOURCE, response: declared(20 * MIB + 1), expected: "The file is over 20 MiB, the limit for this call." },
+  { label: "one byte over the standard cap, no length", limit: STANDARD_SOURCE, response: streamed(20 * MIB + 1), expected: "The file is over 20 MiB, the limit for this call." },
+  { label: "50 MiB on the account cap", limit: ACCOUNT_SOURCE, response: streamed(50 * MIB), expected: "52428800 bytes" },
+  { label: "one byte over the account cap, declared", limit: ACCOUNT_SOURCE, response: declared(50 * MIB + 1), expected: "The file is over 50 MiB, the limit for this call." },
+  { label: "one byte over the account cap, no length", limit: ACCOUNT_SOURCE, response: streamed(50 * MIB + 1), expected: "The file is over 50 MiB, the limit for this call." },
+]) {
+  test(`source size: ${scenario.label}`, { timeout: 15_000 }, async (t) => {
+    // GIVEN a raw loopback source of the given size.
+    const base = await rawSource(t, { "/x": scenario.response });
+    // WHEN it is downloaded under the cap.
+    const outcome = await fetchSourceSafely(`${base}/x`, allowLoopback, undefined, scenario.limit).then(({ size }) => `${size} bytes`, (error: Error) => error.message);
+    // THEN the cap is exact, whatever the source declares.
+    assert.equal(outcome, scenario.expected, `${scenario.label} settles as ${scenario.expected}`);
+  });
+}
+
+/** Preload for the spawned server: the host `source.example` is served from loopback, past DNS and the address guard. */
+const sourceHost = (base: string) => `--import=data:text/javascript,${encodeURIComponent(`import http from "node:http"; import { syncBuiltinESMExports } from "node:module"; const send = http.request;
+http.request = (url, options, done) => url.hostname === "source.example" ? send(new URL(url.pathname, "${base}"), { ...options, lookup: undefined }, done) : send(url, options, done);
+syncBuiltinESMExports();`)}`;
+const OVER_20 = "The file is over 20 MiB, the limit for this call.\nNext: With a connected BrewPage account and no ownerToken, one video can be up to 50 MiB; any other file up to 5 MiB.";
+const OVER_50 = "The file is over 50 MiB, the limit for this call.\nNext: One video can be up to 50 MiB; any other file up to 5 MiB.";
+const VIDEO = { kind: "file", url: "http://source.example/clip.mp4" };
+const STORED = { namespace: "public", id: "TestPage01" };
+for (const scenario of [
+  { label: "anonymous publish", tool: "publish", args: VIDEO, refusal: `Failed to download file (refused): ${OVER_20}` },
+  { label: "publish with only an ownerToken", tool: "publish", args: { ...VIDEO, ownerToken: "fixture-owner" }, refusal: `Failed to download file (refused): ${OVER_20}` },
+  { label: "signed-in publish with an ownerToken", bearer: "verified-fixture", tool: "publish", args: { ...VIDEO, ownerToken: "fixture-owner" }, refusal: `Failed to download file (refused): ${OVER_20}` },
+  { label: "old publish_file without an account", tool: "publish_file", args: { url: VIDEO.url }, refusal: `Failed to upload file (source): ${OVER_20}` },
+  { label: "signed-in publish", bearer: "verified-fixture", tool: "publish", args: VIDEO, refusal: `Failed to download file (refused): ${OVER_50}` },
+  { label: "signed-in update", bearer: "verified-fixture", tool: "update_publication", args: { ...VIDEO, ...STORED }, refusal: `Failed to download file (refused): ${OVER_50}` },
+  { label: "signed-in old publish_file", bearer: "verified-fixture", tool: "publish_file", args: { url: VIDEO.url }, refusal: `Failed to download file (refused): ${OVER_50}` },
+] as Array<{ label: string; bearer?: string; tool: string; args: Record<string, unknown>; refusal: string }>) {
+  test(`source cap of the call: ${scenario.label}`, { timeout: 15_000 }, async (t) => {
+    // GIVEN the hosted server, an account that may write and a source declaring 51 MiB.
+    const base = await rawSource(t, { "/clip.mp4": declared(51 * MIB) });
+    const f = await fixture(t, undefined, { catalog: "compact", bridgeSecret: "mock-internal-service", nodeOptions: sourceHost(base),
+      respond: () => ({ status: 200, body: { scopes: ["publications:write"] } }) });
+    // WHEN the file is sent to BrewPage.
+    const res = await f.post({ ...XFF, ...(scenario.bearer ? { Authorization: `Bearer ${scenario.bearer}` } : {}) }, "POST", toolCall(scenario.tool, scenario.args));
+    const { result } = await res.json() as { result: { isError: boolean; content: Array<{ text: string }> } };
+    // THEN the refusal names the cap of this caller and nothing is uploaded.
+    assert.deepEqual({ isError: result.isError, text: result.content[0].text, uploads: f.requests.filter(({ url }) => !url.endsWith("/session")).length },
+      { isError: true, text: scenario.refusal, uploads: 0 }, "only a verified account grant raises the cap");
   });
 }
 
