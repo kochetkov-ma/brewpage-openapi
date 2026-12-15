@@ -65,7 +65,8 @@ GET    /api/files?ns={ns}                → Owner-scoped list (X-Owner-Token)
 DELETE /api/files/{ns}/{id}              → Delete file
 ```
 
-Limits: **5 MiB/file**, **1,000 files/namespace**
+Limits: **5 MiB/file** (video **20 MiB**, **50 MiB** with a free profile's `X-Owner-Token`), **1,000 files/namespace**
+**Errors:** `400` file over its limit; `413` `VIDEO_TOO_LARGE` video over its limit (`accountUrl`: free sign-up that raises it), or request too large
 
 ---
 
@@ -160,10 +161,11 @@ Limits depend on operation and visibility. Handle `429` and any `Retry-After` he
 | KV value | 1 MiB | 1,000 keys/store |
 | JSON doc | 1 MiB | 10,000 docs/namespace |
 | File | 5 MiB | 1,000 files/ns |
+| Video file | 20 MiB; 50 MiB with a free profile | 24-hour total: 64 MiB per IP without an account, 256 MiB per account |
 | Site | 20 MiB total, 5 MiB/file | 200 files/site |
-| Request | 25 MiB per request | — |
+| Request | 25 MiB; 51 MiB for a file upload with a free profile | — |
 | TTL | Up to 30 days without an account, up to 90 with a free profile; a default applies when `ttl` is omitted | — |
 
-Sizes are MiB; video files allow up to 20 MiB; current values per type: `GET /api/limits`. Deployment and owner-specific TTL caps can differ. Eligible content may receive automatic TTL extensions; `expiresAt` is authoritative. Site republishing without a new TTL retains the existing expiry. A ZIP uploaded as `archive` to `/api/sites` is extracted for hosting; a ZIP sent to `/api/files` is hosted as a file.
+Sizes are MiB; current values per type: `GET /api/limits`. The 50 MiB video limit is for REST uploads with a free profile's `X-Owner-Token`; the hosted MCP server takes video up to 20 MiB. Videos inside a site count toward the 24-hour total. Deployment and owner-specific TTL caps can differ. Eligible content may receive automatic TTL extensions; `expiresAt` is authoritative. Site republishing without a new TTL retains the existing expiry. A ZIP uploaded as `archive` to `/api/sites` is extracted for hosting; a ZIP sent to `/api/files` is hosted as a file.
 
 Unpassworded `public` HTML, sites and files are listed in the gallery and sitemap and can be indexed by search engines; private and password-protected publications carry `noindex`. JSON and KV are never listed.
