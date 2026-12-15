@@ -37,6 +37,7 @@ Claude Code: `claude mcp add --transport http brewpage --scope user https://brew
 > - ChatGPT: choose **OAuth or no authentication** for the custom MCP server, then ask "Publish this to my BrewPage account" and sign in when ChatGPT asks.
 > - Cursor: ask "Publish this to my BrewPage account" and sign in when Cursor opens BrewPage.
 > - Gemini CLI: `gemini mcp add --transport http --scope user brewpage https://brewpage.app/mcp`, then `/mcp auth brewpage`.
+> - Mistral Vibe: `vibe mcp add brewpage --url https://brewpage.app/mcp/account`. This address has the same tools but needs a BrewPage account, for clients that sign in only when the server asks; `/mcp` stays open without one.
 > - Notion Custom Agents: add BrewPage as a custom MCP server and click **Connect**; sign in when Notion opens BrewPage.
 > - Other clients: start sign-in next to BrewPage in the MCP server list (often **Authenticate**).
 >
