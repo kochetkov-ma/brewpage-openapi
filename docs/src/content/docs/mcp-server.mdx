@@ -8,7 +8,7 @@ order: 3
 
 Last updated: 2026-12-04
 
-`brewpage-mcp` 3.10.0 provides 13 tools to publish and manage HTML, Markdown, JSON, KV, files, multi-file sites and visitor entries. It runs locally over stdio (Node.js 20 or newer) or remotely over Streamable HTTP. Start with `publish`; saved 2.x and 1.x calls remain callable. [Compact tool and local account setup](https://github.com/kochetkov-ma/brewpage-openapi/tree/main/mcp-server)
+`brewpage-mcp` 3.11.0 provides 13 tools to publish and manage HTML, Markdown, JSON, KV, files, multi-file sites and visitor entries. It runs locally over stdio (Node.js 20 or newer) or remotely over Streamable HTTP. Start with `publish`; saved 2.x and 1.x calls remain callable. [Compact tool and local account setup](https://github.com/kochetkov-ma/brewpage-openapi/tree/main/mcp-server)
 
 ## Installation
 
@@ -61,7 +61,7 @@ Local fallback (stdio, needs Node.js; the same tools): add to Claude Desktop's `
   "mcpServers": {
     "brewpage": {
       "command": "npx",
-      "args": ["-y", "brewpage-mcp@3.10.0"]
+      "args": ["-y", "brewpage-mcp@3.11.0"]
     }
   }
 }
@@ -72,7 +72,7 @@ Local fallback (stdio, needs Node.js; the same tools): add to Claude Desktop's `
 The remote command above is the default. Sign in (recommended): type `/mcp`, pick **brewpage** and choose **Authenticate**, or run `claude mcp login brewpage` in a terminal. Local fallback: register a project-scoped stdio server:
 
 ```bash
-claude mcp add --transport stdio --scope project brewpage -- npx -y brewpage-mcp@3.10.0
+claude mcp add --transport stdio --scope project brewpage -- npx -y brewpage-mcp@3.11.0
 ```
 
 This writes `.mcp.json` in the project root; user-scoped registration uses `--scope user`. See the [official Claude Code MCP guide](https://code.claude.com/docs/en/mcp).
@@ -80,7 +80,7 @@ This writes `.mcp.json` in the project root; user-scoped registration uses `--sc
 ### One-liner
 
 ```bash
-npx -y brewpage-mcp@3.10.0
+npx -y brewpage-mcp@3.11.0
 ```
 
 This starts a stdio server for an MCP client, not an interactive publishing shell. Other clients can use the same `npx` command and pinned arguments.
@@ -218,7 +218,7 @@ update_publication(kind="site", namespace="public", id="aBcDeFgHiJ", ownerToken=
 read_publication(kind="json", namespace="public", id="aBcDeFgHiJ")
 ```
 
-Call `get_guide(topic="limits")` before publishing a large or multi-file site. A request is at most 25 MiB; a site at most 200 files, 5 MiB per file and 20 MiB in total; each path at most 380 characters. System files such as `.DS_Store` and `__MACOSX/` are skipped and never count; files with an unsupported extension or a too-long path are skipped and reported in notices. Without `entry`, the root `index.html` is the entry, else the shallowest HTML file. A site limit hit answers 400 with a message naming the limit, as does a PDF/Office file that is unreadable or password-protected; 413 means the request is over 25 MiB, has too many files and form fields, or a file name/path is too long; 422 means no servable file is left; 503 means busy: retry after `Retry-After` seconds (failed publish tools print it).
+A file is fetched from its public URL: up to 5 MiB, a video up to 20 MiB, or up to 50 MiB when the call runs on a connected BrewPage account (an `ownerToken` alone keeps 20 MiB). Call `get_guide(topic="limits")` before publishing a large or multi-file site. A request is at most 25 MiB; a site at most 200 files, 5 MiB per file and 20 MiB in total; each path at most 380 characters. System files such as `.DS_Store` and `__MACOSX/` are skipped and never count; files with an unsupported extension or a too-long path are skipped and reported in notices. Without `entry`, the root `index.html` is the entry, else the shallowest HTML file. A site limit hit answers 400 with a message naming the limit, as does a PDF/Office file that is unreadable or password-protected; 413 means the request is over 25 MiB, has too many files and form fields, or a file name/path is too long; 422 means no servable file is left; 503 means busy: retry after `Retry-After` seconds (failed publish tools print it).
 
 ### Change Settings
 

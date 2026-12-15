@@ -1,5 +1,18 @@
 # Release Notes
 
+## MCP 3.11.0 — Videos up to 50 MiB with your account
+
+- Connect your BrewPage account in your AI app and ask it to publish a video from a link: one video can now be up to 50 MiB. Without an account it is up to 20 MiB, as before.
+- When a file is too big, the answer says which limit applies and how to get the higher one.
+- When BrewPage is busy with other large uploads, the answer says that nothing was saved and when to try again.
+
+## API contract 2.130.0 — 2026-12-15
+
+- Synced from the integration-tested contract of brewpage-app release v2.130.0 (source `04e8e2151b5092c5dbb747ea4e3f24343be3c498`, the tag), clean tree. 86 paths and 117 operations, unchanged; Page data host 17 operations.
+- One video on `POST /api/files` and `PUT /api/files/{ns}/{id}` can be up to 50 MiB with an `X-Owner-Token` in a free profile, 20 MiB without an account; all videos in 24 hours up to 256 MiB per account, 64 MiB per IP without one.
+- `files` of `GET /api/limits` adds `accountMaxVideoBytes`, `maxVideoBytesPerDay` and `accountMaxVideoBytesPerDay`.
+- A video over the limit answers `413` with `code` `VIDEO_TOO_LARGE` (it was `400`), with `accountUrl` when a free account raises the limit; a file upload request over its size limit answers `413` without a `code`. Partner-key calls keep 20 MiB and `400`.
+
 ## MCP 3.10.0 — More apps can sign in
 
 - More AI apps, such as Mistral Vibe, can now sign in to your BrewPage account: connect them to `https://brewpage.app/mcp/account`.

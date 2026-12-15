@@ -6,6 +6,10 @@ order: 5
 
 # Changelog
 
+## MCP 3.11.0 — larger videos with a connected account
+
+`publish` and `update_publication` with `kind: "file"` download a source of up to 50 MiB when the call runs on a connected BrewPage account, within 75 seconds; every other call, one with `ownerToken` included, keeps 20 MiB and 30 seconds. A larger source is refused with the limit that applied instead of `The source download failed.` When BrewPage is busy with other uploads (`503` with `Retry-After`, a message and no `code`), the compact tools add `"retryable":true` and the next step; the server never repeats an upload itself. The local stdio package signed in with `brewpage-mcp login` uses the hosted server, so the same limit applies there; its anonymous and owner-token calls keep 20 MiB. 13 tools; names, arguments and compact tool texts unchanged.
+
 ## API contract 2.130.0 — larger videos with a free profile
 
 With an `X-Owner-Token` in a free profile you can now upload one video of up to 50 MiB to `POST /api/files` or `PUT /api/files/{ns}/{id}`, and up to 256 MiB of videos in 24 hours; without an account one video is up to 20 MiB, 64 MiB in 24 hours. `files` of `GET /api/limits` adds `accountMaxVideoBytes`, `maxVideoBytesPerDay` and `accountMaxVideoBytesPerDay`. Both operations declare `413`: `code` `VIDEO_TOO_LARGE` for a video over the limit (it was `400`), with `accountUrl` when a free account raises it, or no `code` when the whole request is too large. Partner-key calls keep 20 MiB and `400`; the hosted MCP server publishes videos up to 20 MiB. 86 paths and 117 operations, unchanged; Page data host 17 operations.

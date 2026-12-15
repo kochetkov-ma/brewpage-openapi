@@ -46,17 +46,17 @@ Claude Code: `claude mcp add --transport http brewpage --scope user https://brew
 
 ### Local (npx)
 
-For clients that start a local stdio server, pin the package version. Version 3.10.0 lists the [13 compact tools](#tools) and accepts cached legacy calls.
+For clients that start a local stdio server, pin the package version. Version 3.11.0 lists the [13 compact tools](#tools) and accepts cached legacy calls.
 
 ```bash
-npx -y brewpage-mcp@3.10.0
+npx -y brewpage-mcp@3.11.0
 ```
 
 Requires Node.js 20 or newer.
 
-On macOS, run `npx -y brewpage-mcp@3.10.0 login` to open BrewPage consent and save the grant in Keychain. With `login --no-browser`, open the link from your terminal and keep the command running until your browser returns to the loopback callback. Restart the MCP client to use the connection. Run `npx -y brewpage-mcp@3.10.0 logout` to revoke and clear the selected grant. An ordinary stdio run uses the selected grant through the same HTTPS MCP endpoint on a compatible MCP 3.x server. Run with `--anonymous` for a session without the stored account or default owner token.
+On macOS, run `npx -y brewpage-mcp@3.11.0 login` to open BrewPage consent and save the grant in Keychain. With `login --no-browser`, open the link from your terminal and keep the command running until your browser returns to the loopback callback. Restart the MCP client to use the connection. Run `npx -y brewpage-mcp@3.11.0 logout` to revoke and clear the selected grant. An ordinary stdio run uses the selected grant through the same HTTPS MCP endpoint on a compatible MCP 3.x server. Run with `--anonymous` for a session without the stored account or default owner token.
 
-The default login requests `publications:read`, `publications:write` and `account:read`: publishing, owned listings and account status in one consent, the same set the remote server asks for. Explicit `--scope` flags replace that set, so repeat `--scope` for every permission the new grant should include. For example, changing Page data settings also needs `page-data:write`: run `npx -y brewpage-mcp@3.10.0 login --scope publications:read --scope publications:write --scope account:read --scope page-data:write`, approve it and restart the client. A denied permission leaves the action pending until the owner consents.
+The default login requests `publications:read`, `publications:write` and `account:read`: publishing, owned listings and account status in one consent, the same set the remote server asks for. Explicit `--scope` flags replace that set, so repeat `--scope` for every permission the new grant should include. For example, changing Page data settings also needs `page-data:write`: run `npx -y brewpage-mcp@3.11.0 login --scope publications:read --scope publications:write --scope account:read --scope page-data:write`, approve it and restart the client. A denied permission leaves the action pending until the owner consents.
 
 Set `BREWPAGE_MCP_CATALOG=legacy` to discover the previous 25 tools in stdio. For a managed HTML-only client, set `BREWPAGE_MCP_TOOL_SELECTION=publish_html` to discover and call only the original HTML publishing tool. This narrower setting takes precedence and applies with either an account or anonymous access. Managed HTTP clients can send `BrewPage-Tool-Selection: publish_html` for the same behavior.
 
@@ -82,7 +82,7 @@ For the pinned stdio fallback, add this to `~/Library/Application Support/Claude
   "mcpServers": {
     "brewpage": {
       "command": "npx",
-      "args": ["-y", "brewpage-mcp@3.10.0"]
+      "args": ["-y", "brewpage-mcp@3.11.0"]
     }
   }
 }
@@ -105,7 +105,7 @@ Custom servers follow your ChatGPT plan and workspace settings.
 The remote command above is the default. Sign in (recommended): type `/mcp`, pick **brewpage** and choose **Authenticate**, or run `claude mcp login brewpage` in a terminal. Local fallback: register a project-scoped stdio server:
 
 ```bash
-claude mcp add --transport stdio --scope project brewpage -- npx -y brewpage-mcp@3.10.0
+claude mcp add --transport stdio --scope project brewpage -- npx -y brewpage-mcp@3.11.0
 ```
 
 This writes `.mcp.json` in the project root. Use `--scope user` for user-scoped registration. See the [official Claude Code MCP guide](https://code.claude.com/docs/en/mcp).
@@ -131,7 +131,7 @@ For the pinned stdio fallback, open **Settings > MCP** and add this configuratio
   "mcpServers": {
     "brewpage": {
       "command": "npx",
-      "args": ["-y", "brewpage-mcp@3.10.0"]
+      "args": ["-y", "brewpage-mcp@3.11.0"]
     }
   }
 }
@@ -145,7 +145,7 @@ Open the Cline MCP settings panel and add:
 {
   "brewpage": {
     "command": "npx",
-    "args": ["-y", "brewpage-mcp@3.10.0"]
+    "args": ["-y", "brewpage-mcp@3.11.0"]
   }
 }
 ```
@@ -182,6 +182,8 @@ Send the smallest input that carries the material.
 | File at a public HTTP(S) URL | `{"kind":"file","url":"https://example.org/report.pdf"}` |
 | JSON document | `{"kind":"json","json":{"ready":true}}` |
 | KV store | `{"kind":"kv","key":"status","value":"ready"}` |
+
+A file can be up to 5 MiB, a video up to 20 MiB, or up to 50 MiB when the call runs on a connected BrewPage account; a call with `ownerToken` keeps 20 MiB. The local package after `brewpage-mcp login` uses the hosted server and has the same limits; its anonymous and owner-token calls keep 20 MiB.
 
 Omit both `public` and `namespace` for an ordinary unlisted publication that anyone with its link can open. Send `public: true` (or `namespace: "public"`) to select the shared public namespace. Use the returned `listed` value for gallery/search presence. Calls to the hosted server from Claude, or from an agent with one of Meta's documented User-Agents, stay link-only until a BrewPage account is connected: a request for public listing succeeds, the page is not listed and the answer says so. Answers to these clients state facts and name no other tool. For content that needs access control, use a reader password. Return the exact reader link, effective access and expiry from the result.
 
@@ -345,7 +347,7 @@ get_page(type="kv", namespace="public", id="aBcDeFgHiJ", key="theme")
 
 ### `publish_file`
 
-Upload a file to BrewPage by fetching it from a public http(s) URL, not from a local path (at most 5 MiB, video 20 MiB). Returns the share link, the owner token and the management link (private). Supports images, PDFs, video, audio, code files, and archives.
+Upload a file to BrewPage by fetching it from a public http(s) URL, not from a local path (at most 5 MiB, video 20 MiB, or 50 MiB with a connected BrewPage account). Returns the share link, the owner token and the management link (private). Supports images, PDFs, video, audio, code files, and archives.
 
 Parameters: `url` (string, the source URL to fetch), `filename` (optional name instead of the URL's; its extension decides page or file), `namespace` (optional -- omit to keep the file private: unlisted and not indexed, anyone with the link can open it; `public` lists the file in the gallery and sitemap for Google, Bing and AI search), `password` (optional), `ttlDays` (days: up to 30 days without an account, up to 90 with a free profile; a default applies when omitted), `ownerToken` (optional; the owner token of an earlier create).
 
@@ -767,7 +769,7 @@ The management link grants control of one publication. Use it as `manageUrl` on 
 - `POST /mcp` only, JSON responses, no `Mcp-Session-Id`; `GET`/`DELETE /mcp` -> 405. `GET /healthz` for the container healthcheck.
 - `/mcp/account` (hosted only, 404 in standalone mode): the same server and tools, but every request without a BrewPage sign-in gets `401` with `WWW-Authenticate: Bearer resource_metadata=".../.well-known/oauth-protected-resource/mcp/account", scope="..."`. For clients that start OAuth only on a 401, such as Mistral Vibe. One grant works at both addresses.
 - Requests with an `Origin` header -> 403 (no browser access). Only peers in `BREWPAGE_TRUSTED_PROXY_CIDRS` are served (others -> 403); the last `X-Forwarded-For` IP goes to the API with `X-Forwarded-Proto`/`X-Forwarded-Host` of the public origin.
-- File publishing downloads only from public addresses (every redirect re-checked, at most 3, 20 MiB).
+- File publishing downloads only from public addresses (every redirect re-checked, at most 3): 20 MiB in 30 s, or 50 MiB in 75 s for a verified account grant with `publications:write`.
 - Request body up to 32 MiB (`413` above), sent at least ~250 KiB/s after the first 2 s (`408` below). Light calls (handshake, `tools/list`, small reads), writes and large calls (over 1 MiB, `publish_file`) have separate slot pools; a full pool queues a request up to 30 s before `503`. A body without `Content-Length` that grows past 1 MiB gets `503` at once when the large-call slot is busy. A slot is held until the tool finishes; a client disconnect cancels its backend calls. Per-IP caps and the `publish_file` download budget skip shared platform egress (`BREWPAGE_SHARED_EGRESS_CIDRS` plus the published lists).
 - Memory: run with `--max-old-space-size=192` and a 512 MiB container limit.
 - The hosted remote server refuses to start when `BREWPAGE_OWNER_TOKEN` is set. Pass the owner token per compatible call or use the authorized account connection. Standalone mode accepts it only together with `BREWPAGE_HTTP_AUTH_TOKEN`.

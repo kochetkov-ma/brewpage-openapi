@@ -41,7 +41,7 @@ Key characteristics:
 - **Multi-file sites** -- upload a ZIP archive or individual files (up to 200 files, 5 MiB per file, 20 MiB total; current values at `GET /api/limits`) and get a fully served static site.
 - **Key-value store** -- KV pairs addressed by namespace/store ID, up to 1,000 keys per store, mutable in place via the owner token.
 - **JSON documents** -- store and retrieve arbitrary JSON, up to 1 MiB per document, 10,000 documents per namespace.
-- **File hosting** -- upload any safe file type (images, PDFs, video, audio, archives, code), up to 5 MiB (video 20 MiB, or 50 MiB on REST with a free profile's `X-Owner-Token`), with inline preview.
+- **File hosting** -- upload any safe file type (images, PDFs, video, audio, archives, code), up to 5 MiB (video 20 MiB, or 50 MiB with a free profile: its `X-Owner-Token` on REST, the connected account on MCP), with inline preview.
 - **Visibility** -- an omitted `?ns=` (REST) or `namespace` (MCP) publishes privately: unlisted and not indexed; anyone with the link can still open it. `public` lists HTML, sites and files in the gallery and sitemap, so Google, Bing and AI search can find and index them; public pages are served on the brewpage.app domain for the strongest reach (a site always gets its own subdomain). Never put secrets in a public publication. Password-protected publications, JSON and KV are never listed. `POST …/visibility {"listed":false}` hides a public publication, link unchanged.
 - **Owner tokens** -- every publish response includes an `ownerToken`. Use it to update content in place (stable URL), delete it, or list your own resources. No account needed. Optional: sign in free (Google or any email) at https://account.brewpage.app to never lose your pages or tokens and to mint tokens that never expire. Not needed to publish. Creates also return a private `manageUrl` (management link) for that one publication: an assistant gives it to the user with the link; never post it publicly.
 - **TTL** -- in days through the REST `ttl` query parameter on create: up to 30 days without an account, up to 90 with a free profile (send its `X-Owner-Token`); a default applies when `ttl` is omitted. Accepts whole days: `15`, `15d`, `15 days`. Updates keep the original expiry; use returned `expiresAt`.
@@ -272,7 +272,7 @@ Local fallback (stdio, needs Node.js; the same tools): add to `~/Library/Applica
   "mcpServers": {
     "brewpage": {
       "command": "npx",
-      "args": ["-y", "brewpage-mcp@3.10.0"]
+      "args": ["-y", "brewpage-mcp@3.11.0"]
     }
   }
 }
@@ -287,7 +287,7 @@ The remote command above is the default. Sign in (recommended): type `/mcp`, pic
   "mcpServers": {
     "brewpage": {
       "command": "npx",
-      "args": ["-y", "brewpage-mcp@3.10.0"]
+      "args": ["-y", "brewpage-mcp@3.11.0"]
     }
   }
 }
