@@ -1,0 +1,106 @@
+name: Docker Hub
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('Copy {0} to Docker Hub', inputs.version) || format('Copy after {0}', github.event.workflow_run.display_title) }}
+
+# Standalone: a failed copy turns only this run red; the finished release, Docs and Yandex copy stay untouched.
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Released brewpage-mcp version to copy, e.g. 3.9.2 (needs its GitHub Release)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  SOURCE_IMAGE: ghcr.io/kochetkov-ma/brewpage-mcp
+  TARGET_IMAGE: docker.io/kochetkovma/brewpage-mcp
+
+concurrency:
+  group: docker-hub
+  cancel-in-progress: false
+
+jobs:
+  copy:
+    # Only the publishing run (hosted qualification passed, GitHub Release made), never the tag build.
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || (github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Resolve the released version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_VERSION: ${{ inputs.version }}
+          RUN_TITLE: ${{ github.event.workflow_run.display_title }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            VERSION="$INPUT_VERSION"
+          elif [[ "$RUN_TITLE" =~ ^Publish\ v([0-9]+\.[0-9]+\.[0-9]+)\ at\ [0-9a-f]{40}$ ]]; then
+            VERSION="${BASH_REMATCH[1]}"
+          else
+            echo '::error::Release run title does not name a published version'
+            exit 1
+          fi
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo '::error::Expected an exact X.Y.Z version'; exit 1; }
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            jq -r '.[] | select(.draft == false and .prerelease == false and .published_at != null)
+              | .tag_name | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))' |
+            sort -V > "$RUNNER_TEMP/releases.txt"
+          grep -qxF "v$VERSION" "$RUNNER_TEMP/releases.txt" || {
+            echo "::error::v$VERSION has no published GitHub Release"
+            exit 1
+          }
+          # An older version copied later must not take `latest` back.
+          LATEST=false
+          [[ "$(tail -n 1 "$RUNNER_TEMP/releases.txt")" != "v$VERSION" ]] || LATEST=true
+          {
+            echo "version=$VERSION"
+            echo "latest=$LATEST"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Copy the GHCR digest to Docker Hub
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          LATEST: ${{ steps.version.outputs.latest }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          [[ -n "$DOCKERHUB_TOKEN" ]] || { echo '::error::DOCKERHUB_TOKEN is not set'; exit 1; }
+          digest() { docker buildx imagetools inspect "$1" --format '{{.Manifest.Digest}}'; }
+          DIGEST=$(digest "${SOURCE_IMAGE}:${VERSION}")
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
+          SOURCE="${SOURCE_IMAGE}@${DIGEST}"
+          printf '%s' "$DOCKERHUB_TOKEN" | docker login --username kochetkovma --password-stdin
+          trap 'docker logout >/dev/null' EXIT
+          if digest "${TARGET_IMAGE}:${VERSION}" > "$RUNNER_TEMP/existing" 2> "$RUNNER_TEMP/existing.err"; then
+            [[ "$(cat "$RUNNER_TEMP/existing")" == "$DIGEST" ]] || {
+              echo '::error::Docker Hub version tag exists with another digest, nothing overwritten'
+              exit 1
+            }
+            echo "::notice::${VERSION} is already on Docker Hub with the GHCR digest"
+          elif ! grep -qiE 'not found|manifest unknown' "$RUNNER_TEMP/existing.err"; then
+            cat "$RUNNER_TEMP/existing.err"
+            echo '::error::Docker Hub manifest lookup failed; copy stopped'
+            exit 1
+          fi
+          TAGS=("$VERSION")
+          [[ "$LATEST" != true ]] || TAGS+=(latest)
+          # Writing the same digest again changes nothing, so a rerun is safe; without an index the digest stays equal.
+          for TAG in "${TAGS[@]}"; do
+            docker buildx imagetools create --prefer-index=false --tag "${TARGET_IMAGE}:${TAG}" "$SOURCE"
+            COPIED=$(digest "${TARGET_IMAGE}:${TAG}")
+            [[ "$COPIED" == "$DIGEST" ]] || { echo "::error::Docker Hub ${TAG} digest ${COPIED} != GHCR ${DIGEST}"; exit 1; }
+          done
+          {
+            echo '### brewpage-mcp on Docker Hub'
+            echo "- Source: \`${SOURCE}\`"
+            echo "- Tags: \`${TAGS[*]}\` at the same digest"
+          } >> "$GITHUB_STEP_SUMMARY"

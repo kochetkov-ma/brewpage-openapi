@@ -199,6 +199,8 @@ gh workflow run release.yml --repo kochetkov-ma/brewpage-openapi --ref main \
 
 Replace `vX.Y.Z` with the exact version tag. Dispatching a tag that supports hosted qualification selects that tag automatically. The workflow builds and publishes from the verified tag commit and recognizes an existing npm version only when its `gitHead` matches. Trusted publishing attests the workflow invocation, whose revision can differ from the artifact revision.
 
+After a successful publish, `.github/workflows/dockerhub.yml` copies the same image digest from GHCR to [Docker Hub](https://hub.docker.com/r/kochetkovma/brewpage-mcp) as the version tag and `latest`. It uses the `DOCKERHUB_TOKEN` secret (Read & Write, expires 2027-12-15). A failed copy leaves the release in place; repeat it with `gh workflow run dockerhub.yml -f version=X.Y.Z`.
+
 ### Legacy calls
 
 | Tool | Description |
