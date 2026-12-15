@@ -949,10 +949,13 @@ for (const scenario of [
   });
 }
 
-/** Preload for the spawned server: `source.example` is served from loopback, past DNS and the address guard; the 75 s limit fires after 0.3 s. */
-const sourceHost = (base: string) => `--import=data:text/javascript,${encodeURIComponent(`import http from "node:http"; import { syncBuiltinESMExports } from "node:module"; const send = http.request;
-http.request = (url, options, done) => url.hostname === "source.example" ? send(new URL(url.pathname, "${base}"), { ...options, lookup: undefined }, done) : send(url, options, done);
-syncBuiltinESMExports(); const timeout = AbortSignal.timeout; AbortSignal.timeout = (ms) => timeout.call(AbortSignal, ms === 75000 ? 300 : ms);`)}`;
+/** The 75 s total limit fires after 0.2 s, the 10 s silence limit after 1 s. */
+const QUICK_LIMITS = "const timeout = AbortSignal.timeout; AbortSignal.timeout = (ms) => timeout.call(AbortSignal, ms === 75000 ? 200 : ms); idle = (ms) => ms === 10000 ? 1000 : ms;";
+/** Preload for the spawned server: `source.example` is served from loopback, past DNS and the address guard. */
+const sourceHost = (base: string, limits = "") => `--import=data:text/javascript,${encodeURIComponent(`import http from "node:http"; import { syncBuiltinESMExports } from "node:module"; const send = http.request; let idle = (ms) => ms;
+http.request = (url, options, done) => { if (url.hostname !== "source.example") return send(url, options, done);
+const req = send(new URL(url.pathname, "${base}"), { ...options, lookup: undefined }, done); const setTimeout = req.setTimeout; req.setTimeout = (ms, done) => setTimeout.call(req, idle(ms), done); return req; };
+syncBuiltinESMExports(); ${limits}`)}`;
 const OVER_20 = "The file is over 20 MiB, the limit for this call.\nNext: With a connected BrewPage account and no ownerToken, one video can be up to 50 MiB; any other file up to 5 MiB.";
 const OVER_50 = "The file is over 50 MiB, the limit for this call.\nNext: One video can be up to 50 MiB; any other file up to 5 MiB.";
 const VIDEO = { kind: "file", url: "http://source.example/clip.mp4" };
@@ -965,13 +968,15 @@ for (const scenario of [
   { label: "signed-in publish", bearer: "verified-fixture", tool: "publish", args: VIDEO, refusal: `Failed to download file (refused): ${OVER_50}` },
   { label: "signed-in publish from a stalled source", bearer: "verified-fixture", tool: "publish", args: { ...VIDEO, url: "http://source.example/stalled" },
     refusal: "Failed to download file (refused): The source was too slow: the file did not arrive within 75 seconds.\nNext: A faster public link or a smaller file can work; the same link can also work later." },
+  { label: "anonymous publish from a silent source", tool: "publish", args: { ...VIDEO, url: "http://source.example/stalled" },
+    refusal: "Failed to download file (refused): The source was too slow: it sent nothing for 10 seconds.\nNext: A faster public link or a smaller file can work; the same link can also work later." },
   { label: "signed-in update", bearer: "verified-fixture", tool: "update_publication", args: { ...VIDEO, ...STORED }, refusal: `Failed to download file (refused): ${OVER_50}` },
   { label: "signed-in old publish_file", bearer: "verified-fixture", tool: "publish_file", args: { url: VIDEO.url }, refusal: `Failed to download file (refused): ${OVER_50}` },
 ] as Array<{ label: string; bearer?: string; tool: string; args: Record<string, unknown>; refusal: string }>) {
   test(`source cap of the call: ${scenario.label}`, { timeout: 15_000 }, async (t) => {
     // GIVEN the hosted server, an account that may write and a source declaring 51 MiB.
     const base = await rawSource(t, { "/clip.mp4": declared(51 * MIB) });
-    const f = await fixture(t, undefined, { catalog: "compact", bridgeSecret: "mock-internal-service", nodeOptions: sourceHost(base),
+    const f = await fixture(t, undefined, { catalog: "compact", bridgeSecret: "mock-internal-service", nodeOptions: sourceHost(base, QUICK_LIMITS),
       respond: () => ({ status: 200, body: { scopes: ["publications:write"] } }) });
     // WHEN the file is sent to BrewPage.
     const res = await f.post({ ...XFF, ...(scenario.bearer ? { Authorization: `Bearer ${scenario.bearer}` } : {}) }, "POST", toolCall(scenario.tool, scenario.args));
@@ -979,6 +984,42 @@ for (const scenario of [
     // THEN the refusal names the cap of this caller and nothing is uploaded.
     assert.deepEqual({ isError: result.isError, text: result.content[0].text, uploads: f.requests.filter(({ url }) => !url.endsWith("/session")).length },
       { isError: true, text: scenario.refusal, uploads: 0 }, "the limits of this caller, and only a verified account grant raises them");
+  });
+}
+
+const FILE_LINK = "https://brewpage.app/public/TestPage01";
+for (const scenario of [
+  { label: "update by kind and id", args: { ...VIDEO, ...STORED }, statuses: [503, 200, 200] },
+  { label: "update by link", args: { link: FILE_LINK, url: VIDEO.url }, statuses: [503, 200, 200] },
+  { label: "update by a link sent as id", args: { id: FILE_LINK, url: VIDEO.url }, statuses: [503, 200, 200] },
+  { label: "update by account management link", args: { manageUrl: "https://account.brewpage.app/p/files/public/TestPage01", url: VIDEO.url }, statuses: [503, 200, 200] },
+  { label: "update by private management link", args: { manageUrl: `https://brewpage.app/manage/files/public/TestPage01#k=${MANAGE_KEY}`, url: VIDEO.url }, statuses: [503, 200, 200] },
+  { label: "page update by link, no download", args: { link: "https://brewpage.app/public/HtmlPage01", content: "<p>x</p>" }, statuses: [200, 200, 200] },
+]) {
+  test(`one source download at a time: ${scenario.label}`, { timeout: 15_000 }, async (t) => {
+    // GIVEN a client whose file call holds the large slot on a stalled source.
+    const base = await rawSource(t, { "/clip.mp4": declared(51 * MIB) });
+    const f = await fixture(t, undefined, { catalog: "compact", bridgeSecret: "mock-internal-service", nodeOptions: sourceHost(base),
+      respond: ({ url }) => ({ status: 200, body: url.endsWith("/session") ? { scopes: ["publications:write"] }
+        : { ...STORED, kind: url.includes("HtmlPage01") ? "html" : "file", link: FILE_LINK, passwordRequired: false } }) });
+    const signed = (ip: string, args: Record<string, unknown>) => rawPost(ip, toolCall("update_publication", args)).replace("Host: x", "Host: x\r\nAuthorization: Bearer verified-fixture");
+    const held = f.raw(signed("198.51.100.1", { ...VIDEO, ...STORED, ownerToken: "fixture-owner", url: "http://source.example/stalled" }));
+    await f.until(() => f.requests.length === 1);
+    const status = async () => Number((await f.raw(signed("198.51.100.1", scenario.args)).status).split(" ")[1]);
+    // WHEN it sends the call, another client leaves while waiting with the same one, and the held call ends.
+    const during = await status();
+    const seen = f.requests.length;
+    // The 2026 protocol settles at once when its client leaves, with the tool still waiting.
+    const leaving = f.raw(rawPost("198.51.100.2", JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "update_publication", arguments: scenario.args, ...MODERN_META } }))
+      .replace("Host: x", `Host: x\r\nAuthorization: Bearer verified-fixture\r\nMCP-Protocol-Version: ${MODERN}\r\nMcp-Method: tools/call\r\nMcp-Name: update_publication`));
+    await f.until(() => f.requests.length === 2 * seen - 1);
+    await f.post({ "X-Forwarded-For": "198.51.100.3" }, "POST", TOOLS_LIST);
+    leaving.socket.destroy();
+    await f.until(() => f.logs.length === 3);
+    held.socket.destroy();
+    await f.until(() => f.logs.length === 4);
+    // THEN only a call that downloads waits for the slot, and every call gives it back.
+    assert.deepEqual([during, await status(), await status()], scenario.statuses, "the download itself takes the large slot");
   });
 }
 

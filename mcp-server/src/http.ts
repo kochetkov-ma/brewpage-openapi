@@ -38,7 +38,7 @@ const MAX_LIGHT_IN_FLIGHT = 32;
 const MAX_LIGHT_PER_CLIENT = 4;
 const MAX_IN_FLIGHT = 8;
 const MAX_PER_CLIENT = 2;
-/** Heavy = body over 1 MiB or publish_file; one at a time keeps a 32 MiB call or a 50 MiB file inside the container memory. */
+/** Heavy = body over 1 MiB, or a file call from its source download on; one at a time keeps a 32 MiB call or a 50 MiB file inside the container memory. */
 const MAX_HEAVY_IN_FLIGHT = 1;
 const MAX_HEAVY_PER_CLIENT = 1;
 /** A full pool queues a request (before its body is read) for up to 30 s instead of answering 503. */
@@ -607,13 +607,19 @@ async function main(): Promise<void> {
     res.once("close", () => abort.abort());
     // One slot per request, released only after the handler settles, never on socket close.
     let slot: Pool | undefined;
-    const acquire = async (pool: Pool) => {
-      // A light slot is freed before waiting, so queued writes never hold handshake capacity.
-      if (slot === light) {
-        light.give(capKey);
+    let settled = false;
+    const acquire = async (pool: Pool, freeFirst = slot === light) => {
+      // A light slot, or the slot of a small file call, is freed before waiting, so a queue never holds capacity of others.
+      if (freeFirst) {
+        slot?.give(capKey);
         slot = undefined;
       }
       if (!(await pool.take(capKey))) return false;
+      // A tool can outlive its request while it waits: its late slot goes straight back.
+      if (settled) {
+        pool.give(capKey);
+        return false;
+      }
       slot?.give(capKey);
       slot = pool;
       return true;
@@ -664,8 +670,6 @@ async function main(): Promise<void> {
       usage.client = classifyClient(egress, (req.headers["user-agent"] ?? "").slice(0, MAX_LOGGED_METHOD));
       usage.sessionKey = `${client}\n${req.headers["user-agent"] ?? ""}\n${requestClientName(rpc.params)}`;
       const isLight = rpc.method !== "tools/call" || (typeof toolName === "string" && LIGHT_TOOLS.has(toolName));
-      const file = toolName === "publish_file" || ((toolName === "publish" || toolName === "update_publication") && toolArgs.kind === "file");
-      if (file && slot !== heavy && !(await acquire(heavy))) return busy();
       if (slot === light && !isLight && !(await acquire(standard))) return busy();
       if (abort.signal.aborted) return;
       const forwarded = { "X-Forwarded-For": client, "X-Forwarded-Proto": config.forwardedProto, "X-Forwarded-Host": config.forwardedHost,
@@ -752,9 +756,16 @@ async function main(): Promise<void> {
       };
       // Only the grant the bridge verified above raises the cap; an owner token alone never does.
       const sourceLimit = account && granted.includes("publications:write") ? ACCOUNT_SOURCE : STANDARD_SOURCE;
-      const download = (url: string, signal?: AbortSignal) => shared || takeDownload(client)
-        ? fetchSourceSafely(url, isBlockedSource, signal ? AbortSignal.any([signal, abort.signal]) : abort.signal, sourceLimit)
-        : Promise.reject(new Error("Download limit reached for this address; try again in a few minutes."));
+      let downloadBusy = false;
+      // The large slot is taken here, not by argument shape: every tool call that fetches a file passes this one door.
+      const download = async (url: string, signal?: AbortSignal) => {
+        if (slot !== heavy && !(await acquire(heavy, body.length <= SMALL_BODY_BYTES))) {
+          downloadBusy = true;
+          throw new Error("Busy, retry shortly.");
+        }
+        if (!shared && !takeDownload(client)) throw new Error("Download limit reached for this address; try again in a few minutes.");
+        return fetchSourceSafely(url, isBlockedSource, signal ? AbortSignal.any([signal, abort.signal]) : abort.signal, sourceLimit);
+      };
       const server = createServer({
         baseUrl: config.backendUrl,
         publicOrigin: config.publicOrigin,
@@ -783,6 +794,10 @@ async function main(): Promise<void> {
           : legacy!.handleRequest(request, { parsedBody: message }));
         const answered = await response.text();
         if (signedFailure) return challenge(signedFailure);
+        if (downloadBusy) {
+          usage.reason = undefined;
+          return busy();
+        }
         const text = stated === factText && response.headers.get("content-type")?.startsWith("application/json") ? statedErrors(answered) : answered;
         if (response.headers.get("content-type")?.startsWith("application/json")) {
           try {
@@ -801,7 +816,9 @@ async function main(): Promise<void> {
         await server.close();
       }
     } finally {
+      settled = true;
       slot?.give(capKey);
+      slot = undefined;
     }
   }
 
