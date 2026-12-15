@@ -13,6 +13,6 @@ When the server lists `publish`:
 - For the user's own hostname, attach with `domains`, relay the actual DNS records and have the user set them. After that, use `domains` with `action: "check"` once and read status with `action: "get"`.
 - For a guide to publishing, account access, limits or domains, use `get_guide`. Manage the badge with `publication_settings`.
 
-The pinned 3.9.2 extension starts the compact catalog. For a local account connection on macOS, run `npx -y brewpage-mcp@3.9.2 login` explicitly and restart the client. Cached 2.1.2 calls still accept their original arguments. [MCP package](https://www.npmjs.com/package/brewpage-mcp/v/3.9.2)
+The extension connects the hosted server `https://brewpage.app/mcp`; publishing works without sign-in. When the user wants pages in their BrewPage account, tell them to run `/mcp auth brewpage` and confirm in the browser. Pages published before that stay with their management link or owner token: pass it as `manageUrl` or `ownerToken` to change them.
 
 [BrewPage reference](https://brewpage.app/llms.txt)

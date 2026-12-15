@@ -4,8 +4,7 @@
   "description": "Publish HTML, Markdown, sites, KV, JSON and files on BrewPage; get a shareable link. Pages can save visitor answers (forms, polls) with Page data.",
   "mcpServers": {
     "brewpage": {
-      "command": "npx",
-      "args": ["-y", "brewpage-mcp@3.9.2"]
+      "httpUrl": "https://brewpage.app/mcp"
     }
   },
   "contextFileName": "gemini-context.md"
