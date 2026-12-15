@@ -1542,6 +1542,10 @@
           "routingCohort": {
             "type": "string"
           },
+          "searchEligible": {
+            "description": "true = search engines may index the page at its address now",
+            "type": "boolean"
+          },
           "title": {
             "description": "Display title; null for JSON and KV",
             "type": [
@@ -3957,6 +3961,10 @@
             "description": "Old publication: edits refused; publish a new one.",
             "type": "boolean"
           },
+          "searchEligible": {
+            "description": "true = search engines may index the page at its address now",
+            "type": "boolean"
+          },
           "status": {
             "description": "public, hidden, private, password or unavailable",
             "type": "string"
@@ -3989,6 +3997,7 @@
           "listed",
           "namespace",
           "readOnly",
+          "searchEligible",
           "status",
           "type",
           "views"
@@ -6706,7 +6715,7 @@
     },
     "termsOfService": "https://brewpage.app/terms",
     "title": "BrewPage API",
-    "version": "2.126.1"
+    "version": "2.127.0"
   },
   "openapi": "3.1.0",
   "paths": {
