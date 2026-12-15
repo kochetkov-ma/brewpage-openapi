@@ -6,6 +6,10 @@ order: 5
 
 # Changelog
 
+## MCP 3.10.0 — a sign-in address
+
+Hosted server only: `https://brewpage.app/mcp/account` serves the same server and tools as `/mcp`, but a request without a BrewPage sign-in gets `401` with `WWW-Authenticate` and its own resource metadata. It is for clients that start OAuth only on that answer, such as Mistral Vibe; one grant works at both addresses and `/mcp` still works without sign-in. The Gemini CLI extension now connects the hosted server instead of the local package: if you used the local login, run `/mcp auth brewpage`. 13 tools; names, arguments and tool texts unchanged; the stdio server is unchanged.
+
 ## MCP 3.9.2 — `title` no longer stops a publish
 
 `publish` with `title` and HTML without a `<title>` publishes the content unchanged, and a notice says what names the page; before, the call was refused. Markdown, code and sites are published with `title` too, with a notice of what names that format. A `title` that differs from the HTML `<title>` is still refused before any write, as is `title` with `kind` `file`, `json` or `kv` or with `verbatim: false`; each refusal now names the next call. 13 tools; names, arguments and tool texts unchanged.

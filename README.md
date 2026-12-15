@@ -271,7 +271,7 @@ Local fallback (stdio, needs Node.js; the same tools): add to `~/Library/Applica
   "mcpServers": {
     "brewpage": {
       "command": "npx",
-      "args": ["-y", "brewpage-mcp@3.9.2"]
+      "args": ["-y", "brewpage-mcp@3.10.0"]
     }
   }
 }
@@ -286,7 +286,7 @@ The remote command above is the default. Sign in (recommended): type `/mcp`, pic
   "mcpServers": {
     "brewpage": {
       "command": "npx",
-      "args": ["-y", "brewpage-mcp@3.9.2"]
+      "args": ["-y", "brewpage-mcp@3.10.0"]
     }
   }
 }

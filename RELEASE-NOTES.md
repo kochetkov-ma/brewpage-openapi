@@ -1,5 +1,10 @@
 # Release Notes
 
+## MCP 3.10.0 — More apps can sign in
+
+- More AI apps, such as Mistral Vibe, can now sign in to your BrewPage account: connect them to `https://brewpage.app/mcp/account`.
+- The Gemini CLI extension now uses the hosted server; if you signed in with the old local login, run `/mcp auth brewpage` once.
+
 ## MCP 3.9.2 — A title no longer stops your page
 
 - When your assistant sends a title along with a page that has none of its own, the page is now published, and the answer says how to name it.
