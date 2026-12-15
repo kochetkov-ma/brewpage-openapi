@@ -66,7 +66,7 @@ DELETE /api/files/{ns}/{id}              → Delete file
 ```
 
 Limits: **5 MiB/file** (video **20 MiB**, **50 MiB** with a free profile's `X-Owner-Token`), **1,000 files/namespace**
-**Errors:** `400` file over its limit; `413` `VIDEO_TOO_LARGE` video over its limit (`accountUrl`: free sign-up that raises it), or request too large
+**Errors:** `400` file over its limit; `413` `VIDEO_TOO_LARGE` video over its limit (`accountUrl`: free sign-up that raises it); `413` without a code: request over 25 MiB, or 51 MiB with a free profile's `X-Owner-Token`
 
 ---
 
