@@ -474,10 +474,11 @@ async function listServer(t: TestContext, body: string, { gzip = false, redirect
   return { url: `${base}${redirect ? "/moved" : "/egress.json"}`, ca: join(dir, "cert.pem") };
 }
 
-/** Raw TCP source answering `responses[path]` verbatim, so status lines can be hostile. */
+/** Raw TCP source answering `responses[path]` verbatim, so status lines can be hostile; `/stalled` sends one byte and waits. */
 async function rawSource(t: TestContext, responses: Record<string, string | Buffer>) {
   const server = createTcpServer((socket) => socket.on("error", () => undefined).once("data", (data: Buffer) => {
     const path = data.toString().split(" ")[1];
+    if (path === "/stalled") return void socket.write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nA");
     socket.end(responses[path] ?? "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
   }));
   server.listen(0, "127.0.0.1");
@@ -948,10 +949,10 @@ for (const scenario of [
   });
 }
 
-/** Preload for the spawned server: the host `source.example` is served from loopback, past DNS and the address guard. */
+/** Preload for the spawned server: `source.example` is served from loopback, past DNS and the address guard; the 75 s limit fires after 0.3 s. */
 const sourceHost = (base: string) => `--import=data:text/javascript,${encodeURIComponent(`import http from "node:http"; import { syncBuiltinESMExports } from "node:module"; const send = http.request;
 http.request = (url, options, done) => url.hostname === "source.example" ? send(new URL(url.pathname, "${base}"), { ...options, lookup: undefined }, done) : send(url, options, done);
-syncBuiltinESMExports();`)}`;
+syncBuiltinESMExports(); const timeout = AbortSignal.timeout; AbortSignal.timeout = (ms) => timeout.call(AbortSignal, ms === 75000 ? 300 : ms);`)}`;
 const OVER_20 = "The file is over 20 MiB, the limit for this call.\nNext: With a connected BrewPage account and no ownerToken, one video can be up to 50 MiB; any other file up to 5 MiB.";
 const OVER_50 = "The file is over 50 MiB, the limit for this call.\nNext: One video can be up to 50 MiB; any other file up to 5 MiB.";
 const VIDEO = { kind: "file", url: "http://source.example/clip.mp4" };
@@ -962,6 +963,8 @@ for (const scenario of [
   { label: "signed-in publish with an ownerToken", bearer: "verified-fixture", tool: "publish", args: { ...VIDEO, ownerToken: "fixture-owner" }, refusal: `Failed to download file (refused): ${OVER_20}` },
   { label: "old publish_file without an account", tool: "publish_file", args: { url: VIDEO.url }, refusal: `Failed to upload file (source): ${OVER_20}` },
   { label: "signed-in publish", bearer: "verified-fixture", tool: "publish", args: VIDEO, refusal: `Failed to download file (refused): ${OVER_50}` },
+  { label: "signed-in publish from a stalled source", bearer: "verified-fixture", tool: "publish", args: { ...VIDEO, url: "http://source.example/stalled" },
+    refusal: "Failed to download file (refused): The source was too slow: the file did not arrive within 75 seconds.\nNext: A faster public link or a smaller file can work; the same link can also work later." },
   { label: "signed-in update", bearer: "verified-fixture", tool: "update_publication", args: { ...VIDEO, ...STORED }, refusal: `Failed to download file (refused): ${OVER_50}` },
   { label: "signed-in old publish_file", bearer: "verified-fixture", tool: "publish_file", args: { url: VIDEO.url }, refusal: `Failed to download file (refused): ${OVER_50}` },
 ] as Array<{ label: string; bearer?: string; tool: string; args: Record<string, unknown>; refusal: string }>) {
@@ -975,7 +978,7 @@ for (const scenario of [
     const { result } = await res.json() as { result: { isError: boolean; content: Array<{ text: string }> } };
     // THEN the refusal names the cap of this caller and nothing is uploaded.
     assert.deepEqual({ isError: result.isError, text: result.content[0].text, uploads: f.requests.filter(({ url }) => !url.endsWith("/session")).length },
-      { isError: true, text: scenario.refusal, uploads: 0 }, "only a verified account grant raises the cap");
+      { isError: true, text: scenario.refusal, uploads: 0 }, "the limits of this caller, and only a verified account grant raises them");
   });
 }
 

@@ -13,7 +13,7 @@ import { currentCall, HTML_ONLY_FAILURE, permitsHtmlOnly, RETIRED_TOOLS, TOOL_SE
 import { pageDataCommitted } from "./compact/page-data.js";
 import { bridgeChallenge, canUseBearerWithoutExplicitProof, challengeHeader, connectionRequired, createBridge,
   insufficientScope, invalidToken, MCP_PATH, SIGN_IN_PATH, signInHeader, toolAuthority, type AuthChallenge, type Bridge } from "./compact/auth.js";
-import { COMPACT_TOOL_NAMES, LEGACY_TOOL_NAMES, SourceTooLarge, type Scope } from "./compact/context.js";
+import { COMPACT_TOOL_NAMES, LEGACY_TOOL_NAMES, SourceTooLarge, SourceTooSlow, type Scope } from "./compact/context.js";
 import { createServer, OWNER_TOKEN_ENV, REMOTE, USER_AGENT, userAgentFor, type FailureReason } from "./tools.js";
 import { factAnswer, factText } from "./agent-answers.js";
 import { AGENT_HEADER, agentOf, linkOnlyAgent } from "./agents.js";
@@ -314,7 +314,10 @@ function sourceHop(url: URL, signal: AbortSignal, isBlocked: (address: string) =
         settle(() => resolve({ blob: new Blob(chunks, { type }) }));
       });
     });
-    req.setTimeout(SOURCE_IDLE_MS, () => req.destroy(new Error("Source download timed out.")));
+    req.setTimeout(SOURCE_IDLE_MS, () => {
+      settle(() => reject(new SourceTooSlow(SOURCE_IDLE_MS / 1000, true)));
+      req.destroy();
+    });
     req.on("error", (error) => settle(() => reject(error)));
     req.end();
   });
@@ -327,7 +330,9 @@ export async function fetchSourceSafely(url: string, isBlocked: (address: string
   const signal = abort ? AbortSignal.any([timeout, abort]) : timeout;
   let current = new URL(url);
   for (let hop = 0; ; hop++) {
-    const answer = await sourceHop(current, signal, isBlocked, limit.maxMib);
+    const answer = await sourceHop(current, signal, isBlocked, limit.maxMib).catch((error: unknown) => {
+      throw timeout.aborted && !abort?.aborted ? new SourceTooSlow(limit.timeoutMs / 1000) : error;
+    });
     if ("blob" in answer) return answer.blob;
     if (hop >= MAX_REDIRECTS) throw new Error("Source URL refused: more than 3 redirects.");
     current = new URL(answer.location, current);

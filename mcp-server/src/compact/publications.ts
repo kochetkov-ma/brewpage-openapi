@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { PUBLICATION_SEGMENTS as SEGMENTS, validatedAccountManagementUrl } from "./account-url.js";
 import { bridgeOutcomeUnknown } from "./auth.js";
-import { isClientAbort, SourceTooLarge, sourceTooLarge, type ApiAnswer, type BridgeInputs, type CompactContext, type PublicationKind, type Refusal, type Target } from "./context.js";
+import { isClientAbort, sourceRefusal, SourceTooLarge, SourceTooSlow, type ApiAnswer, type BridgeInputs, type CompactContext, type PublicationKind, type Refusal, type Target } from "./context.js";
 import { LAMBDA_NOTE, READ_NOTE, RECEIPT_NOTE, said, SAVE_ISSUED, TITLES_NOTE } from "./guidance.js";
 import { checkHtmlTitle, normalizeTitle } from "./html-title.js";
 import { publishSecret, secretItemAnswer, secretListPath, selectSecret, SECRET_MAX_VIEWS, SECRET_NOTE_MAX, SECRET_TTLS } from "./secret.js";
@@ -429,7 +429,7 @@ async function downloadSource(ctx: CompactContext, source: FileSource): Promise<
     return { file, filename };
   } catch (error) {
     if (isClientAbort(error)) throw error;
-    if (error instanceof SourceTooLarge) return sourceTooLarge(error, ctx.selfHosted !== undefined);
+    if (error instanceof SourceTooLarge || error instanceof SourceTooSlow) return sourceRefusal(error, ctx.selfHosted !== undefined);
     return { why: "The source download failed.", next: "Supply a public HTTP(S) file link that opens without sign-in." };
   }
 }

@@ -62,8 +62,17 @@ export class SourceTooLarge extends Error {
   }
 }
 
-/** The size refusal in plain words; a self-hosted copy has no account connection to offer. */
-export function sourceTooLarge({ message, maxMib }: SourceTooLarge, selfHosted: boolean): Refusal {
+/** Source download over its total time, or `idle`: no byte for that long. */
+export class SourceTooSlow extends Error {
+  constructor(seconds: number, idle = false) {
+    super(`The source was too slow: ${idle ? "it sent nothing for" : "the file did not arrive within"} ${seconds} seconds.`);
+  }
+}
+
+/** A size or time refusal in plain words; a self-hosted copy has no account connection to offer. */
+export function sourceRefusal(error: SourceTooLarge | SourceTooSlow, selfHosted: boolean): Refusal {
+  if (error instanceof SourceTooSlow) return { why: error.message, next: "A faster public link or a smaller file can work; the same link can also work later." };
+  const { message, maxMib } = error;
   const video = maxMib < 50 && !selfHosted ? "With a connected BrewPage account and no ownerToken, one video can be up to 50 MiB" : `One video can be up to ${maxMib} MiB`;
   return { why: message, next: `${video}; any other file up to 5 MiB.` };
 }
