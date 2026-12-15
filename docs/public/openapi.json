@@ -563,6 +563,16 @@
       "FileLimitsResponse": {
         "description": "File upload; maxFiles per namespace",
         "properties": {
+          "accountMaxVideoBytes": {
+            "description": "One video with an X-Owner-Token in a profile; that upload may exceed `requestMaxBytes`",
+            "format": "int64",
+            "type": "integer"
+          },
+          "accountMaxVideoBytesPerDay": {
+            "description": "All videos of one account per 24 hours, site videos included",
+            "format": "int64",
+            "type": "integer"
+          },
           "defaultTtlDays": {
             "format": "int32",
             "type": "integer"
@@ -584,17 +594,26 @@
             "type": "integer"
           },
           "maxVideoBytes": {
+            "description": "One video without an account",
+            "format": "int64",
+            "type": "integer"
+          },
+          "maxVideoBytesPerDay": {
+            "description": "All videos of one IP per 24 hours without an account, site videos included",
             "format": "int64",
             "type": "integer"
           }
         },
         "required": [
+          "accountMaxVideoBytes",
+          "accountMaxVideoBytesPerDay",
           "defaultTtlDays",
           "maxAudioBytes",
           "maxFileBytes",
           "maxFiles",
           "maxTtlDays",
-          "maxVideoBytes"
+          "maxVideoBytes",
+          "maxVideoBytesPerDay"
         ],
         "type": "object"
       },
@@ -6715,7 +6734,7 @@
     },
     "termsOfService": "https://brewpage.app/terms",
     "title": "BrewPage API",
-    "version": "2.127.0"
+    "version": "2.130.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -7483,6 +7502,16 @@
             },
             "description": "Upload refused"
           },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Video over 20 MB without an account or 50 MB with one (code: VIDEO_TOO_LARGE; accountUrl, when present: a free account raises the limit), or request too large (no code; the message names the limits)"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -7875,6 +7904,16 @@
               }
             },
             "description": "Old publication is read-only (code: OLD_PUBLICATION_READ_ONLY; publish anew via createUrl), or the same content is another file of this owner"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Video over 20 MB without an account or 50 MB with one (code: VIDEO_TOO_LARGE; accountUrl, when present: a free account raises the limit), or request too large (no code; the message names the limits)"
           },
           "422": {
             "content": {
@@ -18583,10 +18622,6 @@
       "name": "Namespace"
     },
     {
-      "description": "File hosting up to 5 MB per file (video 20 MB), 1000 files per namespace",
-      "name": "Files"
-    },
-    {
       "description": "Owner-only publication delivery settings",
       "name": "Hosting Management"
     },
@@ -18617,6 +18652,10 @@
     {
       "description": "Multi-file HTML site hosting via ZIP or folder upload",
       "name": "Sites"
+    },
+    {
+      "description": "File hosting up to 5 MB per file (video 20 MB, 50 MB with an account), 1000 files per namespace",
+      "name": "Files"
     },
     {
       "description": "Turn a BrewPage link into the publication behind it",
