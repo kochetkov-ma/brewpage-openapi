@@ -304,6 +304,8 @@ Claude Code plugin, run in Claude Code:
 
 `gemini extensions install https://github.com/kochetkov-ma/brewpage-openapi`
 
+The extension connects the hosted server and works without sign-in. To publish into your BrewPage account, run `/mcp auth brewpage` in Gemini CLI and confirm in the browser.
+
 ### Yandex Cloud
 
 Run your own copy of the MCP server on a Yandex Cloud VM with a Container Optimized Image: paste [`mcp-server/yandex-cloud/docker-compose.yaml`](mcp-server/yandex-cloud/docker-compose.yaml) as the VM's Docker Compose specification and connect `http://<vm-address>:3000/mcp`. It calls the public `https://brewpage.app` API. A self-hosted copy has no OAuth (that stays on `https://brewpage.app/mcp`, with nothing to deploy); it signs in to your profile by a link you approve on account.brewpage.app (or its code typed at account.brewpage.app/link), or with a Publish token pasted in the chat or set at deploy time. Access token, sign-in, sign-out and HTTPS: [self-hosting guide](mcp-server/yandex-cloud/README.md).
