@@ -48,7 +48,7 @@ Base URL: [`https://brewpage.app`](https://brewpage.app) (alias: [`https://brewd
 | **HTML** | HTML/Markdown page hosting | [`POST /api/html`](https://brewpage.app/swagger-ui/index.html#/HTML/createHtml), [`GET /api/html/{ns}/{id}`](https://brewpage.app/swagger-ui/index.html#/HTML/getHtml) |
 | **KV** | Key-value store (1000 keys/store) | [`PUT /api/kv/{ns}/{id}/{key}`](https://brewpage.app/swagger-ui/index.html#/KV/setKey), [`GET /api/kv/{ns}/{id}/{key}`](https://brewpage.app/swagger-ui/index.html#/KV/getKey) |
 | **JSON** | JSON document hosting | [`POST /api/json`](https://brewpage.app/swagger-ui/index.html#/JSON), [`GET /api/json/{ns}/{id}`](https://brewpage.app/swagger-ui/index.html#/JSON), `PUT /api/json/{ns}/{id}` |
-| **Files** | File hosting (5 MiB/file) | [`POST /api/files`](https://brewpage.app/swagger-ui/index.html#/Files), [`GET /api/files/{ns}/{id}`](https://brewpage.app/swagger-ui/index.html#/Files), [`DELETE /api/files/{ns}/{id}`](https://brewpage.app/swagger-ui/index.html#/Files) |
+| **Files** | File hosting (5 MiB/file; video 20 MiB, 50 MiB with a free profile) | [`POST /api/files`](https://brewpage.app/swagger-ui/index.html#/Files), [`GET /api/files/{ns}/{id}`](https://brewpage.app/swagger-ui/index.html#/Files), [`DELETE /api/files/{ns}/{id}`](https://brewpage.app/swagger-ui/index.html#/Files) |
 | **Sites** | Multi-file HTML site hosting | [`POST /api/sites`](https://brewpage.app/swagger-ui/index.html#/Sites), [`GET /api/sites/{ns}/{id}`](https://brewpage.app/swagger-ui/index.html#/Sites), [`GET /api/sites/{ns}/{id}/files/{filePath}`](https://brewpage.app/swagger-ui/index.html#/Sites), [`DELETE /api/sites/{ns}/{id}`](https://brewpage.app/swagger-ui/index.html#/Sites) |
 | **Gallery** | Public discovery or owner-scoped listing | [`GET /api/gallery`](https://brewpage.app/swagger-ui/index.html#/Gallery) |
 | **Hosting Management** | Owner-only delivery, access and publication actions | `GET/PATCH /api/{type}/{ns}/{id}/hosting`, `POST /api/{type}/{ns}/{id}/access/revoke`, `POST /api/{type}/{ns}/{id}/{visibility,password,manage-key,extend,rotate}` |
@@ -118,11 +118,14 @@ Limits depend on operation and visibility. Handle the running API's 429 response
 | KV value | 1 MiB | 1,000 keys/store |
 | JSON doc | 1 MiB | 10,000 docs/namespace |
 | File | 5 MiB | 1,000 files/ns |
+| Video file | 20 MiB; 50 MiB with a free profile's `X-Owner-Token` | 24-hour total: 64 MiB per IP without an account, 256 MiB per account |
 | Site | 20 MiB total uncompressed, 5 MiB/file | 200 files/site |
-| Request | 25 MiB per request | — |
+| Request | 25 MiB; 51 MiB for `POST` and `PUT /api/files` with a free profile's `X-Owner-Token` | — |
 | TTL | Up to 30 days without an account, up to 90 with a free profile; a default applies when `ttl` is omitted | — |
 
-Sizes are MiB; video uploads allow up to 20 MiB and audio up to 5 MiB. `GET /api/limits` returns the current values per type (`html`, `json`, `kv`, `files`, `sites`) and `profileMaxTtlDays`. Content over a resource limit answers `400` with a message naming the limit. KV key counts apply per store; JSON and file counts apply per namespace. The running deployment may apply different limits or owner-specific TTL caps. Eligible content may receive automatic TTL extensions; returned `expiresAt` describes the current expiry.
+Sizes are MiB; audio allows up to 5 MiB. `GET /api/limits` returns the current values per type (`html`, `json`, `kv`, `files`, `sites`) and `profileMaxTtlDays`. Content over a resource limit answers `400` with a message naming the limit.
+
+Video limits in `files` of `GET /api/limits`, in bytes: `maxVideoBytes` (one video without an account), `accountMaxVideoBytes` (one video with an `X-Owner-Token` in a free profile), `maxVideoBytesPerDay` and `accountMaxVideoBytesPerDay` (all videos in 24 hours, videos inside sites included). A video over the limit on `POST /api/files` or `PUT /api/files/{ns}/{id}` answers `413` with `code` `VIDEO_TOO_LARGE`; `accountUrl`, when present, is the free sign-up that raises the limit. Calls with a partner key keep 20 MiB per video and answer `400` above it (`413` when the request is over 25 MiB). The hosted MCP server publishes videos up to 20 MiB. KV key counts apply per store; JSON and file counts apply per namespace. The running deployment may apply different limits or owner-specific TTL caps. Eligible content may receive automatic TTL extensions; returned `expiresAt` describes the current expiry.
 
 ### Site Uploads
 
