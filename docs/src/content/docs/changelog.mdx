@@ -6,6 +6,10 @@ order: 5
 
 # Changelog
 
+## API contract 2.130.0 — larger videos with a free profile
+
+With an `X-Owner-Token` in a free profile you can now upload one video of up to 50 MiB to `POST /api/files` or `PUT /api/files/{ns}/{id}`, and up to 256 MiB of videos in 24 hours; without an account one video is up to 20 MiB, 64 MiB in 24 hours. `files` of `GET /api/limits` adds `accountMaxVideoBytes`, `maxVideoBytesPerDay` and `accountMaxVideoBytesPerDay`. Both operations declare `413`: `code` `VIDEO_TOO_LARGE` for a video over the limit (it was `400`), with `accountUrl` when a free account raises it, or no `code` when the whole request is too large. Partner-key calls keep 20 MiB and `400`; the hosted MCP server publishes videos up to 20 MiB. 86 paths and 117 operations, unchanged; Page data host 17 operations.
+
 ## MCP 3.10.0 — a sign-in address
 
 Hosted server only: `https://brewpage.app/mcp/account` serves the same server and tools as `/mcp`, but a request without a BrewPage sign-in gets `401` with `WWW-Authenticate` and its own resource metadata. It is for clients that start OAuth only on that answer, such as Mistral Vibe; one grant works at both addresses and `/mcp` still works without sign-in. The Gemini CLI extension now connects the hosted server instead of the local package: if you used the local login, run `/mcp auth brewpage`. 13 tools; names, arguments and tool texts unchanged; the stdio server is unchanged.
