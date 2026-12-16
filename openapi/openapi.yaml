@@ -361,10 +361,10 @@ components:
             Machine-readable reason, e.g. OWNER_AUTHORIZATION_FAILED, OWNER_TOKEN_REVOKED, OWNER_TOKEN_EXPIRED,
             ADMIN_TOKEN_REQUIRED, OLD_PUBLICATION_READ_ONLY, WRONG_RESOURCE_TYPE, PUBLICATION_UNAVAILABLE,
             ROTATE_LIMITED, TITLE_INVALID, RENAME_NEEDS_PROFILE (403: rename needs a free profile), BADGE_HIDDEN_LIMIT,
-            NOT_PUBLIC, NOT_PRIVATE, PUBLIC_COPY_EXISTS, MOVE_UNAVAILABLE, ENCRYPTED_CONTENT_NOT_ALLOWED (422: the page
-            decrypts its content in the browser; publish it unencrypted with X-Password, or send a secret with POST
-            /api/secrets), OBFUSCATED_CODE_NOT_ALLOWED (422: obfuscated code is not accepted; protect the page with
-            X-Password or share the link only with people you trust).
+            NOT_PUBLIC, NOT_PRIVATE, PUBLIC_COPY_EXISTS, UNPROTECTED_COPY_EXISTS, MOVE_UNAVAILABLE,
+            ENCRYPTED_CONTENT_NOT_ALLOWED (422: the page decrypts its content in the browser; publish it unencrypted
+            with X-Password, or send a secret with POST /api/secrets), OBFUSCATED_CODE_NOT_ALLOWED (422: obfuscated code
+            is not accepted; protect the page with X-Password or share the link only with people you trust).
           type: string
         createUrl:
           description: >-
@@ -374,7 +374,9 @@ components:
         error:
           type: string
         existing:
-          description: 'With PUBLIC_COPY_EXISTS: your public publication with the same content; open or edit it at link'
+          description: >-
+            With PUBLIC_COPY_EXISTS: your public publication with the same content; with UNPROTECTED_COPY_EXISTS: your
+            publication with the same content and no password; open or edit it at link
           oneOf:
             - $ref: '#/components/schemas/ExistingPublication'
         level:
@@ -440,7 +442,7 @@ components:
           description: Address of the publication, as in a publish answer
           type: string
         namespace:
-          description: Always public
+          description: public with PUBLIC_COPY_EXISTS; the refused publication's own namespace with UNPROTECTED_COPY_EXISTS
           type: string
         type:
           description: html, site or file
@@ -5289,7 +5291,7 @@ info:
     url: https://www.apache.org/licenses/LICENSE-2.0
   termsOfService: https://brewpage.app/terms
   title: BrewPage API
-  version: 2.130.0
+  version: 2.130.5
 openapi: 3.1.0
 paths:
   /api/domains:
@@ -12392,7 +12394,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: 'Old publication is read-only (code: OLD_PUBLICATION_READ_ONLY); publish anew via createUrl'
+          description: >-
+            UNPROTECTED_COPY_EXISTS: the password stays, because you already have the same content without a password at
+            existing.link; Old publication is read-only (code: OLD_PUBLICATION_READ_ONLY); publish anew via createUrl
         '429':
           content:
             application/json:

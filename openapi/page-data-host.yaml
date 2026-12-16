@@ -266,6 +266,14 @@ components:
           type: string
         error:
           type: string
+        limit:
+          description: >-
+            With STATE_QUOTA when this visitor, not the page, is full: the page setting (state) that was reached; absent
+            when the page is full, for files and for a limit set on one list
+          enum:
+            - maxDocsPerVisitor
+            - maxBytesPerVisitor
+          type: string
         maxBytes:
           description: 'With STATE_FILE_TOO_LARGE: the largest file this page takes, in bytes'
           type: integer
@@ -486,7 +494,7 @@ info:
   summary: What a published page's own script calls to save and read visitor entries and files.
   termsOfService: https://brewpage.app/terms
   title: BrewPage Page data host API
-  version: 2.130.0
+  version: 2.130.5
 openapi: 3.1.0
 paths:
   /_bp/lambda/v1/{name}:
@@ -947,7 +955,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: 'STATE_FILE_TOO_LARGE (maxBytes = the largest file this page takes); STATE_QUOTA: no room left on this page'
+          description: >-
+            STATE_FILE_TOO_LARGE (maxBytes = the largest file this page takes); STATE_QUOTA: no room left on this page,
+            or this visitor has uploaded as much as one visitor can here (the message says which)
         '415':
           content:
             application/json:
@@ -1240,7 +1250,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: 'STATE_TOO_LARGE: larger than storageMaxBytes; STATE_QUOTA: no room left on this page'
+          description: >-
+            STATE_TOO_LARGE: larger than storageMaxBytes; STATE_QUOTA: no room left on this page, or this visitor has
+            saved as much as one visitor can here (the message says which)
         '422':
           content:
             application/json:
