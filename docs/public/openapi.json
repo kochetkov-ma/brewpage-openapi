@@ -5504,6 +5504,14 @@
           "usage": {
             "$ref": "#/components/schemas/StateAmount",
             "description": "Entries, files and their bytes stored on this publication"
+          },
+          "visitorLimitReached": {
+            "description": "Visitors could not save more entries at maxDocsPerVisitor in the last 7 days; absent otherwise or once it is raised",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StateVisitorLimitReached"
+              }
+            ]
           }
         },
         "required": [
@@ -5959,6 +5967,25 @@
         "required": [
           "count",
           "scope"
+        ],
+        "type": "object"
+      },
+      "StateVisitorLimitReached": {
+        "properties": {
+          "at": {
+            "description": "Last refused save (at most one mark per UTC day)",
+            "format": "date-time",
+            "type": "string"
+          },
+          "limit": {
+            "description": "Entries each visitor may keep (maxDocsPerVisitor) when it was refused",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "at",
+          "limit"
         ],
         "type": "object"
       },
@@ -6734,7 +6761,7 @@
     },
     "termsOfService": "https://brewpage.app/terms",
     "title": "BrewPage API",
-    "version": "2.130.5"
+    "version": "2.130.7"
   },
   "openapi": "3.1.0",
   "paths": {
