@@ -1,0 +1,126 @@
+---
+title: Strands Agents
+description: Connect a Strands agent to the BrewPage MCP server with MCPClient, publish its output and get back a link
+order: 4
+---
+
+# Strands Agents
+
+Last updated: 2026-12-19
+
+A [Strands](https://strandsagents.com) agent can publish what it writes as a web page and answer with the link. It connects to the hosted [BrewPage MCP server](/brewpage-openapi/mcp-server/) at `https://brewpage.app/mcp` with the `MCPClient` class of the Strands Python SDK. The transport is Streamable HTTP; no BrewPage account or API key is needed.
+
+> **Published content is public at its link.** Anyone who has the link can open the page. Do not let an agent publish secrets or personal data.
+
+## Install
+
+Python 3.10 or newer:
+
+```bash
+pip install 'strands-agents[gemini]==1.70.0'
+export GEMINI_API_KEY=your-key
+```
+
+The example uses Google Gemini; the key is for the model, not for BrewPage. Any [Strands model provider](https://strandsagents.com/docs/user-guide/sdk/model-providers/) that supports tool calls can take its place.
+
+## Connect
+
+```python
+from strands.tools.mcp import MCPClient
+
+brewpage = MCPClient(
+    url="https://brewpage.app/mcp",
+    tool_filters={"allowed": ["publish"]},
+)
+```
+
+With `url`, `MCPClient` builds the Streamable HTTP transport itself. `tool_filters` gives the agent only the tools you name; leave it out to load every tool in the [compact tool reference](/brewpage-openapi/mcp-server/#compact-tool-reference).
+
+## Publish a report
+
+Save as `publish_report.py`:
+
+```python
+import os
+
+from strands import Agent
+from strands.models.gemini import GeminiModel
+from strands.tools.mcp import MCPClient
+
+brewpage = MCPClient(
+    url="https://brewpage.app/mcp",
+    tool_filters={"allowed": ["publish"]},
+)
+
+model = GeminiModel(
+    client_args={"api_key": os.environ["GEMINI_API_KEY"]},
+    model_id="gemini-flash-latest",
+)
+
+with brewpage:
+    agent = Agent(
+        model=model,
+        tools=brewpage.list_tools_sync(),
+        system_prompt=(
+            "Write the requested report in Markdown and publish it once with the publish tool "
+            "(format markdown, ttlDays 1). Then answer with two lines, copied exactly from the "
+            "tool result: 'Page: <link>' and 'Manage (private): <management link>'."
+        ),
+        callback_handler=None,
+    )
+    result = agent("Write a short report on three uses of a JSON file with a stable URL.")
+
+print(result)
+```
+
+Run it:
+
+```bash
+python publish_report.py
+```
+
+The answer has the page link to share and the management link to keep:
+
+```text
+Page: https://brewpage.app/<namespace>/<id>
+Manage (private): <management link>
+```
+
+`publish` also takes HTML, a multi-file site (`kind: "site"`), JSON or a file from a public URL. [All tools and arguments](/brewpage-openapi/mcp-server/#compact-tool-reference).
+
+## What is public
+
+- **By default** a page is unlisted: it is not in the BrewPage gallery or sitemap, but anyone with the link can open it.
+- **With `public: true`** the page is also listed in the gallery and sitemap, so search engines and AI search can find it.
+- **With `password`** readers must enter the password first.
+
+`ttlDays` sets how long the page stays: up to 30 days without an account, up to 90 with a free profile. A default applies when it is omitted.
+
+## Update or delete a page
+
+Open the management link in a browser to edit or delete the page, or pass the link to a tool as `manageUrl`. Whoever has the management link can change or delete the page, so never post it publicly. The publish result, which the model reads, contains it together with the owner token: keep agent logs and traces private too.
+
+Delete from Python, without a model call:
+
+```python
+from strands.tools.mcp import MCPClient
+
+with MCPClient(url="https://brewpage.app/mcp") as brewpage:
+    result = brewpage.call_tool_sync(
+        tool_use_id="delete-report",
+        name="delete_publication",
+        arguments={"manageUrl": "<management link>"},
+    )
+
+print(result["status"])  # success
+```
+
+To let the agent do it, add `update_publication` and `delete_publication` to `tool_filters`.
+
+## Links
+
+- [BrewPage MCP server](/brewpage-openapi/mcp-server/): every tool, sign-in and other clients
+- [Strands: Use MCP tools](https://strandsagents.com/docs/user-guide/sdk/tools/mcp-tools/)
+- Questions: [info@brewpage.app](mailto:info@brewpage.app)
+
+Tested 2026-12-19 with `strands-agents` 1.70.0, `mcp` 2.3.0 and Python 3.13.
