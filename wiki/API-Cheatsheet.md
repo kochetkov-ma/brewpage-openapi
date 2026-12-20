@@ -162,7 +162,7 @@ Limits depend on operation and visibility. Handle `429` and any `Retry-After` he
 | JSON doc | 1 MiB | 10,000 docs/namespace |
 | File | 5 MiB | 1,000 files/ns |
 | Video file | 20 MiB; 50 MiB with a free profile | 24-hour total: 64 MiB per IP without an account, 256 MiB per account |
-| Site | 20 MiB total, 5 MiB/file | 300 files/site |
+| Site | 20 MiB total, 5 MiB/file (videos 20 MiB) | 300 files/site |
 | Request | 25 MiB; 51 MiB for a file upload with a free profile | — |
 | TTL | Up to 30 days without an account, up to 90 with a free profile; a default applies when `ttl` is omitted | — |
 

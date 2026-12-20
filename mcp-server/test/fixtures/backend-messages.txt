@@ -107,7 +107,7 @@ limit must be 1-X1.
 cursor must be the next value of an earlier page.
 Publishing refused: hiding, removing or changing the BrewPage badge is not allowed. Remove the CSS or script that targets the badge and publish again. Signed in, you can turn the badge off on up to 5 publications.
 Encrypted pages are not accepted: content that is encrypted inside the page and decrypted in the browser cannot be checked, so it is not published. To protect a page, publish it unencrypted and use BrewPage's own page password: send the X-Password header with the publish request, or fill in Password under More settings when you publish; readers enter it before the page opens. To send a secret, create a one-time secret link instead: https://brewpage.app/one-time-secret (API: POST /api/secrets). Help: https://brewpage.app/help
-Obfuscated code is not accepted: this page was not published. To keep a page private, protect it with a password (Password under More settings when you publish, or the X-Password header in the API), or share the link only with people you trust.
+Obfuscated code is not accepted: this page was not published. Publish readable source code instead. To keep a page private, protect it with a password (Password under More settings when you publish, or the X-Password header in the API), or share the link only with people you trust.
 Not found or expired. Publish a new copy with POST /api/X1.
 Wrong type: this id is X1. Use X1 X1.
 Unsupported Accept header. Send Accept: X1 (or */*).
@@ -219,11 +219,11 @@ File type could not be determined; give the file a supported extension
 Bytes are not text (NUL or control bytes). Save text as UTF-8 or UTF-16 with a BOM; upload binaries under their real type.
 Too many partner requests; retry later.
 The archive expands past its X1 archive expansion limit, skipped system files included. Remove unneeded files such as __MACOSX/ and re-create the ZIP.
-File 'X1' is over X1; sites allow at most X1 per file. Shrink or remove it and try again.
+File 'X1' is over X1; sites allow at most X1 per file (videos X1). Shrink or remove it and try again.
 Site files add up to more than X1 uncompressed; sites allow at most X1 in total. Remove some files and try again.
 The archive has more than X1 files; sites allow at most X1 files (system files such as .DS_Store don't count). Remove some files and try again.
 Invalid path: 'X1' contains '..'; use paths relative to the site folder.
-File 'X1' is X1; sites allow at most X1 per file. Shrink or remove it and try again.
+File 'X1' is X1; sites allow at most X1 per file (videos X1). Shrink or remove it and try again.
 Site files add up to X1; sites allow at most X1 in total. Remove some files and try again.
 No HTML file found in upload. X1 Add an .html page, or publish the code as text via POST /api/html.
 This site serves a file named lambda.js or with the same bytes as `lambda`, so `lambda` alone would publish your server code: send the site files again together with `lambda` (that file is then left out), or rename or change the file.

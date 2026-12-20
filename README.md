@@ -38,7 +38,7 @@ No signup or API key required for creation. Use the exact returned primary HTTPS
 Key characteristics:
 
 - **HTML and Markdown pages** -- publish raw HTML or Markdown rendered to styled HTML, up to 5 MiB, with instant short URLs.
-- **Multi-file sites** -- upload a ZIP archive or individual files (up to 300 files, 5 MiB per file, 20 MiB total; current values at `GET /api/limits`) and get a fully served static site.
+- **Multi-file sites** -- upload a ZIP archive or individual files (up to 300 files, 5 MiB per file (videos 20 MiB), 20 MiB total; current values at `GET /api/limits`) and get a fully served static site.
 - **Key-value store** -- KV pairs addressed by namespace/store ID, up to 1,000 keys per store, mutable in place via the owner token.
 - **JSON documents** -- store and retrieve arbitrary JSON, up to 1 MiB per document, 10,000 documents per namespace.
 - **File hosting** -- upload any safe file type (images, PDFs, video, audio, archives, code), up to 5 MiB (video 20 MiB, or 50 MiB with a free profile: its `X-Owner-Token` on REST, the connected account on MCP), with inline preview.
@@ -100,7 +100,7 @@ Open `link` in any browser -- no further steps required.
 | **Key-value store** | Named key-value pairs addressed by namespace/store ID | 1,000 keys/store |
 | **JSON documents** | Store and retrieve arbitrary JSON with owner-scoped listing | 1 MiB, 10,000 docs/namespace |
 | **Files** | Upload files with automatic MIME detection and inline preview | 5 MiB (video 20 MiB, 50 MiB with a free profile), 1,000 files/namespace |
-| **Sites** | Multi-file HTML sites via ZIP or individual files | 20 MiB total, 300 files, 5 MiB/file, TTL up to 30 days (90 with a free profile) |
+| **Sites** | Multi-file HTML sites via ZIP or individual files | 20 MiB total, 300 files, 5 MiB/file (videos 20 MiB), TTL up to 30 days (90 with a free profile) |
 
 Creation returns a primary link and owner token. Keep the token for management and share the link exactly. Password-protected publications are never listed. TTL and supported inputs vary by operation.
 
