@@ -1,7 +1,15 @@
 # Release Notes
 
+## MCP 3.12.1 — Clear answers when a page is gone or needs its owner
+
+- When a link does not open or a page was deleted, your AI app gets a clear answer instead of an error, with the same explanation as before.
+- When a change needs the page's owner token, management link or your account, the answer says so plainly instead of reporting an error.
+- One sign-in now also covers Page data and custom domains, so your AI app no longer asks again the first time it reads visitor answers or connects a domain.
+- The local server stays fast over long sessions on Node.js 20 and 22.
+
 ## MCP 3.12.0 — Clear answers when a page is gone or needs its owner
 
+- Not published to npm; its changes ship in 3.12.1.
 - When a link does not open or a page was deleted, your AI app gets a clear answer instead of an error, with the same explanation as before.
 - When a change needs the page's owner token, management link or your account, the answer says so plainly instead of reporting an error.
 - One sign-in now also covers Page data and custom domains, so your AI app no longer asks again the first time it reads visitor answers or connects a domain.

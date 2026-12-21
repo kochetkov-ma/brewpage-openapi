@@ -1,6 +1,6 @@
 {
   "name": "brewpage",
-  "version": "3.12.0",
+  "version": "3.12.1",
   "description": "Publish HTML, Markdown, sites, KV, JSON and files on BrewPage; get a shareable link. Pages can save visitor answers (forms, polls) with Page data.",
   "mcpServers": {
     "brewpage": {
