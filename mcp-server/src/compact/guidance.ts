@@ -5,10 +5,10 @@ export type NotDoneOutcome = "not_found" | "owner_proof_needed";
 /** Definitive refusal of a valid call as a result, not a tool error: the failure text as it was, why and next as guidance. */
 export const notDone = (text: string, outcome: NotDoneOutcome, guidance: string): ToolAnswer =>
   ({ content: [{ type: "text", text }], structuredContent: { done: false, outcome, guidance } });
-/** A 404 the caller can change: another type at `resourceUrl`, or a feature that is off for now; these stay tool errors. */
+/** A 404 that is no dead link: another type at `resourceUrl`, a feature off for now, a page without server code; these stay tool errors. */
 export const fixableMiss = (data: unknown): boolean => {
   const code = typeof data === "object" && data !== null ? (data as { code?: unknown }).code : undefined;
-  return code === "WRONG_RESOURCE_TYPE" || code === "FEATURE_DISABLED";
+  return code === "WRONG_RESOURCE_TYPE" || code === "FEATURE_DISABLED" || code === "LAMBDA_NOT_FOUND";
 };
 /** True for a tool error and for a guided answer: the call did not do what it asked. */
 export const notDoneOrFailed = (answer: ToolAnswer): boolean => answer.isError === true || answer.structuredContent?.done === false;
