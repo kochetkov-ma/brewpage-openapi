@@ -29,7 +29,7 @@ export function classifyClient(egress: Egress, userAgent: string): ClientClass {
 
 /** Bounded outcome label from the request log outcome. */
 export function outcomeClass(outcome: string | number | null | undefined): string {
-  return outcome === "ok" || outcome === "guided" || outcome === "tool_error" || outcome === "client_closed" ? outcome : "error";
+  return typeof outcome === "string" && OUTCOMES.includes(outcome) ? outcome : "error";
 }
 
 /** Client-written word as a label: lower-case letters with `_` or `-`, at most 32 chars and 24 distinct values, else `other`. */

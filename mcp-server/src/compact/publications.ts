@@ -568,7 +568,7 @@ export function registerPublications(ctx: CompactContext): void {
       return ctx.refuse("publish", { why: "`requireAccount` needs the account connection without an explicit owner token.", next: "Connect BrewPage in this client and pass requireAccount=true.",
         code: "require_account_unsigned" });
     }
-    const options ={ namespace, ttlDays, password, deliveryMode, tags, state, domain, linkName, lambda };
+    const options = { namespace, ttlDays, password, deliveryMode, tags, state, domain, linkName, lambda };
     const selectedToken = ctx.authority === "unsigned" ? ctx.ownerToken(ownerToken) : undefined;
     const token = selectedToken?.token;
     const proof: Record<string, string> = token ? { "X-Owner-Token": token } : {};

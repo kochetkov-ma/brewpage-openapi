@@ -26,10 +26,10 @@ const RETIRED_TOOLS: Record<string, [string, string]> = {
   set_visibility: ["set_publication", "same arguments"], set_badge: ["set_publication", "`hidden` is now `badgeHidden`"],
   set_title: ["set_publication", "same arguments"], update_hosting: ["set_publication", "same arguments"],
 };
-/** Answer text as the server ends it for a call by `tool`: an old name adds its note as the last line. */
 /** JSON form: an absent field and an undefined one read the same. */
 const json = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
 
+/** Answer text as the server ends it for a call by `tool`: an old name adds its note as the last line. */
 function noted(tool: string, text: string): string {
   const retired = RETIRED_TOOLS[tool];
   return retired ? `${text}\nNote: ${tool} is now ${retired[0]} (${retired[1]}); the old name still works.` : text;
