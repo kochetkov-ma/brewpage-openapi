@@ -1,5 +1,10 @@
 # Release Notes
 
+## API contract 2.131.22 — 2026-12-21
+
+- Synced from the integration-tested contract of brewpage-app release v2.131.22 (source `6daf45b53bbd1a3178e636ee2a41eb450afe81c8`, the tag), clean tree. 86 paths and 117 operations, unchanged; Page data host 17 operations.
+- To remove your own publication, send `POST /api/reports` with `category` `cannot_delete` and `reporterEmail`, plus details proving it is yours; other categories never remove a page on an authorship claim, and a request without an email is not accepted.
+
 ## MCP 3.11.0 — Videos up to 50 MiB with your account
 
 - Connect your BrewPage account in your AI app and ask it to publish a video from a link: one video can now be up to 50 MiB. Without an account it is up to 20 MiB, as before.

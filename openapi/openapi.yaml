@@ -3424,7 +3424,9 @@ components:
     ReportRequest:
       properties:
         category:
-          description: Abuse category
+          description: >-
+            Abuse category. To remove your own publication use cannot_delete with reporterEmail; other categories never
+            remove a page on an authorship claim
           enum:
             - cannot_delete
             - spam
@@ -3442,7 +3444,9 @@ components:
           description: Full URL of the reported resource on brewpage.app or brewdata.app
           type: string
         reporterEmail:
-          description: 'Reporter email for follow-up: optional, required (400 EMAIL_REQUIRED) when category is cannot_delete'
+          description: >-
+            Reporter email for follow-up: optional, required (400 EMAIL_REQUIRED) when category is cannot_delete; a
+            request to remove your own publication without a valid email is not accepted
           type:
             - string
             - 'null'
@@ -5312,7 +5316,7 @@ info:
     url: https://www.apache.org/licenses/LICENSE-2.0
   termsOfService: https://brewpage.app/terms
   title: BrewPage API
-  version: 2.131.14
+  version: 2.131.22
 openapi: 3.1.0
 paths:
   /api/domains:
