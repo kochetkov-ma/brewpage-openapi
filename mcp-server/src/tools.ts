@@ -946,6 +946,11 @@ function guided(answer: ToolAnswer, notes: readonly string[]): ToolAnswer {
 const linkOnlyNotes = (notes: readonly string[], answer: ToolAnswer): readonly string[] =>
   notDoneOrFailed(answer) || answer.structuredContent?.listed === true ? [] : notes;
 
+// One instance each per process: Node 22 keeps every used instance and walks them on each async step, so per-server ones slow every later call.
+const requestAbort = new AsyncLocalStorage<AbortSignal>();
+/** The running call's declared argument names, and whether its failure was reported yet. */
+const callFacts = new AsyncLocalStorage<{ facts: FailureDetail; reported: boolean }>();
+
 /** Fresh server with the profile's tools; stdio builds one, stateless HTTP one per request. */
 export function createServer(options: ServerOptions = {}): McpServer {
   const baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -968,9 +973,6 @@ export function createServer(options: ServerOptions = {}): McpServer {
   const facts = (name: string, answer: ToolAnswer) => options.linkOnlyAgent && !answer.isError && name !== "get_guide" ? factAnswer(answer) : answer;
   const noted = (lines: readonly string[]) => options.linkOnlyAgent ? lines.map(factText) : lines;
   const planned = (name: string, args: Record<string, unknown>) => linkOnly ? linkOnlyPlan(name, args) : { args, notes: [] };
-  const requestAbort = new AsyncLocalStorage<AbortSignal>();
-  /** The running call's declared argument names, and whether its failure was reported yet. */
-  const callFacts = new AsyncLocalStorage<{ facts: FailureDetail; reported: boolean }>();
   /** The one way a failure leaves the server: once per call, with the call's declared names. */
   const report = (reason: FailureReason, detail?: FailureDetail) => {
     const call = callFacts.getStore();
