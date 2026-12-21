@@ -1,5 +1,13 @@
 # Release Notes
 
+## API contract 2.133.0 — 2026-12-22
+
+- Synced from the integration-tested contract of brewpage-app release v2.133.0 (source `d7cd76cb90fe49f21d37dfd29cc03bd3c08957bb`, the tag), clean tree. 86 paths and 117 operations, unchanged; Page data host 17 operations.
+- A public page or site that is not ready yet answers `503` with `code` `PUBLICATION_OPENS_SOON` and `Retry-After: 15`: it opens in about a minute, so read it again then. It answered `410` before; `410` now means it is gone.
+- `422` `OBFUSCATED_CODE_NOT_ALLOWED` says what to do next: for a page, try again later and write to info@brewpage.app if it is refused again; for server code, send readable source.
+- When `POST /api/html` or `POST /api/files` reaches its limit, the `429` message adds that many files can go up as one site: a ZIP with an `index.html`.
+- Connecting a domain that isn't registered yet (`400` `DOMAIN_NOT_REGISTERED`) now also names a free option: a brewpage.app link name for a public page in your profile.
+
 ## MCP 3.12.1 — Clear answers when a page is gone or needs its owner
 
 - When a link does not open or a page was deleted, your AI app gets a clear answer instead of an error, with the same explanation as before.

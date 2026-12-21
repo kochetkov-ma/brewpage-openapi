@@ -7,7 +7,7 @@ Custom domains need a free BrewPage profile: sign in at X1, press Add existing t
 This profile already uses all X1 custom domains. Remove or move one.
 This token is in several profiles. Set the domain with a profile token of the profile that should hold it.
 Adding custom domains is paused for now. Try again later.
-X1 isn't registered yet. Buy it from a domain registrar first, then X1. Just bought it? Try again in a few minutes.
+X1 isn't registered yet. Use a free option: a brewpage.app link name for a public page in your profile. Or buy the domain from a registrar first, then add it here. Just bought it? Try again in a few minutes.
 Checked a moment ago. Try again in X1 seconds.
 The DNS records are found and the HTTPS certificate is being issued; nothing to change. Read X1 until status is active, usually within 30 minutes.
 The DNS records are verified; nothing to change. Read X1 until serving is true.
@@ -107,7 +107,7 @@ limit must be 1-X1.
 cursor must be the next value of an earlier page.
 Publishing refused: hiding, removing or changing the BrewPage badge is not allowed. Remove the CSS or script that targets the badge and publish again. Signed in, you can turn the badge off on up to 5 publications.
 Encrypted pages are not accepted: content that is encrypted inside the page and decrypted in the browser cannot be checked, so it is not published. To protect a page, publish it unencrypted and use BrewPage's own page password: send the X-Password header with the publish request, or fill in Password under More settings when you publish; readers enter it before the page opens. To send a secret, create a one-time secret link instead: https://brewpage.app/one-time-secret (API: POST /api/secrets). Help: https://brewpage.app/help
-Obfuscated code is not accepted: this page was not published. Publish readable source code instead. To keep a page private, protect it with a password (Password under More settings when you publish, or the X-Password header in the API), or share the link only with people you trust.
+This page was not accepted: the automatic check could not approve it, so it was not published. Try again later. If it is refused again, contact us: info@brewpage.app.
 Not found or expired. Publish a new copy with POST /api/X1.
 Wrong type: this id is X1. Use X1 X1.
 Unsupported Accept header. Send Accept: X1 (or */*).
@@ -279,3 +279,7 @@ schedule.example.org points elsewhere: replace its CNAME record with the CNAME r
 The HTTPS certificate could not be issued. Make sure exactly the DNS records in records[] exist exactly as given (at Cloudflare set Proxy status to DNS only). Then call POST /api/domains/schedule.example.org/check once and read GET /api/domains/schedule.example.org until status is active.
 The DNS records broke after going live; the domain is still served until 2026-12-30T10:00:00Z, then disconnected. Restore exactly the DNS records in records[] at the DNS provider. Then call POST /api/domains/schedule.example.org/check once and read GET /api/domains/schedule.example.org until status is active.
 Delete the AAAA record of schedule.example.org listed in records[]: it points elsewhere. Then call POST /api/domains/schedule.example.org/check once and read GET /api/domains/schedule.example.org until status is active.
+Custom domain not set: X1 isn't registered yet. Use a free option: a brewpage.app link name for a public page in your profile. Or buy the domain from a registrar first, then set it with PUT /api/publications/X1/X1/X1/domain. Just bought it? Try again in a few minutes.
+Obfuscated server code is not accepted: nothing was published. Send readable source code instead.
+Rate limited. Retry after X1 s. Many files can go up as one site: a ZIP with an index.html. A free account gets higher limits: X1
+This page opens in about a minute.

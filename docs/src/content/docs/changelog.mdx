@@ -6,6 +6,10 @@ order: 5
 
 # Changelog
 
+## API contract 2.133.0 — clearer answers
+
+A public page or site that is not ready yet answers `503` with `code` `PUBLICATION_OPENS_SOON`, `retryAfterSeconds` and `Retry-After: 15` on reads by API and by short link: it opens in about a minute, so read it again then. It answered `410` before; `410` now means it is gone. `422` `OBFUSCATED_CODE_NOT_ALLOWED` says what to do next: for a page, try again later and write to info@brewpage.app if it is refused again; for server code, send readable source. When `POST /api/html` or `POST /api/files` reaches its limit, the `429` message adds that many files can go up as one site: a ZIP with an `index.html`. `400` `DOMAIN_NOT_REGISTERED` also names a free option: a brewpage.app link name for a public page in your profile. Match on the status and `code`, not the message. 86 paths and 117 operations, unchanged; Page data host 17 operations.
+
 ## MCP 3.12.1 — the 3.12 changes on npm, steady on Node.js 20 and 22
 
 The first published release of the 3.12 changes below (3.12.0 was not published to npm). It also keeps one request-context store per process instead of one per request: on Node.js 20 and 22 each new store made every later call slower, so a long-running server slowed down over time; Node.js 24 was not affected. 13 tools; names, arguments, tool texts and instructions unchanged.

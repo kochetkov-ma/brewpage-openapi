@@ -1584,7 +1584,8 @@ const AMBIGUOUS_NOTICE = { code: "domain-profile-ambiguous",
   message: "Custom domain not set: this token is in several profiles. Set the domain with a profile token of the profile that should hold it." };
 const NOT_ELIGIBLE_NOTICE = { code: "domain-not-eligible", message: "Custom domain not set: not available with a password. Remove the password to use a custom domain." };
 const NOT_REGISTERED_NOTICE = { code: "domain-not-registered", message: "Custom domain not set: example.com isn't registered yet. " +
-  "Buy it from a domain registrar first, then set it with PUT /api/publications/html/public/aBcDeFgHiJ/domain." };
+  "Use a free option: a brewpage.app link name for a public page in your profile. Or buy the domain from a registrar first, " +
+  "then set it with PUT /api/publications/html/public/aBcDeFgHiJ/domain. Just bought it? Try again in a few minutes." };
 const NOT_REGISTERED_NEXT = "The domain is not registered yet: ask the user to buy it from a domain registrar first (BrewPage does not sell domains), " +
   "or check its spelling;";
 const RESTRICTED_NOTICE = { code: "domain-account-restricted", message: "Custom domain not set: this profile cannot add domains now." };

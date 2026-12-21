@@ -363,8 +363,9 @@ components:
             ROTATE_LIMITED, TITLE_INVALID, RENAME_NEEDS_PROFILE (403: rename needs a free profile), BADGE_HIDDEN_LIMIT,
             NOT_PUBLIC, NOT_PRIVATE, PUBLIC_COPY_EXISTS, UNPROTECTED_COPY_EXISTS, MOVE_UNAVAILABLE,
             ENCRYPTED_CONTENT_NOT_ALLOWED (422: the page decrypts its content in the browser; publish it unencrypted
-            with X-Password, or send a secret with POST /api/secrets), OBFUSCATED_CODE_NOT_ALLOWED (422: obfuscated code
-            is not accepted; protect the page with X-Password or share the link only with people you trust).
+            with X-Password, or send a secret with POST /api/secrets), OBFUSCATED_CODE_NOT_ALLOWED (422: the automatic
+            check could not approve the page; try again later, refused again: write to info@brewpage.app; server code:
+            send readable source).
           type: string
         createUrl:
           description: >-
@@ -5316,7 +5317,7 @@ info:
     url: https://www.apache.org/licenses/LICENSE-2.0
   termsOfService: https://brewpage.app/terms
   title: BrewPage API
-  version: 2.131.22
+  version: 2.133.0
 openapi: 3.1.0
 paths:
   /api/domains:
