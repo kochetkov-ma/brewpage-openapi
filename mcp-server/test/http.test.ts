@@ -11,10 +11,12 @@ import { EventEmitter, once } from "node:events";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { ACCOUNT_SOURCE, fetchSourceSafely, isBlockedSource, Pool, RequestSlot, STANDARD_SOURCE } from "../dist/http.js";
 import { COMPACT_TOOL_NAMES, LEGACY_TOOL_NAMES } from "../dist/compact/context.js";
-import { COMPACT_INSTRUCTIONS } from "../dist/tools.js";
+import { COMPACT_INSTRUCTIONS, createServer as createMcpServer } from "../dist/tools.js";
 
 const PACKAGE_VERSION = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
 const HTTP_ENTRY = fileURLToPath(new URL("../dist/http.js", import.meta.url));
@@ -1417,3 +1419,47 @@ for (const scenario of [
       { count: scenario.actions, signIn: scenario.mode === "standalone", instructions: scenario.instructions }, `${scenario.label} account catalog`);
   });
 }
+
+/** sha256 of every served instructions text and tools/list below, as the v3.11.0 build serves them. */
+const CATALOG_DIGEST_3_11_0 = "bec8712d9841641b3336a85840f620dcdc343a6f9f8d03ad3095c9bfa0bb9eed";
+
+test("instructions and tools/list stay byte-identical to 3.11.0 for every catalog, address and caller", { timeout: 30_000 }, async (t) => {
+  // GIVEN the hosted entry with Anthropic egress and a bridge that verifies one grant, plus the stdio server in process.
+  const f = await fixture(t, undefined, { catalog: "", shared: "160.79.104.0/21", bridgeSecret: "mock-internal-service",
+    respond: () => ({ status: 200, body: { scopes: ["publications:read", "publications:write", "account:read"] } }) });
+  const callers = [{ "X-Forwarded-For": "160.79.104.10", "User-Agent": "Claude-User" }, { "X-Forwarded-For": "203.0.113.9", "User-Agent": "claude-code/2.1.0" },
+    { "X-Forwarded-For": "203.0.113.9", "User-Agent": "openai-mcp/1.0.0" }, { "X-Forwarded-For": "203.0.113.9", "User-Agent": "node" }];
+  const selections = [{}, { "BrewPage-Tool-Selection": "legacy" }, { "BrewPage-Tool-Selection": "publish_html" }];
+  const signed = [{ path: "/mcp", token: {} }, { path: "/mcp/account", token: { Authorization: "Bearer fixture-grant" } }];
+  const digest = createHash("sha256");
+  const counts: number[] = [];
+  const add = (instructions: unknown, list: { tools: unknown[] }) => {
+    counts.push(list.tools.length);
+    digest.update(`${JSON.stringify([instructions, list])}\n`);
+  };
+  // WHEN each caller initializes and lists tools on each catalog and address.
+  for (const caller of callers) for (const selection of selections) for (const { path, token } of signed) {
+    const headers = { ...caller, ...selection, ...token };
+    const init = await (await f.post(headers, "POST", JSON.stringify(INITIALIZE), path)).json();
+    const list = await (await f.post(headers, "POST", TOOLS_LIST, path)).json();
+    add(init.result.instructions, list.result);
+  }
+  for (const options of [{}, { catalog: "legacy" as const }, { ownerToken: "A".repeat(32) }]) {
+    const [clientPipe, serverPipe] = InMemoryTransport.createLinkedPair();
+    const server = createMcpServer(options);
+    t.after(() => server.close());
+    const replies: unknown[] = [];
+    clientPipe.onmessage = (message) => void replies.push(message);
+    await server.connect(serverPipe);
+    await clientPipe.start();
+    await clientPipe.send({ jsonrpc: "2.0", id: 1, method: "initialize", params: INITIALIZE.params });
+    await clientPipe.send({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
+    while (replies.length < 2) await new Promise((resolve) => setImmediate(resolve));
+    const [init, list] = replies as Array<{ result: { instructions?: string; tools: unknown[] } }>;
+    add(init.result.instructions, list.result);
+  }
+  // THEN the bytes equal the 3.11.0 build: answers may change, what a model reads before a call does not.
+  const hosted = [13, 13, 25, 25, 1, 1];
+  assert.deepEqual({ counts, digest: digest.digest("hex") }, { counts: [...hosted, ...hosted, ...hosted, ...hosted, 13, 25, 13], digest: CATALOG_DIGEST_3_11_0 },
+    "instructions and tool descriptors are unchanged since 3.11.0");
+});
