@@ -40,7 +40,7 @@ const materialFields = {
   format: z.string().min(1).optional().describe("HTML only. html, markdown or a code language"),
   verbatim: z.boolean().optional().describe("Preserve inline source by default. False allows paste repair."),
   filename: z.string().max(200).optional().describe("Original name for HTML create or a replacement name for a file"),
-  files: z.array(z.object({ path: z.string().min(1), content: z.string() })).min(1).max(200).optional()
+  files: z.array(z.object({ path: z.string().min(1), content: z.string() })).min(1).max(300).optional()
     .describe("Complete site bundle of {path, content} pairs for kind=site"),
   entry: z.string().min(1).optional().describe("Site entry path, default index.html"),
   url: z.string().optional().describe("Public HTTP(S) URL fetched directly by the tool. No local download needed."),

@@ -1334,7 +1334,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
     "publish_html",
     {
       ...toolMeta("Publish page or site", ADDITIVE),
-      description: "Publish a page (`content`: HTML, Markdown, code or JSON, max 5 MiB) or a static site (`files`: HTML, CSS, JS as text; 200 files, 20 MiB in total). " +
+      description: "Publish a page (`content`: HTML, Markdown, code or JSON, max 5 MiB) or a static site (`files`: HTML, CSS, JS as text; 300 files, 20 MiB in total). " +
         shared("returns") + " A page that " + PAGE_STATE_SENTENCE + shared("badge"),
       inputSchema: {
         content: z.string().optional(),

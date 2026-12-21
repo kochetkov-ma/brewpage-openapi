@@ -784,6 +784,27 @@ test("Signed site replacement resolves a retained entry while cached calls prese
   assert.match(excluded.content[0].text, /does not accept the named entry's extension/, "The configured custom extension policy must prevent fallback");
 });
 
+for (const row of [
+  { tool: "publish", args: { kind: "site" }, count: 300, error: undefined, writes: [["POST", 300]] },
+  { tool: "publish", args: { kind: "site" }, count: 301, error: true, writes: [] },
+  { tool: "update_publication", args: { manageUrl: siteManageUrl, entry: "0.html" }, count: 300, error: undefined, writes: [["PUT", 300]] },
+  { tool: "update_publication", args: { manageUrl: siteManageUrl, entry: "0.html" }, count: 301, error: true, writes: [] },
+]) test(`Compact ${row.tool} with ${row.count} site files follows the 300-file site limit`, async () => {
+  // GIVEN a site bundle of that many files.
+  const files = Array.from({ length: row.count }, (_, index) => ({ path: `${index}.html`, content: "<p>x</p>" }));
+  const writes: unknown[] = [];
+  const fetch: typeof globalThis.fetch = async (url, init) => {
+    const request = new Request(url, init);
+    if (request.method === "GET") return Response.json({ sites: { allowedExtensions: ["html"] } });
+    writes.push([request.method, (await request.formData()).getAll("files").length]);
+    return Response.json(receipt);
+  };
+  // WHEN the tool gets it.
+  const result = await call(row.tool, { ...row.args, files }, { fetch });
+  // THEN a full site is sent whole and a larger one is refused before any write.
+  assert.deepEqual({ error: result.isError, writes }, { error: row.error, writes: row.writes }, "The bundle cap should equal the site limit");
+});
+
 test("An unavailable site policy stops a compact replacement before its write", async () => {
   // GIVEN a valid bundle and a deployment that cannot confirm its current intake policy.
   const requests: string[] = [];
