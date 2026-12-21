@@ -1,5 +1,11 @@
 # Release Notes
 
+## MCP 3.12.0 — Clear answers when a page is gone or needs its owner
+
+- When a link does not open or a page was deleted, your AI app gets a clear answer instead of an error, with the same explanation as before.
+- When a change needs the page's owner token, management link or your account, the answer says so plainly instead of reporting an error.
+- One sign-in now also covers Page data and custom domains, so your AI app no longer asks again the first time it reads visitor answers or connects a domain.
+
 ## API contract 2.131.22 — 2026-12-21
 
 - Synced from the integration-tested contract of brewpage-app release v2.131.22 (source `6daf45b53bbd1a3178e636ee2a41eb450afe81c8`, the tag), clean tree. 86 paths and 117 operations, unchanged; Page data host 17 operations.

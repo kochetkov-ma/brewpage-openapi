@@ -27,6 +27,9 @@ const RETIRED_TOOLS: Record<string, [string, string]> = {
   set_title: ["set_publication", "same arguments"], update_hosting: ["set_publication", "same arguments"],
 };
 /** Answer text as the server ends it for a call by `tool`: an old name adds its note as the last line. */
+/** JSON form: an absent field and an undefined one read the same. */
+const json = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
+
 function noted(tool: string, text: string): string {
   const retired = RETIRED_TOOLS[tool];
   return retired ? `${text}\nNote: ${tool} is now ${retired[0]} (${retired[1]}); the old name still works.` : text;
@@ -1323,13 +1326,14 @@ for (const scenario of [
   { tool: "update_json", operation: "update JSON", args: { json: { a: 1 } }, segment: "json", hint: "\nNext: Use the publish_json tool to publish a new copy." },
   { tool: "set_kv", operation: "set KV", args: { key: "k", value: "v" }, segment: "kv", hint: "\nNext: Use the publish_kv tool to publish a new copy." },
   { tool: "delete_resource", operation: "delete", args: { type: "html" }, segment: "html", hint: `\n${defaultNext(404)}` },
-].map((row) => ({ ...row, body: goneBody(row.segment) as Record<string, unknown> })).concat([
+// A gone publication is a guided answer (nothing other arguments can open); a wrong type stays a tool error the call can fix.
+].map((row) => ({ ...row, body: goneBody(row.segment) as Record<string, unknown>, outcome: { done: false } as Record<string, unknown> })).concat([
   { tool: "update_html", operation: "update HTML", args: { content: "x" }, segment: "html",
     body: wrongTypeBody("PUT", "json", "/api/json/public/aBcDeFgHiJ"),
-    hint: "\nNext: Wrong type for this id: repeat the write at resourceUrl (https://brewpage.app/api/json/public/aBcDeFgHiJ)." },
+    hint: "\nNext: Wrong type for this id: repeat the write at resourceUrl (https://brewpage.app/api/json/public/aBcDeFgHiJ).", outcome: { isError: true } },
   { tool: "delete_resource", operation: "delete", args: { type: "html" }, segment: "html",
     body: wrongTypeBody("DELETE", "kv", "/api/kv/public/aBcDeFgHiJ"),
-    hint: "\nNext: Wrong type for this id: repeat the write at resourceUrl (https://brewpage.app/api/kv/public/aBcDeFgHiJ)." },
+    hint: "\nNext: Wrong type for this id: repeat the write at resourceUrl (https://brewpage.app/api/kv/public/aBcDeFgHiJ).", outcome: { isError: true } },
 ])) {
   test(`${scenario.tool} 404 ${scenario.body.code ?? "gone"} of ${scenario.operation} relays the server answer plus its hint`, { timeout: 10_000 }, async (t) => {
     // GIVEN a deleted or expired publication.
@@ -1338,8 +1342,8 @@ for (const scenario of [
     // WHEN its owner writes to it.
     const result = await f.call(scenario.tool, { namespace: "public", id: "aBcDeFgHiJ", ownerToken: "fixture-owner", ...scenario.args });
     // THEN body relayed verbatim; wrong type names resourceUrl, else an update names its publish tool; no retry.
-    assert.deepEqual({ isError: result.isError, text: result.content[0].text, requests: f.requests.length }, {
-      isError: true, requests: 1,
+    assert.deepEqual(json({ isError: result.isError, done: result.structuredContent?.done, text: result.content[0].text, requests: f.requests.length }), {
+      ...scenario.outcome, requests: 1,
       text: noted(scenario.tool, `Failed to ${scenario.operation} (404): ${JSON.stringify(scenario.body)}${scenario.hint}`),
     }, "404 relay and publish-tool hint are exact");
   });
@@ -1514,7 +1518,7 @@ const DOMAIN_REFUSALS: DomainRefusal[] = [
     tail: "\nThis profile cannot add custom domains: tell the user; repeating the call does not help." },
   { ...SET_REFUSAL, response: DOMAIN_CODE(409, "DOMAIN_SUSPENDED"), prefix: "Failed to set domain (409): ", tail: `\n${DOMAIN_SUSPENDED_TEXT}` },
   { ...SET_REFUSAL, response: DOMAIN_CODE(404, "PUBLICATION_UNAVAILABLE"), prefix: "Failed to set domain (404): ",
-    tail: "\nThe publication is missing or expired (outside public a wrong token answers the same): check type, namespace, id and the token." },
+    tail: "\nThe publication is missing or expired (outside public a wrong token answers the same): check type, namespace, id and the token.", outcome: { done: false } },
   { ...SET_REFUSAL, response: DOMAIN_CODE(404, "FEATURE_DISABLED"), prefix: "Failed to set domain (404): ", tail: "\nTemporary: tell the user and try again later." },
   { ...SET_REFUSAL, response: DOMAIN_CODE(503, "DOMAIN_INTAKE_PAUSED"), prefix: "Failed to set domain (503): ", tail: "\nTemporary: tell the user and try again later." },
   { ...SET_REFUSAL, response: DOMAIN_CODE(503, "HOSTING_CREATION_PAUSED"), headers: { "Retry-After": "1" }, prefix: "Failed to set domain (503): ",
@@ -1526,9 +1530,9 @@ const DOMAIN_REFUSALS: DomainRefusal[] = [
   { tool: "list_domains", args: { ownerToken: "fixture-owner" }, response: ADMIN_TOKEN_REQUIRED, headers: NO_HEADERS, prefix: "Failed to list domains (403): ",
     tail: "\nThis call needs an admin profile token. With a publish-scope profile token or an owner token added to the profile, pass type, namespace and id." },
   { tool: "list_domains", args: DOMAIN_BY_PUBLICATION, response: DOMAIN_NOT_FOUND, headers: NO_HEADERS, prefix: "Failed to read domain (404): ",
-    tail: "\nNo custom domain there: list_domains shows the profile's custom domains; set_domain connects one." },
+    tail: "\nNo custom domain there: list_domains shows the profile's custom domains; set_domain connects one.", outcome: { done: false } },
   { tool: "remove_domain", args: DOMAIN_BY_HOSTNAME, response: DOMAIN_NOT_FOUND, headers: NO_HEADERS, prefix: "Failed to remove domain (404): ",
-    tail: "\nNo custom domain there: list_domains shows the profile's custom domains; set_domain connects one." },
+    tail: "\nNo custom domain there: list_domains shows the profile's custom domains; set_domain connects one.", outcome: { done: false } },
 // The hint of a row is its `Next:` line; a row without one gets the line of its status.
 ].map((row) => ({ ...row, tail: row.tail.includes("\n") ? row.tail.replace("\n", "\nNext: ") : `${row.tail}\n${defaultNext(row.response.status)}` }));
 
@@ -1542,8 +1546,10 @@ for (const scenario of DOMAIN_REFUSALS) {
     // WHEN the domain tool runs.
     const result = await f.call(scenario.tool, scenario.args);
     // THEN the server answer is verbatim, followed by Retry-After and the hint for that code.
-    assert.deepEqual({ isError: result.isError, text: result.content[0].text, requests: f.requests.length },
-      { isError: true, text: `${scenario.prefix}${JSON.stringify(scenario.response)}${scenario.tail}`, requests: 1 }, "domain refusal mapping is exact");
+    // A 404 of a missing publication or domain is guided; every other refusal stays a tool error.
+    assert.deepEqual(json({ isError: result.isError, done: result.structuredContent?.done, text: result.content[0].text, requests: f.requests.length }),
+      { ...((scenario as { outcome?: object }).outcome ?? { isError: true }), text: `${scenario.prefix}${JSON.stringify(scenario.response)}${scenario.tail}`, requests: 1 },
+      "domain refusal mapping is exact");
   });
 }
 
@@ -2162,9 +2168,9 @@ const NONE_SAVED = "Saved before it: none";
 
 for (const scenario of [
   { tool: "get_page_data", label: "404 with the owner token", address: PAGE, args: {}, route: answer(404, GONE_PAGE),
-    text: [`Failed to read page data (404): ${JSON.stringify(GONE_PAGE)}`, `Next: ${PAGE_NOT_FOUND_TOKEN}`] },
+    text: [`Failed to read page data (404): ${JSON.stringify(GONE_PAGE)}`, `Next: ${PAGE_NOT_FOUND_TOKEN}`], outcome: { done: false } },
   { tool: "get_page_data", label: "404 with the management link", address: { manageUrl: MANAGE_LINK }, args: { collection: "guestbook" }, route: answer(404, GONE_PAGE),
-    text: [`Failed to read page data entries (404): ${JSON.stringify(GONE_PAGE)}`, `Next: ${PAGE_NOT_FOUND_LINK}`] },
+    text: [`Failed to read page data entries (404): ${JSON.stringify(GONE_PAGE)}`, `Next: ${PAGE_NOT_FOUND_LINK}`], outcome: { done: false } },
   { tool: "delete_page_data", label: "403 OWNER_AUTHORIZATION_FAILED with the owner token", address: PAGE, args: { collection: "guestbook", before: "2026-11-10T13:00:00Z" },
     route: answer(403, NOT_OWNER), text: [`Failed to delete page data entries (403): ${JSON.stringify(NOT_OWNER)}`, `Next: ${PAGE_NOT_FOUND_TOKEN}`] },
   { tool: "configure_page_data", label: "403 OWNER_AUTHORIZATION_FAILED with the management link", address: { manageUrl: MANAGE_LINK }, args: { state: POLL_STATE },
@@ -2200,8 +2206,10 @@ for (const scenario of [
     // WHEN the tool is called with the owner token or the management link.
     const result = await f.call(scenario.tool, { ...scenario.address, ...scenario.args });
     // THEN the server answer is printed unchanged, the hint matches the credential used and no secret is echoed.
-    assert.deepEqual({ isError: result.isError, text: result.content[0].text, leaked: PAGE_SECRETS.filter((secret) => result.content[0].text.includes(secret)) },
-      { isError: true, text: scenario.text.join("\n"), leaked: [] }, `${scenario.tool} ${scenario.label}: relay and hint`);
+    // A gone page is guided; a 404 with partial-progress lines and every other refusal stay tool errors.
+    assert.deepEqual(json({ isError: result.isError, done: result.structuredContent?.done, text: result.content[0].text,
+      leaked: PAGE_SECRETS.filter((secret) => result.content[0].text.includes(secret)) }),
+    { ...((scenario as { outcome?: object }).outcome ?? { isError: true }), text: scenario.text.join("\n"), leaked: [] }, `${scenario.tool} ${scenario.label}: relay and hint`);
   });
 }
 

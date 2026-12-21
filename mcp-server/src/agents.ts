@@ -17,7 +17,8 @@ const USER_AGENTS: ReadonlyArray<readonly [Agent, RegExp]> = [
 /** Read per HTTP request: stateless calls carry no initialize, so address and User-Agent are the only steady signals. */
 export function agentOf(egress: Egress, userAgent: string): Agent {
   const known = classifyClient(egress, userAgent);
-  if (known !== "other") return known === "chatgpt" ? "openai" : known;
+  if (known === "claude_ai" || known === "claude_code") return "claude";
+  if (known === "chatgpt") return "openai";
   return USER_AGENTS.find(([, pattern]) => pattern.test(userAgent))?.[0] ?? "other";
 }
 

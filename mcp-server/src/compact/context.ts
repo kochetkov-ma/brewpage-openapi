@@ -41,9 +41,12 @@ export interface ToolAnswer {
   structuredContent?: Record<string, unknown>;
 }
 /** Closed class of a failed tool call; the only thing a failure reports outside its answer. */
-export type FailureReason = "input" | "source" | "api_auth" | "api_not_found" | "api_4xx" | "api_429" | "api_5xx" | "other";
-/** `reason`: failure class when the refusal reflects an API answer, default input. */
-export interface Refusal { why: string; next: string; reason?: FailureReason }
+export type FailureReason = "input" | "source" | "api_auth" | "api_not_found" | "api_4xx" | "api_429" | "api_5xx" | "other"
+  | "owner_proof" | "sign_in" | "token" | "scope" | "unknown_tool";
+/** `reason`: failure class, default input; `code`: snake_case name of the refusal, for logs only. */
+export interface Refusal { why: string; next: string; reason?: FailureReason; code?: string }
+/** Log facts of a failed call: names the tool declares and refusal codes, never a value or an undeclared name. */
+export interface FailureDetail { args?: string; argsOther?: number; bad?: string; refusal?: string }
 export interface ApiAnswer { ok: boolean; status: number; data: unknown; headers: Headers }
 export type OwnerProof = { ownerToken: string } | { manageKey: string };
 export function bridgeOutcomeUnknown({ status, data }: ApiAnswer): boolean {
@@ -188,7 +191,7 @@ export interface CompactContext {
   text(message: string, isError?: boolean): ToolAnswer;
   refuse(operation: string, refusal: Refusal): ToolAnswer;
   /** Reports a failure class for an answer built with `text`. */
-  report(reason: FailureReason): void;
+  report(reason: FailureReason, detail?: FailureDetail): void;
   ownerToken(explicit?: string): { token?: string; fromEnv: boolean };
   manageTarget(link: string): (Target & { key: string }) | { refusal: Refusal };
   fetchSource(url: string): Promise<Blob>;

@@ -1,3 +1,18 @@
+import type { ToolAnswer } from "./context.js";
+
+/** Why a guided answer did nothing: other arguments cannot change it, only the user or a correct address can. */
+export type NotDoneOutcome = "not_found" | "owner_proof_needed";
+/** Definitive refusal of a valid call as a result, not a tool error: the failure text as it was, why and next as guidance. */
+export const notDone = (text: string, outcome: NotDoneOutcome, guidance: string): ToolAnswer =>
+  ({ content: [{ type: "text", text }], structuredContent: { done: false, outcome, guidance } });
+/** A 404 the caller can change: another type at `resourceUrl`, or a feature that is off for now; these stay tool errors. */
+export const fixableMiss = (data: unknown): boolean => {
+  const code = typeof data === "object" && data !== null ? (data as { code?: unknown }).code : undefined;
+  return code === "WRONG_RESOURCE_TYPE" || code === "FEATURE_DISABLED";
+};
+/** True for a tool error and for a guided answer: the call did not do what it asked. */
+export const notDoneOrFailed = (answer: ToolAnswer): boolean => answer.isError === true || answer.structuredContent?.done === false;
+
 /** Safety sentence: text form says where the data sits, guidance form does not. */
 export const placed = (subject: string, rest: string) => ({ text: `${subject} below ${rest}`, guide: `${subject} ${rest}` });
 const save = (where: string) => "Save the issued private values in verified private storage. If storage is unavailable and the conversation is " +

@@ -14,7 +14,7 @@ import { pageDataCommitted } from "./compact/page-data.js";
 import { bridgeChallenge, canUseBearerWithoutExplicitProof, challengeHeader, connectionRequired, createBridge,
   insufficientScope, invalidToken, MCP_PATH, SIGN_IN_PATH, signInHeader, toolAuthority, type AuthChallenge, type Bridge } from "./compact/auth.js";
 import { COMPACT_TOOL_NAMES, LEGACY_TOOL_NAMES, SourceTooLarge, SourceTooSlow, type Scope } from "./compact/context.js";
-import { createServer, OWNER_TOKEN_ENV, REMOTE, USER_AGENT, userAgentFor, type FailureReason } from "./tools.js";
+import { createServer, OWNER_TOKEN_ENV, REMOTE, USER_AGENT, userAgentFor, type FailureDetail, type FailureReason } from "./tools.js";
 import { factAnswer, factText } from "./agent-answers.js";
 import { AGENT_HEADER, agentOf, linkOnlyAgent } from "./agents.js";
 import { classifyClient, UsageMetrics, type ClientClass } from "./metrics.js";
@@ -88,6 +88,10 @@ interface Usage {
   sessionKey?: string;
   /** Closed class the failure builder reported for this call. */
   reason?: FailureReason;
+  /** Declared argument names and refusal code of that failure, field by field first-wins; log only. */
+  detail?: FailureDetail;
+  /** Why an account check refused the request, any method; log only. */
+  auth?: AuthCause;
   /** Name asked by a call to no tool; reaches only the bounded labeler. */
   asked?: unknown;
   /** Declared client software of a connect, lower-cased; reaches only the bounded labeler. */
@@ -109,11 +113,18 @@ function requestClientName(params: unknown): string {
   return typeof name === "string" ? name.slice(0, MAX_LOGGED_METHOD) : "";
 }
 
-/** Closed reason of a failed tools/call: the builder's report, else `input` for a failure the SDK raised, `other` for a crash. */
-function failureReasonOf(reported: FailureReason | undefined, outcome: unknown): FailureReason | undefined {
+/** Closed reason of a failed tools/call: the builder's report, else `unknown_tool` or `input` for a failure the SDK raised, `other` for a crash. */
+function failureReasonOf(reported: FailureReason | undefined, outcome: unknown, tool: string): FailureReason | undefined {
   if (reported !== undefined) return reported;
-  return outcome === "tool_error" || outcome === "rpc_error" ? "input" : outcome === "exception" ? "other" : undefined;
+  if (outcome === "tool_error" || outcome === "rpc_error") return tool === "unknown" ? "unknown_tool" : "input";
+  return outcome === "exception" ? "other" : undefined;
 }
+
+/** Account-check cause of a refused request: logged as `auth`, and the failure reason of a refused tools/call. */
+type AuthCause = "no_account" | "token_rejected" | "bad_header" | "scope" | "unavailable";
+const AUTH_REASONS: Readonly<Record<AuthCause, FailureReason>> = { no_account: "sign_in", token_rejected: "token", bad_header: "token", scope: "scope",
+  unavailable: "api_5xx" };
+const causeOf = (challenge: AuthChallenge): AuthCause => challenge.error === "insufficient_scope" ? "scope" : "token_rejected";
 
 /** One JSON line per event on stdout; callers never pass arguments, tokens or IPs. */
 function log(fields: LogFields): void {
@@ -404,9 +415,10 @@ function deployerAuthorized(values: string[] | undefined, token: Buffer): boolea
   return bytes.length === token.length && timingSafeEqual(bytes, token);
 }
 
-function rpcError(res: ServerResponse, status: number, code: number, message: string, headers: Record<string, string> = {}): void {
+/** `id`: the request's own id when it was read, so a client matches the error to its request. */
+function rpcError(res: ServerResponse, status: number, code: number, message: string, headers: Record<string, string> = {}, id: unknown = null): void {
   res.writeHead(status, { "Content-Type": "application/json", ...headers });
-  res.end(JSON.stringify({ jsonrpc: "2.0", error: { code, message }, id: null }));
+  res.end(JSON.stringify({ jsonrpc: "2.0", error: { code, message }, id: typeof id === "string" || typeof id === "number" ? id : null }));
 }
 
 type BodyFailure = "too_large" | "timeout" | "aborted" | "busy";
@@ -460,12 +472,12 @@ function statedErrors(body: string): string {
   return answer.result?.isError === true ? JSON.stringify({ ...answer, result: factAnswer(answer.result) }) : body;
 }
 
-/** Tool-level outcome of one JSON-RPC answer; undefined = success. */
+/** Tool-level outcome of one JSON-RPC answer; `guided` = a result that did not do the action; undefined = success. */
 function rpcOutcome(outgoing: unknown): string | undefined {
   if (outgoing === null || typeof outgoing !== "object") return undefined;
   if ("error" in outgoing) return "rpc_error";
-  const result = (outgoing as { result?: { isError?: unknown } | null }).result;
-  return result?.isError === true ? "tool_error" : undefined;
+  const result = (outgoing as { result?: { isError?: unknown; structuredContent?: { done?: unknown } | null } | null }).result;
+  return result?.isError === true ? "tool_error" : result?.structuredContent?.done === false ? "guided" : undefined;
 }
 
 /** Slot pool: global limit with a FIFO wait queue, plus a per-client cap (client undefined = shared egress, no cap). */
@@ -711,11 +723,16 @@ async function main(): Promise<void> {
         headers.set("User-Agent", REMOTE_USER_AGENT);
         return callBackend(input, { ...init, headers });
       };
-      const refuseCall = (status: number, text: string, challenge?: AuthChallenge) => {
+      // A refused tools/call answers as a tool result; any other method as a JSON-RPC error with the same status and header.
+      const refuseCall = (status: number, text: string, reason: FailureReason, cause: { auth?: AuthCause; refusal?: string }, challenge?: AuthChallenge) => {
+        const headers: Record<string, string> = challenge
+          ? { "WWW-Authenticate": challengeHeader({ ...challenge, description: stated(challenge.description) }, config.publicOrigin, address) } : {};
+        usage.auth = cause.auth;
+        if (rpc.method !== "tools/call") return rpcError(res, status, SERVER_ERROR, stated(text), headers, rpc.id);
         entry.outcome = "tool_error";
-        usage.reason = "api_auth";
-        rpcCallRefusal(res, rpc.id, status, stated(text), challenge
-          ? { "WWW-Authenticate": challengeHeader({ ...challenge, description: stated(challenge.description) }, config.publicOrigin, address) } : {});
+        usage.reason = reason;
+        if (cause.refusal) usage.detail = { ...usage.detail, refusal: cause.refusal };
+        rpcCallRefusal(res, rpc.id, status, stated(text), headers);
       };
       // Standalone has no account bridge: Authorization is the deployer gate only, never an account bearer.
       const authorization = config.standalone ? undefined : req.headersDistinct.authorization;
@@ -724,11 +741,11 @@ async function main(): Promise<void> {
       const selected = toolAuthority(typeof toolName === "string" ? toolName : undefined, toolArgs, config.accountOrigin);
       // Standalone never points clients at an OAuth server whose tokens it cannot verify.
       const compactCatalog = req.headersDistinct[TOOL_SELECTION_HEADER.toLowerCase()] === undefined && config.catalog === "compact";
-      const challenge = (error: AuthChallenge) => config.standalone
+      const challenge = (error: AuthChallenge, auth: AuthCause) => config.standalone
         ? refuseCall(200, "This self-hosted BrewPage MCP server has no account connection: omit requireAccount and "
-          + `${selfHostedSignInHint(gated, compactCatalog) ?? "pass ownerToken per call"}.`)
-        : refuseCall(error.status, error.description, error);
-      if (authorization && !bearer) return challenge(invalidToken);
+          + `${selfHostedSignInHint(gated, compactCatalog) ?? "pass ownerToken per call"}.`, AUTH_REASONS[auth], { auth })
+        : refuseCall(error.status, error.description, AUTH_REASONS[auth], { auth }, error);
+      if (authorization && !bearer) return challenge(invalidToken, "bad_header");
       let account = false;
       let verified = false;
       let granted: readonly Scope[] = [];
@@ -736,25 +753,29 @@ async function main(): Promise<void> {
         const session = await bridge.session();
         if (!session.ok) {
           const denied = bridgeChallenge(session);
-          return denied ? challenge(denied) : refuseCall(503, "BrewPage account verification is temporarily unavailable.");
+          return denied ? challenge(denied, causeOf(denied)) : refuseCall(503, "BrewPage account verification is temporarily unavailable.", "api_5xx",
+            { auth: "unavailable" });
         }
         verified = true;
         granted = session.scopes;
         const personalizedGuide = toolName === "get_guide" && toolArgs.topic === "limits";
         account = (!selected.explicitProof || toolName === "account") && (selected.scopes.length > 0 || personalizedGuide);
-        if (account && selected.scopes.some((scope) => !granted.includes(scope))) return challenge(insufficientScope(selected.scopes, granted));
+        if (account && selected.scopes.some((scope) => !granted.includes(scope))) return challenge(insufficientScope(selected.scopes, granted), "scope");
         if (!selected.explicitProof && !account && !canUseBearerWithoutExplicitProof(typeof toolName === "string" ? toolName : undefined, toolArgs)) {
-          return refuseCall(200, "Use the compact BrewPage operation for this account action, or provide the existing owner proof.");
+          return refuseCall(200, "Use the compact BrewPage operation for this account action, or provide the existing owner proof.", "input",
+            { refusal: "bearer_needs_compact" });
         }
       }
-      if (selected.accountOnly && selected.explicitProof) return refuseCall(200, "Choose the BrewPage account or the explicit owner proof for this action.");
-      if (selected.accountOnly && !account) return challenge(connectionRequired(selected.scopes));
+      if (selected.accountOnly && selected.explicitProof) {
+        return refuseCall(200, "Choose the BrewPage account or the explicit owner proof for this action.", "input", { refusal: "account_and_proof" });
+      }
+      if (selected.accountOnly && !account) return challenge(connectionRequired(selected.scopes), "no_account");
       if (bearer && typeof toolName === "string" && CREATE_TOOLS.has(toolName) && Object.hasOwn(toolArgs, "manageUrl")) {
-        return refuseCall(200, "A management link cannot authorize a new publication.");
+        return refuseCall(200, "A management link cannot authorize a new publication.", "input", { refusal: "manage_link_create" });
       }
       if (bearer && selected.explicitProof && ["ownerToken", "manageUrl"].some((key) => Object.hasOwn(toolArgs, key)
         && (typeof toolArgs[key] !== "string" || toolArgs[key].trim() === ""))) {
-        return refuseCall(200, "Provide a nonempty owner token or management link.");
+        return refuseCall(200, "Provide a nonempty owner token or management link.", "input", { refusal: "empty_proof" });
       }
       const selections = req.headersDistinct[TOOL_SELECTION_HEADER.toLowerCase()];
       const selection = selections?.[0];
@@ -762,7 +783,7 @@ async function main(): Promise<void> {
         return rpcError(res, 400, INVALID_REQUEST, "Unsupported BrewPage tool selection.");
       }
       if (selection === "publish_html" && rpc.method === "tools/call" && !permitsHtmlOnly(askedName, toolArgs)) {
-        return refuseCall(200, HTML_ONLY_FAILURE);
+        return refuseCall(200, HTML_ONLY_FAILURE, "input", { refusal: "html_only" });
       }
       // Stateless: no server-push streams; a refused auto-open never fails a connect.
       if (rpc.method === "subscriptions/listen") {
@@ -806,8 +827,9 @@ async function main(): Promise<void> {
         authority: account ? "account" : "unsigned",
         linkOnlyAgent: agent && linkOnlyAgent(agent, verified),
         bridge: bridgeCall,
-        onFailure: (reason) => {
+        onFailure: (reason, detail) => {
           usage.reason ??= reason;
+          usage.detail = { ...detail, ...usage.detail };
         },
         headers: forwarded,
         fetchSource: download,
@@ -824,9 +846,10 @@ async function main(): Promise<void> {
           ? modern.fetch(request, { parsedBody: message })
           : legacy!.handleRequest(request, { parsedBody: message }));
         const answered = await response.text();
-        if (signedFailure) return challenge(signedFailure);
+        if (signedFailure) return challenge(signedFailure, causeOf(signedFailure));
         if (downloadBusy) {
           usage.reason = undefined;
+          usage.detail = undefined;
           return busy();
         }
         const text = stated === factText && response.headers.get("content-type")?.startsWith("application/json") ? statedErrors(answered) : answered;
@@ -902,8 +925,16 @@ async function main(): Promise<void> {
       entry.ms = Math.round(performance.now() - started);
       if (usage.address !== undefined) entry.client = metrics.key(usage.address);
       if (usage.sessionKey !== undefined) entry.session = metrics.key(usage.sessionKey);
-      const reason = typeof entry.tool === "string" ? failureReasonOf(usage.reason, entry.outcome) : undefined;
-      if (reason !== undefined) entry.reason = reason;
+      const reason = typeof entry.tool === "string" ? failureReasonOf(usage.reason, entry.outcome, entry.tool) : undefined;
+      if (usage.auth !== undefined) entry.auth = usage.auth;
+      if (reason !== undefined) {
+        entry.reason = reason;
+        // Names the tool declares and our own codes only: never a value, never a client-chosen key.
+        const { args, argsOther, bad, refusal } = usage.detail ?? {};
+        if (args !== undefined) Object.assign(entry, { args, argsOther: argsOther ?? 0 });
+        if (bad !== undefined) entry.bad = bad;
+        if (refusal !== undefined || (bad === undefined && (reason === "input" || reason === "owner_proof"))) entry.refusal = refusal ?? "uncoded";
+      }
       log(entry);
       if (usage.client === undefined || typeof entry.method !== "string") return;
       metrics.request(entry.method, usage.client);

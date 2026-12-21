@@ -2,11 +2,11 @@ import { z } from "zod";
 import { PUBLICATION_SEGMENTS as SEGMENTS, validatedAccountManagementUrl } from "./account-url.js";
 import { bridgeOutcomeUnknown } from "./auth.js";
 import { isClientAbort, sourceRefusal, SourceTooLarge, SourceTooSlow, type ApiAnswer, type BridgeInputs, type CompactContext, type PublicationKind, type Refusal, type Target } from "./context.js";
-import { LAMBDA_NOTE, READ_NOTE, RECEIPT_NOTE, said, SAVE_ISSUED, TITLES_NOTE } from "./guidance.js";
+import { fixableMiss, LAMBDA_NOTE, notDone, READ_NOTE, RECEIPT_NOTE, said, SAVE_ISSUED, TITLES_NOTE } from "./guidance.js";
 import { checkHtmlTitle, normalizeTitle } from "./html-title.js";
 import { publishSecret, secretItemAnswer, secretListPath, selectSecret, SECRET_MAX_VIEWS, SECRET_NOTE_MAX, SECRET_TTLS } from "./secret.js";
 import { KV_NAMESPACE_NEEDED } from "./target-tolerance.js";
-import { ID_OR_REF_TEXT, linkConflict, NAMESPACE_TEXT, OWNER_PROOF_NEEDED, ownerLink, PASSWORD_ASK, readerLink, readMiss, resolveLink, statusReason, TARGET_NEXT,
+import { ID_OR_REF_TEXT, linkConflict, NAMESPACE_TEXT, OWNER_PROOF_NEEDED, ownerLink, PASSWORD_ASK, READ_MISS, readerLink, readMiss, resolveLink, statusReason, TARGET_NEXT,
   type ResolvedLink } from "./links.js";
 import { LINK_NAME_KINDS, linkNameNeedsProfile } from "./settings-domains.js";
 
@@ -30,7 +30,8 @@ const targetFields = {
   ownerToken,
 };
 /** Owner views of read_publication: the same proof rule as a change. */
-const OWNER_VIEW_NEEDED = { why: "Reading content needs only the link; this owner view needs owner proof.", next: OWNER_PROOF_NEEDED.next };
+const OWNER_VIEW_NEEDED: Refusal = { why: "Reading content needs only the link; this owner view needs owner proof.", next: OWNER_PROOF_NEEDED.next,
+  reason: "owner_proof", code: "owner_view_proof_needed" };
 const key = z.string().refine((value) => value.trim().length > 0 && [...value].length <= 255 && !value.includes("\0") &&
   !value.startsWith("__brewpage_") && ![".", "..", "hosting"].includes(value), "Use a valid, non-reserved KV key")
   .optional().describe("KV key, excluding the reserved key hosting");
@@ -141,7 +142,7 @@ function materialFor(kind: PublicationKind, args: MaterialFields & { template?: 
   };
   const next = `Use ${EXAMPLES[kind]}${operation === "update" ? " with the original target and owner proof" : ""}.`;
   const unexpected = Object.entries(otherFields).find(([field, value]) => value !== undefined && !perKind[kind].includes(field));
-  if (unexpected) return { why: `\`${unexpected[0]}\` is unavailable for ${kind} ${operation}.`, next };
+  if (unexpected) return { why: `\`${unexpected[0]}\` is unavailable for ${kind} ${operation}.`, next, code: "field_unavailable_for_kind" };
   if (kind === "html" && content !== undefined) {
     const pageField = state !== undefined ? "state" : lambda !== undefined ? "lambda" : undefined;
     if (pageField && format !== undefined && format.toLowerCase() !== "html") {
@@ -157,14 +158,14 @@ function materialFor(kind: PublicationKind, args: MaterialFields & { template?: 
   }
   if (kind === "file" && url !== undefined) {
     if (!/^https?:\/\//i.test(url) || !URL.canParse(url) || new URL(url).username || new URL(url).password) {
-      return { why: "`url` must be a public HTTP(S) address without credentials.", next };
+      return { why: "`url` must be a public HTTP(S) address without credentials.", next, code: "url_invalid" };
     }
     return { kind, url, filename };
   }
   if (kind === "json" && json !== undefined) return { kind, json };
   if (kind === "kv" && key !== undefined && value !== undefined) return { kind, key, value };
   const missing = { html: "content", site: "files", file: "url", json: "json", kv: key === undefined ? "key" : "value" };
-  return { why: `\`${missing[kind]}\` is required for ${kind}.`, next };
+  return { why: `\`${missing[kind]}\` is required for ${kind}.`, next, code: "material_missing" };
 }
 
 /** Update with `lambda` and no content or files (REST lambda-only PUT, twin of the state-only one); undefined = an ordinary update. */
@@ -204,24 +205,26 @@ type SelectedTarget = { target: Target; headers: Record<string, string> };
 
 function selectTarget(ctx: CompactContext, args: TargetFields, proof: "reader" | "owner", ownerRefusal: Refusal = OWNER_PROOF_NEEDED): SelectedTarget | Refusal {
   const { kind, namespace, id, manageUrl, ownerToken } = args;
-  if (kind === "secret") return { why: "This operation is unavailable for a secret.", next: "Use read_publication, publication_settings or delete_publication." };
+  if (kind === "secret") return { why: "This operation is unavailable for a secret.", next: "Use read_publication, publication_settings or delete_publication.", code: "secret_unsupported" };
   if (manageUrl !== undefined) {
     // Every caller passes "owner" with a management link, so a reader branch here would be unreachable.
     const managed = ctx.manageTarget(manageUrl);
     if ("refusal" in managed) return managed.refusal;
     // Matching fields and a token beside a valid link were dropped before the handler: what is left contradicts it.
     if (kind !== undefined || namespace !== undefined || id !== undefined || ownerToken !== undefined) {
-      return { why: "kind, namespace or id contradict `manageUrl`.", next: "Use the private management link alone." };
+      return { why: "kind, namespace or id contradict `manageUrl`.", next: "Use the private management link alone.", code: "manage_link_mixed" };
     }
     const { key, ...target } = managed;
     if (!NAMESPACES.test(target.namespace)) {
-      return { why: "The management link has an invalid namespace.", next: "Supply the exact private management link from the latest publication receipt." };
+      return { why: "The management link has an invalid namespace.", next: "Supply the exact private management link from the latest publication receipt.",
+        code: "manage_link_namespace" };
     }
     return { target, headers: { "X-Manage-Key": key } };
   }
   if (kind === "kv" && namespace === undefined && id !== undefined) return KV_NAMESPACE_NEEDED;
   if (kind === undefined || namespace === undefined || id === undefined) {
-    return { why: "The publication target is incomplete.", next: `${TARGET_NEXT} Receipt example: {"kind":"html","namespace":"public","id":"DEMO123456"}.` };
+    return { why: "The publication target is incomplete.", next: `${TARGET_NEXT} Receipt example: {"kind":"html","namespace":"public","id":"DEMO123456"}.`,
+      code: "target_incomplete" };
   }
   const token = ctx.authority === "unsigned" ? ctx.ownerToken(ownerToken).token : undefined;
   if (proof === "owner" && ctx.authority === "unsigned" && !token) return ownerRefusal;
@@ -274,8 +277,9 @@ function failure(ctx: CompactContext, operation: string, answer: ApiAnswer, proo
   const busy = answer.status === 503 && retryAfter !== null && typeof details.message === "string" && (details.code ?? null) === null;
   const redacted = JSON.stringify({ code: hideProof(details.code), message: hideProof(details.message), createUrl: hideProof(details.createUrl),
     ...(busy ? { retryable: true } : {}) });
-  return ctx.text([`Failed to ${operation} (${answer.status})${redacted === "{}" ? "." : ` ${redacted}`}`,
-    ...(retryAfter ? [`Retry-After: ${retryAfter}`] : []), ...(busy ? [`Next: ${BUSY_NEXT}`] : [])].join("\n"), true);
+  const text = [`Failed to ${operation} (${answer.status})${redacted === "{}" ? "." : ` ${redacted}`}`,
+    ...(retryAfter ? [`Retry-After: ${retryAfter}`] : []), ...(busy ? [`Next: ${BUSY_NEXT}`] : [])].join("\n");
+  return answer.status === 404 && !fixableMiss(details) ? notDone(text, "not_found", `${READ_MISS.why} ${READ_MISS.next}`) : ctx.text(text, true);
 }
 
 function parseJson(value: string): unknown {
@@ -535,12 +539,13 @@ export function registerPublications(ctx: CompactContext): void {
       return publishSecret(ctx, args);
     }
     const secretOnly = SECRET_ONLY.find((field) => args[field as keyof typeof args] !== undefined);
-    if (secretOnly) return ctx.refuse("publish", { why: `\`${secretOnly}\` is only for kind=secret.`, next: 'Use {"kind":"secret","title":"...","text":"..."} to share a password or key.' });
+    if (secretOnly) return ctx.refuse("publish", { why: `\`${secretOnly}\` is only for kind=secret.`, next: 'Use {"kind":"secret","title":"...","text":"..."} to share a password or key.',
+      code: "secret_only_field" });
     const requestedNamespace = args.namespace === "" ? undefined : args.namespace;
     if (args.public === true && requestedNamespace !== undefined && requestedNamespace !== "public" ||
       args.public === false && requestedNamespace === "public") {
       return ctx.refuse("publish", { why: "`public` conflicts with `namespace`.",
-        next: 'Use public:true with namespace omitted or "public", or public:false with namespace omitted or a custom namespace.' });
+        next: 'Use public:true with namespace omitted or "public", or public:false with namespace omitted or a custom namespace.', code: "public_namespace_conflict" });
     }
     const namespace = args.public === true ? "public" : requestedNamespace;
     const selectedKind = args.kind ?? "html";
@@ -552,16 +557,18 @@ export function registerPublications(ctx: CompactContext): void {
     const lambda = args.lambda ?? undefined;
     if (domain !== undefined && (selectedKind !== "html" && selectedKind !== "site" ||
       selectedKind === "html" && args.format !== undefined && args.format.toLowerCase() !== "html" || Boolean(password))) {
-      return ctx.refuse("publish", { why: "`domain` requires an HTML-format page or site without a password.", next: `Use ${EXAMPLES.html} with the hostname as \`domain\`.` });
+      return ctx.refuse("publish", { why: "`domain` requires an HTML-format page or site without a password.", next: `Use ${EXAMPLES.html} with the hostname as \`domain\`.`,
+        code: "domain_needs_page" });
     }
     if (linkName !== undefined && (namespace !== "public" || !LINK_NAME_KINDS.includes(selectedKind))) {
       return ctx.refuse("publish", { why: "`linkName` needs a public page, site or file.",
-        next: "Add public:true to a page, site or file, or omit linkName to keep a random link." });
+        next: "Add public:true to a page, site or file, or omit linkName to keep a random link.", code: "link_name_needs_public" });
     }
     if (args.requireAccount === true && (ctx.authority !== "account" || ownerToken !== undefined)) {
-      return ctx.refuse("publish", { why: "`requireAccount` needs the account connection without an explicit owner token.", next: "Connect BrewPage in this client and pass requireAccount=true." });
+      return ctx.refuse("publish", { why: "`requireAccount` needs the account connection without an explicit owner token.", next: "Connect BrewPage in this client and pass requireAccount=true.",
+        code: "require_account_unsigned" });
     }
-    const options = { namespace, ttlDays, password, deliveryMode, tags, state, domain, linkName, lambda };
+    const options ={ namespace, ttlDays, password, deliveryMode, tags, state, domain, linkName, lambda };
     const selectedToken = ctx.authority === "unsigned" ? ctx.ownerToken(ownerToken) : undefined;
     const token = selectedToken?.token;
     const proof: Record<string, string> = token ? { "X-Owner-Token": token } : {};
@@ -612,21 +619,25 @@ export function registerPublications(ctx: CompactContext): void {
     const scope = asked ?? (unsignedDefault ? "gallery" : "mine");
     if (scope === "gallery") {
       const unsupported = Object.entries(mineOnly).find(([, value]) => value !== undefined);
-      if (unsupported) return ctx.refuse("list gallery", { why: `\`${unsupported[0]}\` is for your own publications.`, next: 'Use {"scope":"gallery"} with optional q, page, size and sort.' });
+      if (unsupported) return ctx.refuse("list gallery", { why: `\`${unsupported[0]}\` is for your own publications.`, next: 'Use {"scope":"gallery"} with optional q, page, size and sort.',
+        code: "gallery_mine_field" });
       const path = ctx.withQuery(ctx.apiPath("gallery"), [["q", q], ["page", page ?? 1], ["size", size], ["sort", sort]]);
       return listAnswer(ctx, await ctx.api("GET", path), "gallery", undefined, unsignedDefault ? GALLERY_DEFAULT_NOTICE : undefined);
     }
     const unsupported = Object.entries({ page, size, sort }).find(([, value]) => value !== undefined);
-    if (unsupported) return ctx.refuse("list publications", { why: `\`${unsupported[0]}\` is for the public gallery.`, next: 'Use {"scope":"mine","limit":5} and the previous nextCursor when paging.' });
+    if (unsupported) return ctx.refuse("list publications", { why: `\`${unsupported[0]}\` is for the public gallery.`, next: 'Use {"scope":"mine","limit":5} and the previous nextCursor when paging.',
+      code: "mine_gallery_field" });
     if (ended !== undefined && kind !== undefined && kind !== "secret" || kind === "secret" && status !== undefined) {
-      return ctx.refuse("list publications", { why: "`ended` is for secrets and `status` for publications.", next: 'Use {"kind":"secret","ended":true} for ended secrets, or status without kind secret.' });
+      return ctx.refuse("list publications", { why: "`ended` is for secrets and `status` for publications.", next: 'Use {"kind":"secret","ended":true} for ended secrets, or status without kind secret.',
+        code: "ended_status_mixed" });
     }
     if (ctx.authority === "account") {
       const answer = await ctx.bridge("list_publications", { scope, kind, status, tag, q, expiring, cursor, limit, ended });
       return listAnswer(ctx, answer, "mine");
     }
     const token = ctx.ownerToken(ownerToken).token;
-    if (!token) return ctx.refuse("list publications", { why: "Owner authorization is required.", next: 'Pass ownerToken or connect your account to list your publications.' });
+    if (!token) return ctx.refuse("list publications", { why: "Owner authorization is required.", next: 'Pass ownerToken or connect your account to list your publications.',
+      reason: "owner_proof", code: "list_proof_needed" });
     const headers = { "X-Owner-Token": token };
     const secrets = { ended, q, tag, expiring, limit };
     // As the bridge: kind secret = one secrets group by its own cursor; else publications, plus the first secrets page when any exist.
@@ -719,7 +730,8 @@ function registerRead(ctx: CompactContext): void {
       tz: view !== "stats" ? tz : undefined,
       offset: view === "content" && kind === "file" ? offset : undefined,
     }).find(([, value]) => value !== undefined);
-    if (misplaced) return ctx.refuse("read publication", { why: `\`${misplaced[0]}\` is unavailable for ${kind} ${view}.`, next: "Use the target and view alone, then add an option supported by that view." });
+    if (misplaced) return ctx.refuse("read publication", { why: `\`${misplaced[0]}\` is unavailable for ${kind} ${view}.`, next: "Use the target and view alone, then add an option supported by that view.",
+      code: "view_option_unavailable" });
     const bridgeRead = (answer: ApiAnswer) => {
       if (view === "source") return readSource(ctx, answer, {}, offset);
       if (answer.ok && view === "content" && (kind === "html" || kind === "site" && path !== undefined)) {
@@ -738,10 +750,11 @@ function registerRead(ctx: CompactContext): void {
       return ctx.refuse("read publication", PASSWORD_ASK);
     }
     if (view === "source" && kind !== "html") {
-      return ctx.refuse("read publication", { why: "`source` is available for HTML publications.", next: "Use view=content for this publication." });
+      return ctx.refuse("read publication", { why: "`source` is available for HTML publications.", next: "Use view=content for this publication.", code: "source_html_only" });
     }
     if (view === "lambda") {
-      if (kind !== "html" && kind !== "site") return ctx.refuse("read publication", { why: "Server code exists only on HTML pages and sites.", next: "Use an html or site target. Unsure? get_guide topic=lambda." });
+      if (kind !== "html" && kind !== "site") return ctx.refuse("read publication", { why: "Server code exists only on HTML pages and sites.", next: "Use an html or site target. Unsure? get_guide topic=lambda.",
+        code: "lambda_page_only" });
       // With offset: one page of older runs (`.../lambda/runs`); without: the whole view with the newest runs.
       const answer = ctx.authority === "account" ? await ctx.bridge("read_publication", { ...target, view, offset })
         : await ctx.api("GET", offset === undefined ? ctx.apiPath(namespace, id, "lambda")
@@ -785,7 +798,7 @@ function registerRead(ctx: CompactContext): void {
     if (kind === "site" && (path !== undefined || siteEntry)) {
       const parts = path?.split("/") ?? [];
       if (parts.some((part) => !part || part === "." || part === ".." || part.includes("\\"))) {
-        return ctx.refuse("read site file", { why: "`path` is not a relative site file path.", next: 'Use a manifest path such as "assets/main.css".' });
+        return ctx.refuse("read site file", { why: "`path` is not a relative site file path.", next: 'Use a manifest path such as "assets/main.css".', code: "site_path_invalid" });
       }
       // An empty file path serves the site's entry file.
       const filePath = siteEntry ? `${ctx.apiPath(...base, "files")}/` : ctx.apiPath(...base, "files", ...parts);

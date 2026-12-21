@@ -6,6 +6,10 @@ order: 5
 
 # Changelog
 
+## MCP 3.12.0 — guided answers and a wider first consent
+
+A valid call that BrewPage answered without doing it now returns a result without `isError`: a publication that does not open or no longer exists (`404` on any tool, except `WRONG_RESOURCE_TYPE` and `FEATURE_DISABLED`), or a change sent without owner proof from an unsigned client. The text is unchanged; `structuredContent` is `{"done":false,"outcome":"not_found"|"owner_proof_needed","guidance":...}`. An answer with partial progress lines stays a tool error. Argument errors, unknown tool names (`-32602`), sign-in and token challenges (`401`) and missing permissions (`403`) are unchanged on `tools/call`; a rejected bearer on `tools/list`, `ping` or any other method now answers `401` with the same `WWW-Authenticate` and a JSON-RPC error (`-32000`) for the request id instead of a tool result. The default consent, and `brewpage-mcp login` without `--scope`, covers `publications:read`, `publications:write`, `page-data:read`, `page-data:write`, `domains:read`, `domains:write` and `account:read`; only `account:write` is a step-up. Metrics: outcome `guided`; reasons `owner_proof`, `sign_in`, `token`, `scope` and `unknown_tool`; client `claude` splits into `claude_ai` (Anthropic egress) and `claude_code` (a Claude User-Agent elsewhere). 13 tools; names, arguments, tool texts and instructions unchanged.
+
 ## API contract 2.131.22 — removing your own publication
 
 To remove your own publication, send `POST /api/reports` with `category` `cannot_delete` and `reporterEmail`, plus details proving it is yours; other categories never remove a page on an authorship claim, and a request without an email is not accepted. 86 paths and 117 operations, unchanged; Page data host 17 operations.

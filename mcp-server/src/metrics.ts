@@ -1,15 +1,17 @@
 import { createHmac, randomBytes } from "node:crypto";
 import type { FailureReason } from "./tools.js";
 
-/** Client class: Claude (Anthropic egress or Claude UA), ChatGPT (OpenAI egress or UA), else other. */
-export type ClientClass = "claude" | "chatgpt" | "other";
+/** Client class: claude.ai (Anthropic egress, any UA), Claude Code (Claude UA elsewhere), ChatGPT (OpenAI egress or UA), else other. */
+export type ClientClass = "claude_ai" | "claude_code" | "chatgpt" | "other";
 /** Egress source of the caller's IP: static shared CIDRs = Anthropic, published lists = OpenAI (deploy contract). */
 export type Egress = "static" | "listed" | undefined;
 
-const CLIENTS: readonly ClientClass[] = ["claude", "chatgpt", "other"];
+const CLIENTS: readonly ClientClass[] = ["claude_ai", "claude_code", "chatgpt", "other"];
 const METHODS = ["initialize", "notifications/initialized", "tools/list", "tools/call", "ping", "server/discover", "other"];
-const OUTCOMES = ["ok", "tool_error", "error", "client_closed"];
-const REASONS: readonly FailureReason[] = ["input", "source", "api_auth", "api_not_found", "api_4xx", "api_429", "api_5xx", "other"];
+/** `guided`: a valid call BrewPage answered as not done (not found, owner proof needed), no tool error. */
+const OUTCOMES = ["ok", "guided", "tool_error", "error", "client_closed"];
+const REASONS: readonly FailureReason[] = ["input", "source", "api_auth", "api_not_found", "api_4xx", "api_429", "api_5xx", "other",
+  "owner_proof", "sign_in", "token", "scope", "unknown_tool"];
 /** Methods that open a connection: 2025 era and 2026-07-28. */
 const CONNECTS = ["initialize", "server/discover"];
 const LABEL_SHAPE = /^[a-z][a-z_-]{0,31}$/;
@@ -19,14 +21,15 @@ const OTHER = "other";
 const MAX_DAILY_CLIENTS = 100_000;
 
 export function classifyClient(egress: Egress, userAgent: string): ClientClass {
-  if (egress === "static" || /^claude/i.test(userAgent)) return "claude";
+  if (egress === "static") return "claude_ai";
+  if (/^claude/i.test(userAgent)) return "claude_code";
   if (egress === "listed" || /^openai-mcp|chatgpt/i.test(userAgent)) return "chatgpt";
   return "other";
 }
 
 /** Bounded outcome label from the request log outcome. */
 export function outcomeClass(outcome: string | number | null | undefined): string {
-  return outcome === "ok" || outcome === "tool_error" || outcome === "client_closed" ? outcome : "error";
+  return outcome === "ok" || outcome === "guided" || outcome === "tool_error" || outcome === "client_closed" ? outcome : "error";
 }
 
 /** Client-written word as a label: lower-case letters with `_` or `-`, at most 32 chars and 24 distinct values, else `other`. */

@@ -7,6 +7,8 @@ import type { ApiAnswer, ToolAnswer } from "../src/compact/context.js";
 import { LINKS_GUIDE } from "../src/guides/links.js";
 import { withGuideReference } from "../src/guides/reference.js";
 
+/** JSON form: an absent field and an undefined one read the same. */
+const json = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
 const origin = "https://brewpage.app";
 const id = "DEMO123457";
 const address = { namespace: "public", id };
@@ -473,14 +475,14 @@ test("Settings, domains and Page data take a browser link as the target and stil
     { name: "domain by a link that does not open", tool: "domains", args: { action: "get", link: pageLink, ownerToken },
       answers: [Response.json({ code: "PUBLICATION_UNAVAILABLE" }, { status: 404 })],
       expected: { calls: [{ method: "GET", url: resolveUrl, body: undefined, proof: [], ifMatch: null }],
-        isError: true, text: `Failed to get custom domain: ${MISS}` } },
+        done: false, text: `Failed to get custom domain: ${MISS}` } },
     { name: "author entry by link", tool: "write_page_data", args: { link: pageLink, ownerToken, collection: "answers", docs: [{ key: "k1", value: "yes" }] },
       answers: [resolved(), Response.json({ version: 1 })],
       expected: { calls: [{ method: "GET", url: resolveUrl, body: undefined, proof: [], ifMatch: null },
         { method: "PUT", url: `${statePath}/answers/k1`, body: "yes", proof: owner, ifMatch: null }],
       isError: undefined, text: '{"saved":[{"key":"k1","version":1}]}' } },
     { name: "visitor data by link without proof", tool: "read_page_data", args: { link: pageLink }, answers: [],
-      expected: { calls: [], isError: true, text: "Failed to read page data (refused): The page opens with its link alone; its saved visitor data needs owner proof.\n" +
+      expected: { calls: [], done: false, text: "Failed to read page data (refused): The page opens with its link alone; its saved visitor data needs owner proof.\n" +
         "Next: Ask the user for the owner token or the manage link (or to connect the owning account), then send it; do not retry without one. " +
         "Unsure? get_guide topic=links." } },
     { name: "link mixed with an id", tool: "publication_settings", args: { link: pageLink, id, ownerToken, listed: false }, answers: [],
@@ -495,7 +497,7 @@ test("Settings, domains and Page data take a browser link as the target and stil
     const result = await call(sub, row.tool, row.args, { fetch });
 
     // THEN the resolver gets no proof and the owner route gets exactly the supplied token
-    assert.deepEqual({ calls, isError: result.isError, text: result.content[0].text }, row.expected,
+    assert.deepEqual(json({ calls, isError: result.isError, done: result.structuredContent?.done, text: result.content[0].text }), json(row.expected),
       "A link names the publication; owner proof travels only to the owner route");
   });
 });

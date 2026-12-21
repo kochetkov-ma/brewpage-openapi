@@ -89,7 +89,8 @@ export async function linkedOwnerAddress(context: CompactContext, args: OwnerAdd
   const result = await resolveLink(context, args.link ?? "");
   if (!("resolved" in result)) return result;
   const { kind, namespace, id } = result.resolved;
-  if (!kinds.includes(kind)) return { refusal: { why: `This link opens a ${kind} publication.`, next: `Send the link of ${kinds.length > 2 ? "a publication of a supported kind" : "an HTML page or site"}.` } };
+  if (!kinds.includes(kind)) return { refusal: { why: `This link opens a ${kind} publication.`, next: `Send the link of ${kinds.length > 2 ? "a publication of a supported kind" : "an HTML page or site"}.`,
+    code: "link_kind_unsupported" } };
   return { target: { kind, namespace, id }, ...(proof ? { proof } : {}) };
 }
 
@@ -103,17 +104,18 @@ export function resolveOwnerAddress(context: CompactContext, args: OwnerAddress,
   if (manageUrl !== undefined) {
     const parsed = context.manageTarget(manageUrl);
     if ("refusal" in parsed) return parsed;
-    if (ownerToken !== undefined) return { refusal: { why: "Both manageUrl and ownerToken were supplied.", next: "Send one owner proof." } };
+    if (ownerToken !== undefined) return { refusal: { why: "Both manageUrl and ownerToken were supplied.", next: "Send one owner proof.", code: "proof_mixed" } };
     if (!ownerAddress.namespace.safeParse(parsed.namespace).success || !kinds.includes(parsed.kind) || (kind !== undefined && kind !== parsed.kind) ||
       (namespace !== undefined && namespace !== parsed.namespace) || (id !== undefined && id !== parsed.id)) {
-      return { refusal: { why: "manageUrl does not match the publication target.", next: "Send the correct management link by itself." } };
+      return { refusal: { why: "manageUrl does not match the publication target.", next: "Send the correct management link by itself.", code: "manage_link_mismatch" } };
     }
     const { key, ...target } = parsed;
     return { target, proof: { manageKey: key } };
   }
   if (kind === "kv" && !namespace && id) return { refusal: KV_NAMESPACE_NEEDED };
   if (!namespace || !id || (requireKind && !kind)) {
-    return { refusal: { why: "The publication address is incomplete.", next: `Send its link, ${requireKind ? "kind, " : ""}namespace and id from the receipt, or the private manageUrl. Unsure? get_guide topic=links.` } };
+    return { refusal: { why: "The publication address is incomplete.", next: `Send its link, ${requireKind ? "kind, " : ""}namespace and id from the receipt, or the private manageUrl. Unsure? get_guide topic=links.`,
+      code: "target_incomplete" } };
   }
   const target = { kind, namespace, id };
   if (ownerToken === undefined && context.authority === "account") return { target };
@@ -466,7 +468,8 @@ function registerDomains(context: CompactContext) {
           : `Use {"action":"${action}","link":"<the page link>"} or the hostname alone.`);
       }
       const linked = await linkedOwnerAddress(context, { link, ownerToken }, PAGE_KINDS, {
-        why: "A profile credential is required.", next: "Connect the owning account or send its ownerToken. A link by itself never grants management." });
+        why: "A profile credential is required.", next: "Connect the owning account or send its ownerToken. A link by itself never grants management.",
+        reason: "owner_proof", code: "domain_proof_needed" });
       if ("miss" in linked) return readMiss(context, `${action} custom domain`);
       if ("refusal" in linked) return context.refuse(`${action} custom domain`, linked.refusal);
       target = { ...linked.target, kind: linked.target.kind as typeof PAGE_KINDS[number] };
@@ -510,6 +513,7 @@ function registerDomains(context: CompactContext) {
     if (!token) return context.refuse(`${action} custom domain`, {
       why: "A profile credential is required.",
       next: "Connect the owning account or send its ownerToken. Hostname-level actions require an admin profile token.",
+      reason: "owner_proof", code: "domain_proof_needed",
     });
     const headers = ownerHeaders({ ownerToken: token });
     const path = target ? context.apiPath("publications", target.kind, target.namespace, target.id, "domain")

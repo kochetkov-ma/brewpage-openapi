@@ -214,14 +214,13 @@ test("account status names both modes and how to start sign-in for each transpor
     "each context answers its exact status text without a fixture bridge call");
 });
 
-test("local account-required calls name the default login unless they need more than the bundle", async (t) => {
+test("local account-required calls name the default login, which covers Page data and domains", async (t) => {
   // GIVEN an anonymous stdio server whose default login grants the hosted first-consent bundle.
   const hint = (flags: string) => `On macOS, run brewpage-mcp login${flags} and restart your MCP client. You can also connect BrewPage at https://brewpage.app/mcp and approve the required permissions.`;
   const rows = [
     { label: "publish", name: "publish", args: { content: "<p>Fixture</p>", requireAccount: true }, text: hint("") },
     { label: "status", name: "account", args: { action: "status", requireAccount: true }, text: hint("") },
-    { label: "Page data", name: "publish", args: { content: "<p>Poll</p>", state: {}, requireAccount: true },
-      text: hint(" --scope publications:read --scope publications:write --scope page-data:write --scope account:read") },
+    { label: "Page data and domain", name: "publish", args: { content: "<p>Poll</p>", state: {}, domain: "poll.example.invalid", requireAccount: true }, text: hint("") },
   ];
   // WHEN each call requires the account before any effect.
   const answers = [];

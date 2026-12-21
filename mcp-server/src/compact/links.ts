@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { CompactContext, FailureReason, PublicationKind, Refusal, Target, ToolAnswer } from "./context.js";
+import { notDone } from "./guidance.js";
 
 const KINDS: readonly PublicationKind[] = ["html", "site", "file", "json", "kv"];
 const LINK_TEXT = "A BrewPage address as opened in a browser: subdomain, link name, brewpage.app/<ns>/<id>, or the owner's custom domain. " +
@@ -20,24 +21,26 @@ export const ID_OR_REF_TEXT = "Publication id exactly as a receipt or list retur
 const LINKS_TOPIC = "Unsure? get_guide topic=links.";
 
 export const LINK_MIXED: Refusal = { why: "`link` names the publication by itself.",
-  next: `Send link alone (add password or owner proof when needed), or kind, namespace and id without link. ${LINKS_TOPIC}` };
-export const LINK_IS_MANAGE: Refusal = { why: "This is a private management link.", next: "Send it as manageUrl alone." };
+  next: `Send link alone (add password or owner proof when needed), or kind, namespace and id without link. ${LINKS_TOPIC}`, code: "link_mixed" };
+export const LINK_IS_MANAGE: Refusal = { why: "This is a private management link.", next: "Send it as manageUrl alone.", code: "link_is_manage" };
 const LINK_INVALID: Refusal = { why: "`link` is not a BrewPage publication address.",
-  next: `Send the exact address the user opens in a browser, starting with https://. ${LINKS_TOPIC}` };
+  next: `Send the exact address the user opens in a browser, starting with https://. ${LINKS_TOPIC}`, code: "link_invalid" };
 /** Why a miss never leads to another address. */
 export const NO_GUESSING = "never guess another address: it may open someone else's page.";
 /** Same text for a missing, hidden, deleted or protected publication: no existence oracle. */
 export const READ_MISS: Refusal = { why: "This link does not open for reading: it may be mistyped, password-protected, hidden, deleted or expired.",
   next: "Re-check the exact link, add `password` if the page has one. If kind, namespace and id came from a link's host name, send the whole link as `link` " +
-    `(get_guide topic=links). Tell the user the link does not open; ${NO_GUESSING}`, reason: "api_not_found" };
+    `(get_guide topic=links). Tell the user the link does not open; ${NO_GUESSING}`, reason: "api_not_found", code: "read_miss" };
 /** A secret link or kind secret beside `link`: secrets are named by ref, and opening their link spends a view. */
 export const SECRET_BY_LINK: Refusal = { why: "A one-time secret is never named by a link: opening a secret link spends a view, and its content is never read here.",
   next: 'To check, change or delete your own secret, send {"kind":"secret","id":"<ref>"} with the ref from publish or list_publications, ' +
-    "or its manage link alone as manageUrl." };
+    "or its manage link alone as manageUrl.", code: "secret_by_link" };
 export const PASSWORD_ASK: Refusal = { why: "This publication is password-protected.",
-  next: "Ask the user for its password and send it as `password` with the same link." };
+  next: "Ask the user for its password and send it as `password` with the same link.", code: "password_needed" };
+/** Only the person holds the proof: a guided answer, never a tool error. */
 export const OWNER_PROOF_NEEDED: Refusal = { why: "Reading needs only the link; this change needs owner proof.",
-  next: `Ask the user for the owner token or the manage link (or to connect the owning account), then send it; do not retry without one. ${LINKS_TOPIC}` };
+  next: `Ask the user for the owner token or the manage link (or to connect the owning account), then send it; do not retry without one. ${LINKS_TOPIC}`,
+  reason: "owner_proof", code: "owner_proof_needed" };
 /** Next step of an incomplete target. */
 export const TARGET_NEXT = `Send the browser address as link, or kind, namespace and id exactly as the receipt returned them. ${LINKS_TOPIC}`;
 
@@ -97,22 +100,23 @@ export async function resolveLink(ctx: CompactContext, input: string): Promise<{
     const retry = answer.headers.get("Retry-After");
     return { refusal: { why: `BrewPage could not resolve this link right now (${answer.status}${typeof data.code === "string" ? ` ${data.code}` : ""}).`,
       next: retry ? `Retry after ${retry} seconds.` : "Retry once later; if it repeats, send the receipt's kind, namespace and id.",
-      reason: statusReason(answer.status) } };
+      // A 404 without PUBLICATION_UNAVAILABLE is no miss: the resolver itself failed, so it counts as an API fault and stays a tool error.
+      reason: answer.status === 404 ? "api_4xx" : statusReason(answer.status), code: "link_resolve_failed" } };
   }
   const { kind, namespace, id, link, passwordRequired, path } = data;
   if (!KINDS.includes(kind as PublicationKind) || typeof namespace !== "string" || !/^[a-z0-9-]{1,32}$/.test(namespace) ||
     typeof id !== "string" || !/^[A-Za-z0-9]{10}$/.test(id) || typeof link !== "string" || !/^https?:\/\//i.test(link) ||
     typeof passwordRequired !== "boolean" || (path !== null && path !== undefined && typeof path !== "string")) {
     return { refusal: { why: "BrewPage returned an invalid link resolution.", next: "Retry once; if it repeats, send the receipt's kind, namespace and id.",
-      reason: "other" } };
+      reason: "other", code: "link_resolve_invalid" } };
   }
   const linkPassword = url.searchParams.get("p") || undefined;
   return { resolved: { kind: kind as PublicationKind, namespace, id, link, passwordRequired, ...(typeof path === "string" && path ? { path } : {}),
     ...(linkPassword ? { linkPassword } : {}) } };
 }
 
-/** Miss answer shared by link and target reads. */
+/** Miss answer shared by link and target reads: guided, as no other argument opens it. */
 export function readMiss(ctx: CompactContext, operation: string): ToolAnswer {
-  ctx.report("api_not_found");
-  return ctx.text(`Failed to ${operation}: ${READ_MISS.why}\nNext: ${READ_MISS.next}`, true);
+  ctx.report("api_not_found", { refusal: READ_MISS.code });
+  return notDone(`Failed to ${operation}: ${READ_MISS.why}\nNext: ${READ_MISS.next}`, "not_found", `${READ_MISS.why} ${READ_MISS.next}`);
 }

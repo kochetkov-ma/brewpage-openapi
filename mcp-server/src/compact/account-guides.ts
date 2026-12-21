@@ -289,7 +289,8 @@ function registerNotifications(context: CompactContext): void {
   }, async ({ action, ownerToken, ...args }) => {
     const { kind, namespace, id, entries, ids, all, settings } = args;
     const page = action === "get_page_switch" || action === "set_page_switch";
-    const refuse = (why: string, next: string) => context.refuse("manage notifications", { why, next });
+    const refuse = (why: string, next: string, proof?: "owner_proof") => context.refuse("manage notifications",
+      { why, next, ...(proof ? { reason: proof, code: "notifications_proof_needed" } : {}) });
     const extra = Object.keys(args).find((key) => !NOTIFICATION_FIELDS[action].includes(key));
     if (extra) return refuse(`${extra} is unavailable for ${action}.`, "Send only fields for the selected action.");
     if (page && (!kind || !namespace || !id)) return refuse("The publication address is incomplete.", "Send kind, namespace and id.");
@@ -305,7 +306,7 @@ function registerNotifications(context: CompactContext): void {
       return apiResult(context, action, answer, codeNoticePreface(answer));
     }
     const proof = context.ownerToken(ownerToken).token;
-    if (!proof) return refuse("A profile credential is required.", "Provide a profile owner token or connect BrewPage in this client.");
+    if (!proof) return refuse("A profile credential is required.", "Provide a profile owner token or connect BrewPage in this client.", "owner_proof");
     const answer = await profileNotifications(context, { action, ...args }, { "X-Owner-Token": proof });
     return apiResult(context, action, answer, codeNoticePreface(answer));
   });

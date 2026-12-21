@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { validatedAccountManagementUrl } from "./account-url.js";
 import { bridgeOutcomeUnknown } from "./auth.js";
-import { isClientAbort, type ApiAnswer, type BridgeInputs, type CompactContext, type OwnerProof } from "./context.js";
+import { isClientAbort, type ApiAnswer, type BridgeInputs, type CompactContext, type OwnerProof, type Refusal } from "./context.js";
 import { OWNER_PROOF_NEEDED, READ_MISS } from "./links.js";
 import { apiError, linkedOwnerAddress, ownerAddress, ownerHeaders, record, resolveOwnerAddress } from "./settings-domains.js";
 
@@ -22,7 +22,8 @@ type PageAddress = Pick<BridgeInputs["read_page_data"], "kind" | "namespace" | "
 type ReadOptions = Omit<BridgeInputs["read_page_data"], keyof PageAddress>;
 
 /** Visitor entries are owner data: the link names the page, proof opens its data. */
-const DATA_PROOF_NEEDED = { why: "The page opens with its link alone; its saved visitor data needs owner proof.", next: OWNER_PROOF_NEEDED.next };
+const DATA_PROOF_NEEDED: Refusal = { why: "The page opens with its link alone; its saved visitor data needs owner proof.", next: OWNER_PROOF_NEEDED.next,
+  reason: "owner_proof", code: "data_proof_needed" };
 
 async function resolvePage(context: CompactContext, args: z.infer<z.ZodObject<typeof PAGE_ADDRESS>>) {
   const { link, ...address } = args;

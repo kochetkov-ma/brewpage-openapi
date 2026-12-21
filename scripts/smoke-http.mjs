@@ -33,7 +33,8 @@ const envelope = { _meta: {
   "io.modelcontextprotocol/clientCapabilities": capabilities,
 } };
 let nextId = 0;
-async function rpc(method, params = {}, { current = false, authorization, status = 200 } = {}) {
+/** `refused`: a non-call refusal, a JSON-RPC error for this request id (MCP 3.12+). */
+async function rpc(method, params = {}, { current = false, authorization, status = 200, refused = false } = {}) {
   const headers = { "Content-Type": "application/json", Accept: "application/json, text/event-stream" };
   if (!hosted) headers["X-Forwarded-For"] = "203.0.113.7";
   if (current) Object.assign(headers, { "MCP-Protocol-Version": modern, "Mcp-Method": method });
@@ -44,8 +45,8 @@ async function rpc(method, params = {}, { current = false, authorization, status
   assert.equal(response.status, status, `${method} HTTP response`);
   const payload = await response.json();
   assert.equal(payload.id, id, `${method} response id`);
-  assert.equal(payload.error, undefined, `${method} RPC response error`);
-  return { result: payload.result, headers: response.headers };
+  assert.equal(payload.error?.code, refused ? -32000 : undefined, `${method} RPC response error`);
+  return { result: payload.result, error: payload.error, headers: response.headers };
 }
 function names(result) {
   assert.equal(result.tools.length, counts[catalog], `${catalog} tool count`);
@@ -62,14 +63,14 @@ assert.ok(discover.result.supportedVersions.includes(modern), "Modern protocol d
 assert.deepEqual(discover.result._meta["io.modelcontextprotocol/serverInfo"], identity, "Discover runtime identity");
 assert.deepEqual(names((await rpc("tools/list", {}, { current: true })).result), initializedTools, "Discovery across both protocol eras");
 
-const refusedDiscovery = await rpc("tools/list", {}, { current: true, authorization: "Bearer release smoke invalid", status: 401 });
-assert.equal(refusedDiscovery.result.isError, true, "Malformed bearer is rejected before discovery");
+const refusedDiscovery = await rpc("tools/list", {}, { current: true, authorization: "Bearer release smoke invalid", status: 401, refused: true });
+assert.equal(refusedDiscovery.result, undefined, "Malformed bearer is rejected before discovery");
 assert.ok(refusedDiscovery.headers.get("www-authenticate")?.includes('error="invalid_token"'), "Invalid bearer discovery challenge");
 
 if (!hosted) {
   const noBridge = await rpc("initialize", { protocolVersion: "2025-06-18", capabilities, clientInfo },
-    { authorization: "Bearer release-smoke-invalid", status: 503 });
-  assert.equal(noBridge.result.isError, true, "A bearer cannot reach initialization without a configured bridge");
+    { authorization: "Bearer release-smoke-invalid", status: 503, refused: true });
+  assert.equal(noBridge.result, undefined, "A bearer cannot reach initialization without a configured bridge");
 }
 
 if (hosted) {

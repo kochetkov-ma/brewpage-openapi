@@ -8,6 +8,8 @@ import { createBridge, createStdioBridge, MERGE_UNAVAILABLE } from "../src/compa
 import { KV_NAMESPACE_NEEDED, MANAGE_URL_WINS, NAMESPACE_DEFAULTED } from "../src/compact/target-tolerance.js";
 import type { ToolAnswer } from "../src/compact/context.js";
 
+/** JSON form: an absent field and an undefined one read the same. */
+const json = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
 const origin = "https://brewpage.app";
 const id = "DEMO123456";
 const link = `${origin}/public/${id}`;
@@ -1016,21 +1018,21 @@ test("A list without scope or any owner signal answers with the public gallery; 
   const galleryRow = { type: "html", namespace: "public", id, title: "Poll" };
   const rows = [
     { name: "unsigned bare call", args: {}, options: {},
-      expected: { calls: [[`${origin}/api/gallery?page=1`, null]], operations: [], isError: undefined, head: GALLERY_NOTICE } },
+      expected: { calls: [[`${origin}/api/gallery?page=1`, null]], operations: [], isError: undefined, done: undefined, head: GALLERY_NOTICE } },
     { name: "unsigned gallery arguments", args: { q: "poll", page: 2, size: 5, sort: "views" }, options: {},
-      expected: { calls: [[`${origin}/api/gallery?q=poll&page=2&size=5&sort=views`, null]], operations: [], isError: undefined, head: GALLERY_NOTICE } },
+      expected: { calls: [[`${origin}/api/gallery?q=poll&page=2&size=5&sort=views`, null]], operations: [], isError: undefined, done: undefined, head: GALLERY_NOTICE } },
     { name: "explicit gallery", args: { scope: "gallery" }, options: {},
-      expected: { calls: [[`${origin}/api/gallery?page=1`, null]], operations: [], isError: undefined, head: DATA_LINE } },
+      expected: { calls: [[`${origin}/api/gallery?page=1`, null]], operations: [], isError: undefined, done: undefined, head: DATA_LINE } },
     { name: "explicit mine unsigned", args: { scope: "mine" }, options: {},
-      expected: { calls: [], operations: [], isError: true, head: OWNER_REFUSAL } },
+      expected: { calls: [], operations: [], isError: undefined, done: false, head: OWNER_REFUSAL } },
     { name: "mine-only argument unsigned", args: { limit: 5 }, options: {},
-      expected: { calls: [], operations: [], isError: true, head: OWNER_REFUSAL } },
+      expected: { calls: [], operations: [], isError: undefined, done: false, head: OWNER_REFUSAL } },
     { name: "environment owner token", args: {}, options: { ownerToken: owner },
-      expected: { calls: [[`${origin}/api/publications`, owner]], operations: [], isError: undefined, head: DATA_LINE } },
+      expected: { calls: [[`${origin}/api/publications`, owner]], operations: [], isError: undefined, done: undefined, head: DATA_LINE } },
     { name: "explicit owner token", args: { ownerToken: owner }, options: {},
-      expected: { calls: [[`${origin}/api/publications`, owner]], operations: [], isError: undefined, head: DATA_LINE } },
+      expected: { calls: [[`${origin}/api/publications`, owner]], operations: [], isError: undefined, done: undefined, head: DATA_LINE } },
     { name: "connected account", args: {}, options: { authority: "account" as const },
-      expected: { calls: [], operations: [["list_publications", { scope: "mine" }]], isError: undefined, head: DATA_LINE } },
+      expected: { calls: [], operations: [["list_publications", { scope: "mine" }]], isError: undefined, done: undefined, head: DATA_LINE } },
   ];
   for (const row of rows) await t.test(row.name, async () => {
     // GIVEN a backend and a bridge that each record what they receive
@@ -1050,7 +1052,7 @@ test("A list without scope or any owner signal answers with the public gallery; 
     const result = await call("list_publications", row.args, { ...row.options, fetch, bridge });
 
     // THEN only an unsigned call with no scope and no owner signal reads the gallery, with the notice first
-    assert.deepEqual({ calls, operations, isError: result.isError, head: result.content[0].text.split("\n")[0] }, row.expected,
+    assert.deepEqual({ calls, operations, isError: result.isError, done: result.structuredContent?.done, head: result.content[0].text.split("\n")[0] }, row.expected,
       "The default scope falls back to the gallery only without any owner signal");
   });
 
@@ -1171,16 +1173,16 @@ test("A browser link reads content like a browser, refuses mixed or management i
         text: "Failed to read publication (refused): This is a private management link.\nNext: Send it as manageUrl alone." } },
     { name: "hidden link misses", args: { link: hiddenLink }, options: {},
       routes: { [resolvePath(hiddenLink)]: unavailable },
-      expected: { calls: [[resolvePath(hiddenLink), null, null, null, null]], operations: [], isError: true, text: READ_MISS_TEXT } },
+      expected: { calls: [[resolvePath(hiddenLink), null, null, null, null]], operations: [], done: false, text: READ_MISS_TEXT } },
     { name: "missing link misses the same way", args: { link: missingLink }, options: {},
       routes: { [resolvePath(missingLink)]: unavailable },
-      expected: { calls: [[resolvePath(missingLink), null, null, null, null]], operations: [], isError: true, text: READ_MISS_TEXT } },
+      expected: { calls: [[resolvePath(missingLink), null, null, null, null]], operations: [], done: false, text: READ_MISS_TEXT } },
     { name: "deleted explicit target misses the same way", args: { kind: "html", namespace: "public", id }, options: {},
       routes: { [htmlRead]: () => Response.json({ code: "GONE" }, { status: 410 }) },
-      expected: { calls: [[htmlRead, null, null, null, null]], operations: [], isError: true, text: READ_MISS_TEXT } },
+      expected: { calls: [[htmlRead, null, null, null, null]], operations: [], done: false, text: READ_MISS_TEXT } },
     { name: "absent explicit target misses the same way", args: { kind: "html", namespace: "public", id }, options: {},
       routes: { [htmlRead]: () => Response.json({ code: "NOT_FOUND" }, { status: 404 }) },
-      expected: { calls: [[htmlRead, null, null, null, null]], operations: [], isError: true, text: READ_MISS_TEXT } },
+      expected: { calls: [[htmlRead, null, null, null, null]], operations: [], done: false, text: READ_MISS_TEXT } },
     { name: "signed-in non-owner reads an unlisted link on the reader route", args: { link: hiddenLink }, options: { authority: "account" as const },
       routes: { [resolvePath(hiddenLink)]: resolvedAs({ namespace: "priv-ab12cd", link: hiddenLink }), [`GET /api/html/priv-ab12cd/${id}`]: page },
       expected: { calls: [[resolvePath(hiddenLink), null, null, null, null], [`GET /api/html/priv-ab12cd/${id}`, null, null, null, null]], operations: [], isError: undefined,
@@ -1250,7 +1252,7 @@ test("A browser link reads content like a browser, refuses mixed or management i
     const result = await call("read_publication", row.args, { ...row.options, fetch, bridge });
 
     // THEN only the anonymous resolver and reader routes run, with the row's exact answer
-    assert.deepEqual({ calls, operations, isError: result.isError, text: result.content[0].text }, row.expected,
+    assert.deepEqual(json({ calls, operations, isError: result.isError, done: result.structuredContent?.done, text: result.content[0].text }), json(row.expected),
       "A link read needs only what a browser needs; misses read the same whatever the cause");
   });
 });
@@ -1260,7 +1262,7 @@ test("A link names the target of an owner change but never proves ownership", as
   const kvResolved = { [resolvePath(kvLink)]: resolvedAs({ kind: "kv", path: "color" }) };
   const rows = [
     { name: "no proof refuses before any call", tool: "update_publication", args: { link: pageLink, content: "<h1>New</h1>" }, routes: {},
-      expected: { calls: [], isError: true, text: "Failed to update publication (refused): Reading needs only the link; this change needs owner proof.\n" +
+      expected: { calls: [], done: false, text: "Failed to update publication (refused): Reading needs only the link; this change needs owner proof.\n" +
         "Next: Ask the user for the owner token or the manage link (or to connect the owning account), then send it; do not retry without one. " +
         "Unsure? get_guide topic=links." } },
     { name: "owner token after anonymous resolution", tool: "update_publication", args: { link: pageLink, content: "<h1>New</h1>", ownerToken: owner },
@@ -1294,7 +1296,7 @@ test("A link names the target of an owner change but never proves ownership", as
     const result = await call(row.tool, row.args, { fetch });
 
     // THEN the resolver never gets the token and the write only runs with owner proof, on exactly what the link names
-    assert.deepEqual({ calls, isError: result.isError, text: result.content[0].text }, row.expected,
+    assert.deepEqual(json({ calls, isError: result.isError, done: result.structuredContent?.done, text: result.content[0].text }), json(row.expected),
       "A link alone is no owner proof; the token goes only to the owner route");
   });
 });
@@ -1375,6 +1377,27 @@ test("Page data settings off brewpage.app stop before any write and name the ato
   assert.deepEqual({ calls, isError: result.isError, text: result.content[0].text },
     { calls: [], isError: true, text: `Applied: none\nFailed: state · HTTP 503 · merge_unavailable · ${MERGE_UNAVAILABLE}\nSkipped: none` },
     "A merge never falls back to a non-atomic read-then-replace");
+});
+
+test("The stdio Page data merge reads a guided answer of the hosted server as a refusal, as an error", async (t) => {
+  const refused = { status: 409, data: { code: "merge_refused", message: "BrewPage rejected the Page data change. Read its current settings." } };
+  const rows = [
+    { name: "tool error", result: { content: [{ type: "text", text: "Failed" }], isError: true }, expected: refused },
+    { name: "guided, not found", result: { content: [{ type: "text", text: "Failed" }], structuredContent: { done: false, outcome: "not_found", guidance: "x" } }, expected: refused },
+    { name: "merged", result: { content: [{ type: "text", text: "ok" }], structuredContent: { mergedState: { collections: {} } } },
+      expected: { status: 200, data: { collections: {} } } },
+  ];
+  for (const row of rows) await t.test(row.name, async () => {
+    // GIVEN the hosted server answering the merge call with the row's result
+    const request: typeof fetch = async () => Response.json({ jsonrpc: "2.0", id: 1, result: row.result });
+    const bridge = createStdioBridge("https://brewpage.app", undefined, request);
+
+    // WHEN a Page data settings merge goes through it with an owner token
+    const answer = await bridge("merge_page_data", { kind: "html", namespace: "public", id, state: {} }, { proof: { ownerToken: owner } });
+
+    // THEN only a result that did the change counts as merged
+    assert.deepEqual({ status: answer.status, data: answer.data }, row.expected, "a guided answer never reads as a merged change");
+  });
 });
 
 test("Signed in, a password page's owner reads it through the account without the password", async () => {

@@ -145,7 +145,8 @@ export function selectSecret(ctx: CompactContext, args: { kind?: string; namespa
   }
   if (ctx.authority === "account") return { ref: args.id, headers: {} };
   const token = ctx.ownerToken(args.ownerToken).token;
-  if (!token) return { refusal: { why: "Owner authorization is required.", next: "Supply ownerToken or the secret's private manageUrl, or connect the owning account." } };
+  if (!token) return { refusal: { why: "Owner authorization is required.", next: "Supply ownerToken or the secret's private manageUrl, or connect the owning account.",
+    reason: "owner_proof", code: "secret_proof_needed" } };
   return { ref: args.id, headers: { "X-Owner-Token": token } };
 }
 

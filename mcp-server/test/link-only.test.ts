@@ -315,6 +315,7 @@ test("every answer states facts for Claude and Meta and stays as it was for ever
   const [claude, meta, other] = [CALLERS[1], CALLERS[2], CALLERS[6]];
   const others = createHash("sha256");
   const wrong: unknown[] = [];
+  const guidedByOutcome: Record<string, number> = {};
   for (reply of replies) {
     // Further codes of a status matter only to the tools that read them; Meta shares Claude's path, so one round shows it.
     const first = replies.find(({ status }) => status === reply.status) === reply;
@@ -332,6 +333,8 @@ test("every answer states facts for Claude and Meta and stays as it was for ever
       others.update(`${at} ${JSON.stringify([plain.status, plain.result])}\n`);
       const text: string = quiet.result.content[0].text;
       const guidance = String(quiet.result.structuredContent?.guidance ?? "");
+      const outcome = String(quiet.result.structuredContent?.outcome ?? "none");
+      guidedByOutcome[outcome] = (guidedByOutcome[outcome] ?? 0) + 1;
       // Titles and content are the author's; "check custom domain" names the request that failed.
       const said = [STORED.title, STORED.content].reduce((rest, stored) => rest.replaceAll(stored, ""), text).replace(/^\w+ custom domain: HTTP/gm, "HTTP");
       // THEN neither agent reads an instruction, of ours or passed on, and both still learn what happened.
@@ -339,9 +342,12 @@ test("every answer states facts for Claude and Meta and stays as it was for ever
         || JSON.stringify(same.result) !== JSON.stringify(quiet.result) || quiet.result.isError !== plain.result.isError) wrong.push({ at, shown: `${text}\n${guidance}` });
     });
   }
-  assert.deepEqual(wrong, [], "an answer instructs the model, is empty or differs between the two agents");
+  // Guided answers (done false) are among them: their text and guidance state facts too.
+  assert.deepEqual({ wrong, guided: guidedByOutcome }, { wrong: [], guided: { none: 1752, not_found: 81, owner_proof_needed: 136 } },
+    "an answer instructs the model, is empty or differs between the two agents");
   // THEN every other client gets its pinned bytes; a text changed for all clients on purpose moves this digest.
-  assert.equal(others.digest("hex"), "0b74015c860e4da1c98ba0caaf7dfe39e0c138bc3f0b98e8d2314007ca491f53", "answers of other clients are unchanged");
+  // 3.12: 217 answers became guided (same text, done false) and 18 sign-in challenges name the wider bundle; the other 1,734 are byte-equal.
+  assert.equal(others.digest("hex"), "3b6520faecdfa24ce3ff454151553cff4600486104d1cf76396aefc496da2157", "answers of other clients are unchanged");
 });
 
 test("stored content, titles and entries reach Claude as they are", { timeout: 20_000 }, async (t) => {
