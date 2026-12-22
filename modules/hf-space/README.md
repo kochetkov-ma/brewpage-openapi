@@ -71,7 +71,7 @@ Claude Desktop local fallback: add to `~/Library/Application Support/Claude/clau
   "mcpServers": {
     "brewpage": {
       "command": "npx",
-      "args": ["-y", "brewpage-mcp@3.12.2"]
+      "args": ["-y", "brewpage-mcp@3.12.1"]
     }
   }
 }
@@ -84,7 +84,7 @@ Add to `~/.codex/config.toml`:
 ```toml
 [mcp_servers.brewpage]
 command = "npx"
-args = ["-y", "brewpage-mcp@3.12.2"]
+args = ["-y", "brewpage-mcp@3.12.1"]
 ```
 
 #### Cursor
@@ -96,7 +96,7 @@ Open **Settings > MCP** and add:
   "mcpServers": {
     "brewpage": {
       "command": "npx",
-      "args": ["-y", "brewpage-mcp@3.12.2"]
+      "args": ["-y", "brewpage-mcp@3.12.1"]
     }
   }
 }
@@ -110,7 +110,7 @@ Open the Cline MCP settings panel and add:
 {
   "brewpage": {
     "command": "npx",
-    "args": ["-y", "brewpage-mcp@3.12.2"]
+    "args": ["-y", "brewpage-mcp@3.12.1"]
   }
 }
 ```

@@ -70,7 +70,7 @@ Local fallback (stdio, needs Node.js; the same tools): edit `~/Library/Applicati
   "mcpServers": {
     "brewpage": {
       "command": "npx",
-      "args": ["-y", "brewpage-mcp@3.12.2"]
+      "args": ["-y", "brewpage-mcp@3.12.1"]
     }
   }
 }
@@ -80,14 +80,14 @@ Windows: `%APPDATA%\Claude\claude_desktop_config.json`
 
 ### Claude Code
 
-The remote command above is the default. Sign in (recommended): type `/mcp`, pick **brewpage** and choose **Authenticate**, or run `claude mcp login brewpage` in a terminal. Local fallback: run `claude mcp add --transport stdio --scope project brewpage -- npx -y brewpage-mcp@3.12.2`, or add this to project-root `.mcp.json`:
+The remote command above is the default. Sign in (recommended): type `/mcp`, pick **brewpage** and choose **Authenticate**, or run `claude mcp login brewpage` in a terminal. Local fallback: run `claude mcp add --transport stdio --scope project brewpage -- npx -y brewpage-mcp@3.12.1`, or add this to project-root `.mcp.json`:
 
 ```json
 {
   "mcpServers": {
     "brewpage": {
       "command": "npx",
-      "args": ["-y", "brewpage-mcp@3.12.2"]
+      "args": ["-y", "brewpage-mcp@3.12.1"]
     }
   }
 }
@@ -96,7 +96,7 @@ The remote command above is the default. Sign in (recommended): type `/mcp`, pic
 ### Direct run
 
 ```bash
-npx -y brewpage-mcp@3.12.2
+npx -y brewpage-mcp@3.12.1
 ```
 
 ---
