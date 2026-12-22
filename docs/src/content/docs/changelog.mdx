@@ -6,6 +6,10 @@ order: 5
 
 # Changelog
 
+## MCP 3.12.2 — sites of up to 300 files
+
+`publish` and `update_publication` take up to 300 `files` per call (200 before), the site limit of BrewPage. The texts of `publication_settings` say that after `make_public` the old private link redirects to the new address for 30 days. The package README keeps setup, tools and self-hosting; the 2.1.2 reference is now the page [MCP 2.x tools](/brewpage-openapi/mcp-tools-2x/).
+
 ## API contract 2.133.4 — a link to a page that is not ready yet
 
 Resolving a link (`GET /api/links/resolve`) to a public page or site that is not ready yet answers the same `503` with `code` `PUBLICATION_OPENS_SOON`, `retryAfterSeconds` and `Retry-After: 15` as reading it: it opens in about a minute, so send the same request again then. It answered `404` before. The contract now lists this `503` on all nine reads that can answer it: page, page source, page settings, site, site file, link resolve, owner check and both short links. 86 paths and 117 operations, unchanged; Page data host 17 operations, unchanged.
@@ -511,6 +515,28 @@ Refreshed the locked dependency versions used to build and test the server and t
 The spec also documents `visibilityNotice` on HTML responses, `result` on the update response, the optional `format` on `PUT /api/html/{ns}/{id}`, and the `200` response with `X-Existing-Resource: 1` returned when a repost matches a page that is already published.
 
 MCP 1.9.0: `publish_html` and `update_html` print `deliveryModeReason` and a `Delivery notice:` line when the server returns them. Same sixteen tools, no input changes.
+
+## MCP 1.5.0 to 1.8.0 — more tools, private by default
+
+**1.8.0**, 2026-10-05
+
+- Add `update_hosting` and the optional `deliveryMode` input on publish tools; responses show the server's hosting metadata. Tool count: 15 -> 16.
+
+**1.7.0**, 2026-06-08
+
+- Add `republish_site` -- replace a published site's files at the same URL. Tool count: 14 -> 15.
+
+**1.6.0**, 2026-06-05
+
+- **Private-by-default publishing.** When `namespace` is omitted, all five publish tools (`publish_html`, `publish_file`, `publish_site`, `publish_json`, `publish_kv`) now send an explicit unlisted namespace (`priv-<random>`) instead of letting the backend default to `public`. Omitted namespace = unlisted (reachable only by its link, not gallery-listed, not search-indexed); pass `namespace: "public"` explicitly to list + index. Non-breaking: `namespace` stays optional.
+- Publish responses for non-public namespaces now append an "Unlisted link" notice explaining how to make content public.
+- Tool descriptions and README rewritten to reflect the private-by-default model.
+
+**1.5.0**, 2026-05-21
+
+- Add 8 new MCP tools: `update_html`, `publish_json`, `get_json`, `update_json`, `publish_kv`, `set_kv`, `get_kv`, `search_gallery`.
+- Tool count: 6 -> 14. Full coverage of HTML update, JSON CRUD, KV CRUD, and gallery discovery (incl. owner-scoped listing via `mine=true`).
+- Update operations (`update_html`, `update_json`, `set_kv`) require the original `ownerToken`; `password` (when set) is forwarded as `X-Password`.
 
 ## Spec 1.31.0 / MCP 1.4.0 — Content-Type fallback on `POST /api/html`
 
