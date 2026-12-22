@@ -119,7 +119,7 @@ Public contract snapshots, documentation and the BrewPage MCP server. The backen
 ## How to use the MCP server
 
 ```bash
-npx -y brewpage-mcp@3.12.1
+npx -y brewpage-mcp@3.12.2
 ```
 
 Always pin an exact version.
