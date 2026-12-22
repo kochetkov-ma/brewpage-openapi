@@ -52,7 +52,7 @@ Every module ships from its own GitHub repo (`kochetkov-ma/brewpage-*`). This re
 | `kochetkov-ma/langchain-brewpage` | LangChain tools | PyPI `langchain-brewpage` 0.2.0; latest GitHub Release v0.1.2 |
 | `kochetkov-ma/llama-index-tools-brewpage` | LlamaIndex tool spec | PyPI `llama-index-tools-brewpage` 0.2.0; latest GitHub Release v0.1.2 |
 | `kochetkov-ma/brewpage-obsidian` | Obsidian plugin `BrewPage Publisher` | GitHub Release 1.0.0; listed in Obsidian community plugins (`brewpage-publisher`) |
-| `kochetkov-ma/brewpage-emacs` | Emacs package | MELPA (snapshot 20260910.1644) and MELPA Stable 0.1.2; tags only, no GitHub Release |
+| `kochetkov-ma/brewpage-emacs` | Emacs package | MELPA (builds `main`) and MELPA Stable (builds the latest tag), both without a manual step; tags only, no GitHub Release |
 | `kochetkov-ma/brewpage-nvim` | Neovim plugin | No tag or release; installed from the repo (lazy.nvim, packer); not on LuaRocks |
 | `kochetkov-ma/brewpage-circleci-orb` | CircleCI orb source | Orb `brewpage/publish@1.0.0`, public in the CircleCI orb registry; tag v1.0.0 |
 | `kochetkov-ma/brewpage-buildkite-plugin` | Buildkite plugin | GitHub Release v1.0.0, used as `kochetkov-ma/brewpage#v1.0.0`; not in the Buildkite plugin directory |
