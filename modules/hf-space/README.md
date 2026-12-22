@@ -6,13 +6,14 @@ colorTo: indigo
 sdk: static
 pinned: true
 license: apache-2.0
+short_description: Free HTML/Markdown/file hosting for AI artifacts
 ---
 
 # BrewPage MCP
 
 ## What is BrewPage
 
-[BrewPage](https://brewpage.app) hosts HTML pages, multi-file static sites, KV entries, JSON documents, and binary files. Publish immediately without signing in, or sign in (recommended) so publications land in your BrewPage account. Share the returned HTTPS reader link. Save a newly issued anonymous owner token privately and reuse existing proof on later edits. See [`/llms.txt`](https://brewpage.app/llms.txt), [`/llms-full.txt`](https://brewpage.app/llms-full.txt), and the [OpenAPI spec](https://brewpage.app/api/openapi.yaml) for the REST API.
+[BrewPage](https://brewpage.app) hosts HTML pages, multi-file static sites, KV entries, JSON documents, and binary files. The MCP tools read and publish without an account. Sign-in is optional (Google, GitHub, Telegram or email) and recommended: publications then land in your BrewPage account. Share the returned HTTPS reader link. Save a newly issued anonymous owner token privately and reuse existing proof on later edits. See [`/llms.txt`](https://brewpage.app/llms.txt), [`/llms-full.txt`](https://brewpage.app/llms-full.txt), and the [OpenAPI spec](https://brewpage.app/api/openapi.yaml) for the REST API.
 
 ## Tools
 
