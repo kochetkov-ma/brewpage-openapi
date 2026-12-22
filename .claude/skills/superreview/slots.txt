@@ -1,0 +1,96 @@
+# Values of this review. An edit here changes no file: /brewcode:superreview-setup upgrade "<what changed>" does.
+@@ PROJECT_NAME
+brewpage-openapi
+@@ ARBITER_AGENT
+general-purpose
+@@ SCOPE_AGENT
+task-tracker
+@@ TRACKER_LABEL
+.claude/features board (read-only)
+@@ SPEC_LOCATION
+.claude/features/tasks/*/spec*.md, .claude/features/tasks/*/design.md
+@@ PLAN_LOCATION
+.claude/features/**, ECOSYSTEM-PLAN.md
+@@ POLICY_LOCATION
+AGENTS.md, CLAUDE.md, mcp-server/AGENTS.md, .claude/rules/**, .claude/convention/**
+@@ TEAM_NOTE
+published packages, the hosted MCP server and the API docs are built from the surfaces below
+@@ PATHSPEC
+'*.ts' '*.tsx' '*.mjs' '*.js' '*.py' '*.sh' '*.astro' '*.css' '*.mdx' '*.json' '*.yaml' '*.yml' '*Dockerfile*' 'llms.txt' '.github/workflows/*.yml' ':(exclude)*package-lock.json' ':(exclude)packages/data/lambda/engine/**'
+@@ BOARD_DIRS
+'.claude/features'
+@@ TASK_ID_RE
+(API|MCP|SDK|DOCS|CI)-[0-9]+
+@@ FILE_GROUP_MAP
+| Group | Paths | Agent |
+|---|---|---|
+| contracts | `openapi/**`, `docs/public/*.json`, `scripts/sync-openapi.mjs`, `scripts/openapi-yaml.mjs`, `scripts/verify-openapi.mjs`, `scripts/verify-partner-engagement.mjs` | `api-contract` |
+| mcp tools | `mcp-server/src/compact/**`, `mcp-server/src/guides/**`, `mcp-server/src/tools.ts`, `mcp-server/src/compat.ts`, `mcp-server/src/agent*.ts`, `mcp-server/test/**` without the runtime tests, `scripts/sync-guide.mjs`, `scripts/sync-secret-files.mjs` | `mcp-tools` |
+| mcp runtime | `mcp-server/src/index.ts`, `mcp-server/src/http.ts`, `mcp-server/src/metrics.ts`, `mcp-server/src/deadlines.ts`, `mcp-server/src/native/**`, `mcp-server/src/standalone-*.ts`, `mcp-server/package.json`, `mcp-server/tsconfig.json`, `mcp-server/yandex-cloud/**`, `mcp-server/test/http.test.ts`, `mcp-server/test/native-account.test.ts`, `mcp-server/test/standalone-link.test.ts` | `mcp-runtime` |
+| data package | `packages/data/**`, `scripts/sync-lambda.mjs`, `scripts/sync-sdk-surface.mjs`, `scripts/verify-data-package.mjs` | `page-data-sdk` |
+| docs and texts | `docs/**` without `docs/public/*.json`, `README.md`, `readme.ru.md`, `llms.txt`, `wiki/**`, `gemini-context.md`, `mcp-server/README.md`, `mcp.json`, `modules/**`, `ECOSYSTEM-PLAN.md` | `docs-content` |
+| ci and release | `.github/workflows/**`, `server.json`, `mcp-server/server.json`, `gemini-extension.json`, `glama.json`, `mcp-server/Dockerfile`, `RELEASE-NOTES.md`, `scripts/verify-package-identity.mjs`, `scripts/verify-pages-workflow.mjs`, `scripts/smoke-*`, `scripts/check-guide-only.sh` | `release-ci` |
+| everything else | paths that no row above names | DEGRADED -> Explore |
+@@ RULE_POINTER_TABLE
+| File | What it decides |
+|---|---|
+| `AGENTS.md` | generated contract copies are not edited by hand; what to read before each kind of work; no releases from setup maintenance |
+| `mcp-server/AGENTS.md` | build and test commands of the MCP server; guides are fixed upstream and regenerated |
+| `.claude/convention/project-architecture.md` | where things live, what is generated, naming, deliberate deviations |
+| `.claude/convention/reference-patterns.md` | which existing code to copy for each kind of change, and what not to copy |
+| `.claude/convention/testing-conventions.md` | test forms, fixtures and pinned digests |
+| `.claude/rules/tasks.md` | how the task board is changed |
+| `.claude/teams/default/team.md` | which agent owns which path |
+@@ FOCUS_TABLE
+| Rank | Focus |
+|---|---|
+| 1 | correctness |
+| 2 | architecture and borders |
+| 3 | reuse |
+| 4 | pinned versions |
+| 5 | business requirements |
+@@ SHARED_SURFACES_TABLE
+| Surface | Paths | Who depends on it |
+|---|---|---|
+| public API contract | `openapi/openapi.json`, `openapi/openapi.yaml`, `openapi/page-data-host.*` | API users, client generators, the docs site |
+| partner contract | `openapi/partner-engagement.yaml` | partners only; must stay out of the public docs |
+| MCP tool catalog and texts | `mcp-server/src/compact/`, `mcp-server/src/agent-texts.ts`, `mcp-server/src/compat.ts` | every connected client, saved calls of older versions |
+| packages on npm | `mcp-server/package.json`, `packages/data/package.json`, `packages/data/src/` | npm users of `brewpage-mcp` and `brewpage-data` |
+| server manifests | `server.json`, `mcp-server/server.json`, `gemini-extension.json`, `mcp.json` | MCP registry, Gemini CLI, install commands |
+| Gemini context | `gemini-context.md` | every Gemini CLI session with the extension |
+| CI and release | `.github/workflows/`, `mcp-server/Dockerfile` | npm, GHCR, Docker Hub, docs site, mirrors |
+@@ GATES
+gate openapi . docs/node_modules node scripts/verify-openapi.mjs
+gate partner . docs/node_modules node scripts/verify-partner-engagement.mjs
+gate identity . node node scripts/verify-package-identity.mjs
+gate data-identity . node node scripts/verify-data-package.mjs packages/data
+gate lambda-copy . node node scripts/sync-lambda.mjs --check --self
+gate mcp-test mcp-server node_modules npm test
+gate data-test packages/data node_modules npm test
+gate docs-build docs node_modules npm run build
+@@ PROJECT_INVARIANTS_TABLE
+| Invariant | This project | Drift signal |
+|---|---|---|
+| Planned scale | one MCP container of 512 MiB with 8 standard, 32 light and 1 large slot (`mcp-server/src/http.ts`, `mcp-server/README.md`); number of users: not stated in this project | `intent#scale`: a shared store, a queue service or several instances for the MCP server; a raised pool or body limit without a new memory measurement |
+| Testing policy | Node's own test runner; the `test` scripts in `mcp-server/package.json` and `packages/data/package.json` name every test file (`.claude/convention/testing-conventions.md`) | `intent#tests`: another test framework, a test file missing in the `test` script, a digest in `link-only.test.ts` or `http.test.ts` moved without an intended text change |
+| Dependency policy | exact versions in every manifest; `quickjs-emscripten-core` is the one runtime dependency of `packages/data/package.json`, frameworks are optional peers; why: not stated in this project | `intent#deps`: a new runtime dependency, a version range, a `package.json` in the root |
+| File layout policy | one folder per product: `openapi/`, `mcp-server/`, `packages/data/`, `docs/`, `modules/`; every other module ships from its own repository (`ECOSYSTEM-PLAN.md`) | `intent#files`: npm workspaces, a Git submodule, or a built module kept only here |
+| Architecture stance | the backend export owns the schema, copies and guides are generated (`AGENTS.md`, `README.md` section "API Reference") | `intent#arch`: a hand edit in `openapi/openapi.yaml`, `docs/public/*.json`, `mcp-server/src/guides/` or `packages/data/lambda/` |
+@@ DRIFT_EXAMPLES_TABLE
+| Rule | Looks like here |
+|---|---|
+| `intent#policy` | a generated guide in `mcp-server/src/guides/` is edited by hand instead of the text in brewpage-app plus `scripts/sync-guide.mjs` |
+| `intent#scope` | a text fix also bumps the version, moves the install pins or writes a section in `RELEASE-NOTES.md` that nobody asked for |
+| `intent#indirection` | a second download path next to `fetchSourceSafely` in `mcp-server/src/http.ts`, or a second kind to path map next to `PUBLICATION_SEGMENTS` |
+| `intent#artifacts` | a pin moves in `docs/src/` but `README.md`, `readme.ru.md`, `llms.txt`, `wiki/` or `modules/hf-space/` keeps the old one, and the return does not say so |
+| `intent#tests` | `CATALOG_DIGEST_300_FILES` gets a new value to make the suite green, and the changed tool text is not named |
+| `intent#naming` | a public text says "state" where the product name is "Page data" |
+@@ EVIDENCE_COMMANDS_BASH
+```bash
+git diff --stat HEAD
+git log --oneline -15
+git status --short
+git diff --name-status --diff-filter=A HEAD
+git diff HEAD -- 'mcp-server/package.json' 'packages/data/package.json' 'docs/package.json'
+git ls-files '*.test.ts' '*.test.mjs' 'modules/shortcuts/test_*.py' | wc -l
+```
