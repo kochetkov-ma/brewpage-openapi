@@ -81,10 +81,10 @@ const TEXTS: Partial<Record<CompactToolName, ToolTexts>> = {
   publication_settings: {
     description: "Changes settings of an owned publication; takes owner proof (connected owning account, ownerToken or manageUrl). `listed:false` hides it from the gallery and search at the same link. " +
       "Also badge, title, tags, password, storage, hosting, link name, comments, Page data and server code switches. The actions `make_private`, `make_public` and `rotate_link` " +
-      "move it to a NEW address and end the old link (after `make_public` it redirects for 30 days); an action is sent by itself. Without a BrewPage account a page stays link-only: `make_public` and `listed:true` change nothing. " +
+      "move it to a NEW address and end the old link; an action is sent by itself. Without a BrewPage account a page stays link-only: `make_public` and `listed:true` change nothing. " +
       "A secret ({\"kind\":\"secret\",\"id\":<ref>} or its manage link) takes title, note and tags only.",
     fields: { ...OWNER_FIELDS,
-      action: "One action, without other changes. make_private, make_public and rotate_link give a NEW address and end the old link (after make_public it redirects for 30 days); make_private and rotate_link also end a link name for good, " +
+      action: "One action, without other changes. make_private, make_public and rotate_link give a NEW address and end the old link; make_private and rotate_link also end a link name for good, " +
         "make_private detaches a custom domain. make_public takes a connected BrewPage account. Hiding from gallery and search at the same link is `listed:false`, not an action.",
       listed: "false: hidden from gallery and search, same link. true: lists a public publication again, with a connected BrewPage account.",
       state: "{} turns Page data on, named rules merge (e.g. {\"collections\":{\"answers\":{\"maxDocsPerVisitor\":5}}}), null turns it off and keeps entries. " +

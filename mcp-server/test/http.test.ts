@@ -1544,11 +1544,10 @@ test("GET /metrics counts guided calls apart and labels the new failure reasons"
   ], "guided outcome, new reasons and the two Claude classes");
 });
 
-/** sha256 of every served instructions text and tools/list below: the v3.11.0 build's with two changes,
- * the site limit 200 -> 300 files and the four publication_settings texts that name the 30-day redirect after make_public. */
-const CATALOG_DIGEST = "af51173290c78d8e5b85078bee099833c74b6939453ca75c26dae480b66b1048";
+/** sha256 of every served instructions text and tools/list below: the v3.11.0 build's with one change, the site limit 200 -> 300 files. */
+const CATALOG_DIGEST_300_FILES = "3f48a701db3bfae18ea5c901615cacf4240597f16fc2af4f13d2a5865d9024db";
 
-test("instructions and tools/list stay byte-identical to 3.11.0 plus the 300-file site limit and the make_public redirect for every catalog, address and caller", { timeout: 30_000 }, async (t) => {
+test("instructions and tools/list stay byte-identical to 3.11.0 plus the 300-file site limit for every catalog, address and caller", { timeout: 30_000 }, async (t) => {
   // GIVEN the hosted entry with Anthropic egress and a bridge that verifies one grant, plus the stdio server in process.
   const f = await fixture(t, undefined, { catalog: "", shared: "160.79.104.0/21", bridgeSecret: "mock-internal-service",
     respond: () => ({ status: 200, body: { scopes: ["publications:read", "publications:write", "account:read"] } }) });
@@ -1583,8 +1582,8 @@ test("instructions and tools/list stay byte-identical to 3.11.0 plus the 300-fil
     const [init, list] = replies as Array<{ result: { instructions?: string; tools: unknown[] } }>;
     add(init.result.instructions, list.result);
   }
-  // THEN the bytes equal 3.11.0 with those two changes: answers may change, what a model reads before a call does not.
+  // THEN the bytes equal 3.11.0 with a 300-file site limit: answers may change, what a model reads before a call does not.
   const hosted = [13, 13, 25, 25, 1, 1];
-  assert.deepEqual({ counts, digest: digest.digest("hex") }, { counts: [...hosted, ...hosted, ...hosted, ...hosted, 13, 25, 13], digest: CATALOG_DIGEST },
-    "instructions and tool descriptors are those of 3.11.0 plus the 300-file site limit and the make_public redirect");
+  assert.deepEqual({ counts, digest: digest.digest("hex") }, { counts: [...hosted, ...hosted, ...hosted, ...hosted, 13, 25, 13], digest: CATALOG_DIGEST_300_FILES },
+    "instructions and tool descriptors are those of 3.11.0 plus the 300-file site limit");
 });

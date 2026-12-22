@@ -3,7 +3,6 @@
 ## MCP 3.12.2 — Sites of up to 300 files
 
 - Your AI app can publish and update a site of up to 300 files in one call, the same limit as on BrewPage itself. It was 200.
-- When you make a private page public, your AI app now knows that the old private link keeps leading to the new address for 30 days.
 - The sign-in hint names every way to sign in: Google, GitHub, Telegram or email.
 - The npm page is short again: setup, tools and running your own server. The reference of the 2.x tools moved to the docs site.
 
