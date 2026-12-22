@@ -6,6 +6,10 @@ order: 5
 
 # Changelog
 
+## API contract 2.133.4 — a link to a page that is not ready yet
+
+Resolving a link (`GET /api/links/resolve`) to a public page or site that is not ready yet answers the same `503` with `code` `PUBLICATION_OPENS_SOON`, `retryAfterSeconds` and `Retry-After: 15` as reading it: it opens in about a minute, so send the same request again then. It answered `404` before. The contract now lists this `503` on all nine reads that can answer it: page, page source, page settings, site, site file, link resolve, owner check and both short links. 86 paths and 117 operations, unchanged; Page data host 17 operations, unchanged.
+
 ## API contract 2.133.0 — clearer answers
 
 A public page or site that is not ready yet answers `503` with `code` `PUBLICATION_OPENS_SOON`, `retryAfterSeconds` and `Retry-After: 15` on reads by API and by short link: it opens in about a minute, so read it again then. It answered `410` before; `410` now means it is gone. `422` `OBFUSCATED_CODE_NOT_ALLOWED` says what to do next: for a page, try again later and write to info@brewpage.app if it is refused again; for server code, send readable source. When `POST /api/html` or `POST /api/files` reaches its limit, the `429` message adds that many files can go up as one site: a ZIP with an `index.html`. `400` `DOMAIN_NOT_REGISTERED` also names a free option: a brewpage.app link name for a public page in your profile. Match on the status and `code`, not the message. 86 paths and 117 operations, unchanged; Page data host 17 operations.

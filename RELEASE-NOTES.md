@@ -1,5 +1,11 @@
 # Release Notes
 
+## API contract 2.133.4 — 2026-12-22
+
+- Synced from the live contract of brewpage-app release v2.133.4 (source `133fcc6ee87a81a9615203ba7c9f3928a4ba1fcf`, the tag). 86 paths and 117 operations, unchanged; Page data host 17 operations, unchanged.
+- Resolving a link (`GET /api/links/resolve`) to a public page or site that is not ready yet answers the same `503` with `code` `PUBLICATION_OPENS_SOON` and `Retry-After: 15`: it opens in about a minute, so send the same request again then. It answered `404` before.
+- The contract now lists this `503` on all nine reads that can answer it: page, page source, page settings, site, site file, link resolve, owner check and both short links.
+
 ## API contract 2.133.0 — 2026-12-22
 
 - Synced from the integration-tested contract of brewpage-app release v2.133.0 (source `d7cd76cb90fe49f21d37dfd29cc03bd3c08957bb`, the tag), clean tree. 86 paths and 117 operations, unchanged; Page data host 17 operations.

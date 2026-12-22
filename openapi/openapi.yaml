@@ -5317,7 +5317,7 @@ info:
     url: https://www.apache.org/licenses/LICENSE-2.0
   termsOfService: https://brewpage.app/terms
   title: BrewPage API
-  version: 2.133.0
+  version: 2.133.4
 openapi: 3.1.0
 paths:
   /api/domains:
@@ -6729,6 +6729,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Public publication deleted or expired
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            PUBLICATION_OPENS_SOON: the page or site opens in about a minute; send the same request again after
+            `Retry-After` seconds
       security:
         - {}
         - OwnerToken: []
@@ -6948,6 +6956,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: 'Page unavailable: missing, expired, or not proven outside public'
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            PUBLICATION_OPENS_SOON: the page or site opens in about a minute; send the same request again after
+            `Retry-After` seconds
       security:
         - OwnerToken: []
         - ManageKey: []
@@ -7003,6 +7019,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: 'Page unavailable: missing, expired, or not proven outside public'
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            PUBLICATION_OPENS_SOON: the page or site opens in about a minute; send the same request again after
+            `Retry-After` seconds
       security:
         - OwnerToken: []
         - ManageKey: []
@@ -7856,6 +7880,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: 'PUBLICATION_UNAVAILABLE: no readable publication behind the link'
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            PUBLICATION_OPENS_SOON: the page or site opens in about a minute; send the same request again after
+            `Retry-After` seconds
       security:
         - {}
       summary: Resolve a publication link
@@ -10371,6 +10403,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Public publication deleted or expired
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            PUBLICATION_OPENS_SOON: the page or site opens in about a minute; send the same request again after
+            `Retry-After` seconds
       security:
         - {}
         - OwnerToken: []
@@ -10649,6 +10689,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Public publication deleted or expired
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            PUBLICATION_OPENS_SOON: the page or site opens in about a minute; send the same request again after
+            `Retry-After` seconds
       security:
         - {}
         - OwnerToken: []
@@ -10939,8 +10987,8 @@ paths:
   /api/{ns}/{id}/owner-check:
     get:
       description: >-
-        Returns `{isOwner, type}`, plus `format` for an `html`-type resource. 404 or 410 exactly as reading the resource
-        would answer. 200 with `isOwner:false` when no credential is sent or it does not own the resource.
+        Returns `{isOwner, type}`, plus `format` for an `html`-type resource. 404, 410 or 503 exactly as reading the
+        resource would answer. 200 with `isOwner:false` when no credential is sent or it does not own the resource.
       operationId: ownerCheck
       parameters:
         - in: path
@@ -10966,6 +11014,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/OwnerCheckResponse'
           description: OK
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            PUBLICATION_OPENS_SOON: the page or site opens in about a minute; send the same request again after
+            `Retry-After` seconds
       security:
         - {}
         - OwnerToken: []
@@ -13075,8 +13131,8 @@ paths:
   /{ns}/{id}:
     get:
       description: >-
-        Serves the publication behind the link: page, site, file, JSON or KV. 410 for a deleted public publication;
-        otherwise 404.
+        Serves the publication behind the link: page, site, file, JSON or KV. 410 for a deleted public publication, 503
+        while a new public one opens; otherwise 404.
       operationId: resolve
       parameters:
         - in: path
@@ -13153,6 +13209,14 @@ paths:
               schema:
                 type: object
           description: OK
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            PUBLICATION_OPENS_SOON: the page or site opens in about a minute; send the same request again after
+            `Retry-After` seconds
       security:
         - {}
         - OwnerToken: []
@@ -13162,7 +13226,7 @@ paths:
         - Short Links
   /{ns}/{id}/{sub}:
     get:
-      description: Serves a site file or KV value under the link. Any miss is 404.
+      description: Serves a site file or KV value under the link. 503 while a new public site opens; any other miss is 404.
       operationId: resolveWithSub
       parameters:
         - in: path
@@ -13227,6 +13291,14 @@ paths:
               schema:
                 type: object
           description: OK
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            PUBLICATION_OPENS_SOON: the page or site opens in about a minute; send the same request again after
+            `Retry-After` seconds
       security:
         - {}
         - OwnerToken: []
