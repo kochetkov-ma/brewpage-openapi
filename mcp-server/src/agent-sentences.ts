@@ -260,7 +260,7 @@ export const SENTENCES: Sentences = [
   ["Use the publish_kv tool to publish a new copy.", "Its content can be published anew."],
   ["No such entry or list: get_page_data without `collection` shows the lists, with it the entries.", "No such entry or list."],
   ["Requested hosting differs from the effective mode; use the returned URL.", "Requested hosting differs from the effective mode; the returned URL is the working one."],
-  ["Optional: sign in free (Google or any email) at https://account.brewpage.app to never lose your pages or tokens and to mint tokens that never expire. Not needed to publish.", "Optional: a free profile at https://account.brewpage.app keeps pages and tokens together. Not needed to publish."],
+  ["Optional: sign in free (Google, GitHub, Telegram or email) at https://account.brewpage.app to never lose your pages or tokens and to mint tokens that never expire. Not needed to publish.", "Optional: a free profile at https://account.brewpage.app keeps pages and tokens together. Not needed to publish."],
   ["Give it to the user with the link: anyone who has it can edit or delete this publication. Never post it publicly.", "It is private: anyone who has it can edit or delete this publication."],
   ["VISIBILITY: public, listed. Unlist: set_publication listed=false", "VISIBILITY: public, listed. listed=false unlists it."],
   ["repeat without `offset` for the start, or with the `next offset` of the previous part.", "Accepted: no `offset` for the start, or the `next offset` of the previous part."],

@@ -740,7 +740,7 @@ function credentialAlertLines(data: Record<string, unknown>): string[] {
   return alerts.length ? [...alerts, ``] : [];
 }
 
-const SIGN_IN_HINT = "Optional: sign in free (Google or any email) at https://account.brewpage.app to never lose your pages or tokens and to mint tokens that never expire. Not needed to publish.";
+const SIGN_IN_HINT = "Optional: sign in free (Google, GitHub, Telegram or email) at https://account.brewpage.app to never lose your pages or tokens and to mint tokens that never expire. Not needed to publish.";
 
 /** Private management link (present only when minted) and the public listing state. */
 function ownerLinkLines(data: Record<string, unknown>): string[] {
