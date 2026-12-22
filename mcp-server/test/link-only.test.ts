@@ -346,8 +346,8 @@ test("every answer states facts for Claude and Meta and stays as it was for ever
   assert.deepEqual({ wrong, guided: guidedByOutcome }, { wrong: [], guided: { none: 1752, not_found: 81, owner_proof_needed: 136 } },
     "an answer instructs the model, is empty or differs between the two agents");
   // THEN every other client gets its pinned bytes; a text changed for all clients on purpose moves this digest.
-  // App 2.133.0: moved by the passed-on wording of the fixture alone, no source text changed.
-  assert.equal(others.digest("hex"), "549a9431093a0673c5d3e545d881692eb5479dd6a9fbedd32715c60a2865215d", "answers of other clients are unchanged");
+  // 3.12.2: moved by the sign-in hint alone, in the five accepted answers of the older publish tools.
+  assert.equal(others.digest("hex"), "d1ff970f2401b995dc62b2fe21e29e303bb0a99092e8aefcdb4357f71a2b6520", "answers of other clients are unchanged");
 });
 
 test("stored content, titles and entries reach Claude as they are", { timeout: 20_000 }, async (t) => {
