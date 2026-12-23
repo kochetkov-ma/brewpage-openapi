@@ -1,5 +1,20 @@
 # Release Notes
 
+## MCP 3.13.0 — Your page's server code can message you
+
+- Ask your AI app for a page that tells you about a booking or an order: its server code can now message you in Telegram or by email, in your own words.
+- Your AI app can turn these Telegram messages off or on, and it tells you what is missing: connect Telegram to your BrewPage profile, or press Start in @brewpage_bot.
+- When you ask why a message did not come, your AI app can see for each run whether it was sent, is waiting, went into a summary or failed, and why.
+- Your AI app now knows that a published page, site page or document (PDF, Word, Excel, PowerPoint, OpenDocument) can be read as Markdown: add `?as=markdown` to its BrewPage link. It does not work on your own domain.
+- The 13 tools keep their names, and existing calls work as before.
+
+## Page data packages 0.3.0 — Messages in Telegram and by email
+
+- `bp.notify.owner` in `lambda.js` takes `channels`: `["telegram", "email"]` or one of them. On BrewPage your text then reaches you there too, besides the notice on the site.
+- `npx brewpage-data dev` checks `channels` as BrewPage does and shows them with each notice in the terminal and in the viewer. Nothing is sent from your machine.
+- On BrewPage many messages in an hour arrive as one summary; `dev` shows each one on its own.
+- Version 0.2.1 refuses `channels`, so update before you use it. Code without `channels` works as before.
+
 ## MCP 3.12.3 — Security updates
 
 - The libraries inside the server are up to date again, with fixes for the security problems known in them: in the Windows part, in reading page titles and in the web library.

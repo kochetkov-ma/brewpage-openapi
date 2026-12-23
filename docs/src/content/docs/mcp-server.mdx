@@ -6,9 +6,9 @@ order: 3
 
 # MCP Server
 
-Last updated: 2026-12-22
+Last updated: 2026-12-23
 
-`brewpage-mcp` 3.12.3 provides 13 tools to publish and manage HTML, Markdown, JSON, KV, files, multi-file sites and visitor entries. It runs locally over stdio (Node.js 20.19 or newer) or remotely over Streamable HTTP. Start with `publish`; saved 2.x and 1.x calls remain callable. [Compact tool and local account setup](https://github.com/kochetkov-ma/brewpage-openapi/tree/main/mcp-server)
+`brewpage-mcp` 3.13.0 provides 13 tools to publish and manage HTML, Markdown, JSON, KV, files, multi-file sites and visitor entries. It runs locally over stdio (Node.js 20.19 or newer) or remotely over Streamable HTTP. Start with `publish`; saved 2.x and 1.x calls remain callable. [Compact tool and local account setup](https://github.com/kochetkov-ma/brewpage-openapi/tree/main/mcp-server)
 
 ## Installation
 
@@ -61,7 +61,7 @@ Local fallback (stdio, needs Node.js; the same tools): add to Claude Desktop's `
   "mcpServers": {
     "brewpage": {
       "command": "npx",
-      "args": ["-y", "brewpage-mcp@3.12.3"]
+      "args": ["-y", "brewpage-mcp@3.13.0"]
     }
   }
 }
@@ -72,7 +72,7 @@ Local fallback (stdio, needs Node.js; the same tools): add to Claude Desktop's `
 The remote command above is the default. Sign in (recommended): type `/mcp`, pick **brewpage** and choose **Authenticate**, or run `claude mcp login brewpage` in a terminal. Local fallback: register a project-scoped stdio server:
 
 ```bash
-claude mcp add --transport stdio --scope project brewpage -- npx -y brewpage-mcp@3.12.3
+claude mcp add --transport stdio --scope project brewpage -- npx -y brewpage-mcp@3.13.0
 ```
 
 This writes `.mcp.json` in the project root; user-scoped registration uses `--scope user`. See the [official Claude Code MCP guide](https://code.claude.com/docs/en/mcp).
@@ -80,7 +80,7 @@ This writes `.mcp.json` in the project root; user-scoped registration uses `--sc
 ### One-liner
 
 ```bash
-npx -y brewpage-mcp@3.12.3
+npx -y brewpage-mcp@3.13.0
 ```
 
 This starts a stdio server for an MCP client, not an interactive publishing shell. Other clients can use the same `npx` command and pinned arguments.
@@ -93,7 +93,7 @@ The 13 compact tools are the default list. A publication is addressed by `kind`,
 |------|-------------------------------------|
 | `publish` | Create a page (`content`, optional `format`), a site (`kind: "site"`, `files`, `entry`), a file (`kind: "file"`, `url`), JSON (`json`) or KV (`key`, `value`); `public: true` lists it; optional `password`, `ttlDays`, `tags`, `domain`, `linkName`, `template`; Page data with `state`, server code with `lambda` (the text of `lambda.js`); `kind: "secret"` with `title` and `text` shares a one-time secret |
 | `list_publications` | List your publications (`scope: "mine"`, filters `kind`, `status`, `tag`, `q`, `expiring`, `cursor`) or search the public gallery (`scope: "gallery"`) |
-| `read_publication` | `link` (any browser address, whole) reads content with no owner proof; read `view`: `content` (default), `source`, `settings`, `stats` or `lambda` (server code, switches, counters and the newest runs; older runs by the returned `offset`); long content continues by `offset` |
+| `read_publication` | `link` (any browser address, whole) reads content with no owner proof; read `view`: `content` (default), `source`, `settings`, `stats` or `lambda` (server code, switches, counters and the newest runs; older runs by the returned `offset`); long content continues by `offset`. Outside the tool, a GET of the link with `?as=markdown` returns an HTML page, a site page or a document (PDF, docx, xlsx, pptx, OpenDocument) as Markdown, except on a custom domain |
 | `update_publication` | Replace the content of a publication you own; a site update replaces the whole file set (send every file and the `entry`); `state` changes Page data, `lambda` alone changes only the server code, `lambda: null` removes it |
 | `publication_settings` | Change only what you send: `listed`, `badgeHidden`, `title`, `tags`, `password`, `extend`, `deliveryMode`, `linkName`, `comments`, `state`, `lambda: {enabled}` (server code on or off); one `action` alone: `make_private`, `make_public`, `rotate_link`, `reset_manage_link`, `revoke_reader_access` |
 | `delete_publication` | Delete a publication you own; for KV, `key` deletes one key |
@@ -102,7 +102,7 @@ The 13 compact tools are the default list. A publication is addressed by `kind`,
 | `write_page_data` | Write up to 20 author entries (`collection`, `docs` of `{key, value, version}`) without republishing |
 | `delete_page_data` | Delete entries (`docIds`), uploads (`fileIds`), a time range (`after`, `before`) or the whole list (`all: true`) |
 | `account` | `action`: `status`, `tokens`, `bind_token`, `mint_token`, `rename_token`, `revoke_token`, `revoke_others`, `claim`, `unclaim` |
-| `notifications` | `action`: `list`, `unread_count`, `mark_read`, `get_settings`, `set_settings`, `get_page_switch`, `set_page_switch` |
+| `notifications` | `action`: `list`, `unread_count`, `mark_read`, `get_settings`, `set_settings`, `get_page_switch`, `set_page_switch`. `settings`: `enabled`, `channel` (`site`, `site_email`) and `groups` (`pages`, `entries`, `comments`, `telegram`); the answer adds `telegramState`: `ready`, `not_linked`, `bot_not_started` or `unavailable` |
 | `get_guide` | `topic`: `publishing`, `page-data`, `lambda`, `templates` (with `q`), `custom-domain`, `links`, `limits`, `stats` or `account` |
 
 ## Legacy tool reference
@@ -185,7 +185,9 @@ After publishing, the assistant gives you the page link and the management link 
 
 ## Server Code
 
-Where list rules end (check or fix a save, act after it, take a slot once), an HTML page or site can carry server code with Brew Lambda: a `lambda.js` file of at most 32 KiB that runs on BrewPage, never in the browser, for example to refuse a double booking. A page that only saves and shows entries needs none. It needs a free BrewPage profile; test it locally first with `npx brewpage-data@0.2.1 dev` ([Brew Lambda](https://brewpage.app/lambda)). The compact tools handle it: `get_guide` with `topic: "lambda"` first, then `lambda` on `publish` or `update_publication` (an update with only `lambda` changes only the code; `null` removes it), `read_publication` with `view: "lambda"` for the code, switches and recent runs, and `publication_settings` with `lambda` to switch it off or on.
+Where list rules end (check or fix a save, act after it, take a slot once), an HTML page or site can carry server code with Brew Lambda: a `lambda.js` file of at most 32 KiB that runs on BrewPage, never in the browser, for example to refuse a double booking. A page that only saves and shows entries needs none. It needs a free BrewPage profile; test it locally first with `npx brewpage-data@0.3.0 dev` ([Brew Lambda](https://brewpage.app/lambda)). The compact tools handle it: `get_guide` with `topic: "lambda"` first, then `lambda` on `publish` or `update_publication` (an update with only `lambda` changes only the code; `null` removes it), `read_publication` with `view: "lambda"` for the code, switches and recent runs, and `publication_settings` with `lambda` to switch it off or on.
+
+The code can message you, the page's owner, in your own words: `bp.notify.owner({title, text, channels: ["telegram", "email"]})`. The notice on the site always comes; each channel you name gets the text too, and many messages in an hour arrive as one summary. For Telegram, connect it to your profile and press Start in [@brewpage_bot](https://t.me/brewpage_bot). `notifications` with `action: "set_settings"` and `settings: {"groups": {"telegram": false}}` turns these Telegram messages off, and `notices` of each run in `view: "lambda"` show the delivery.
 
 ```
 get_guide(topic="lambda")

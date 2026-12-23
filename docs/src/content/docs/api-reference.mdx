@@ -8,7 +8,7 @@ import ScalarApiReference from '../../components/docs/ScalarApiReference.astro';
 
 # API Reference
 
-Last updated: 2026-11-16
+Last updated: 2026-12-23
 
 Explore the [BrewPage](https://brewpage.app) REST API. This backend-generated public specification includes anonymous, password-protected and owner-only operations with their access requirements. Administrative operations are excluded from public artifacts.
 
@@ -56,10 +56,11 @@ Base URL: [`https://brewpage.app`](https://brewpage.app) (alias: [`https://brewd
 | **Custom Domains** | An HTML page or site on a domain you own; free with a profile | `GET/PUT/DELETE /api/publications/{type}/{ns}/{id}/domain`, `POST …/domain/check`, `GET/POST /api/domains`, `GET/DELETE /api/domains/{hostname}`, `POST /api/domains/{hostname}/check`, `PUT/DELETE /api/domains/{hostname}/attachment` |
 | **Page data** | What visitors save on an HTML page or site; the author reads entries, files and totals, writes own entries, changes settings and deletes. The visitor side is a separate document: [Page data host API](/brewpage-openapi/page-data-host-api/) | `GET/PATCH /api/{ns}/{id}/state`, `GET/DELETE /api/{ns}/{id}/state/{col}`, `GET /api/{ns}/{id}/state/{col}/_stats`, `GET /api/{ns}/{id}/state/{col}/_files`, `GET/DELETE /api/{ns}/{id}/state/{col}/_files/{fileId}`, `PUT /api/{ns}/{id}/state/{col}/{key}`, `DELETE /api/{ns}/{id}/state/{col}/docs/{docId}` |
 | **Brew Lambda** | Server code (`lambda.js`) of an HTML page or site, sent as the `lambda` publish field with a free profile's token; the owner reads its code, switches and runs, and turns it off or on. Visitor calls: [Page data host API](/brewpage-openapi/page-data-host-api/); guide: [brewpage.app/lambda](https://brewpage.app/lambda) | `GET/PATCH /api/{ns}/{id}/lambda`, `GET /api/{ns}/{id}/lambda/runs` |
-| **Notifications** | Your profile's notifications: list, unread count, mark read, delete, settings, a page's new-entry switch | `GET /api/profile/notifications`, `GET /api/profile/notifications/unread-count`, `POST /api/profile/notifications/read`, `DELETE /api/profile/notifications/{id}`, `GET/PUT /api/profile/notifications/settings`, `GET/PUT /api/profile/notifications/pages/{type}/{ns}/{id}` |
+| **Notifications** | Your profile's notifications: list, unread count, mark read, delete, settings (with the `telegram` group and `telegramState`), a page's new-entry switch | `GET /api/profile/notifications`, `GET /api/profile/notifications/unread-count`, `POST /api/profile/notifications/read`, `DELETE /api/profile/notifications/{id}`, `GET/PUT /api/profile/notifications/settings`, `GET/PUT /api/profile/notifications/pages/{type}/{ns}/{id}` |
 | **Templates** | Official templates for a request: source, what it saves, how to publish a copy | [`GET /api/templates?q=wedding%20rsvp`](https://brewpage.app/api/templates?q=wedding%20rsvp) |
 | **Publications** | Your publications: list (`tag` filter), stats, your private tags (profile publications) and who can comment | `GET /api/publications`, `GET /api/publications/tags`, `GET/POST /api/publications/{type}/{ns}/{id}/tags`, `GET/PUT /api/publications/{type}/{ns}/{id}/discussion` |
 | **One-time secrets** | A password, key or small key file behind a link that stops working after the allowed views; encrypted in the client, key only in the `#fragment`; owned like a publication, managed by `ref` | `POST /api/secrets`, `GET /api/secrets/{id}`, `POST /api/secrets/{id}/reveal`, `GET /api/secrets`, `GET`/`PATCH`/`DELETE /api/secrets/owner/{ref}`, `POST /api/secrets/owner/{ref}/burn` |
+| **Convert** | A document or a public web page as Markdown; publishes nothing. A published page, site page or document answers as Markdown at its own link with `?as=markdown`, except on a custom domain | `POST /api/convert` |
 | **Stats** | Platform statistics | [`GET /api/stats`](https://brewpage.app/swagger-ui/index.html#/Stats) |
 | **Limits** | Current upload limits | [`GET /api/limits`](https://brewpage.app/api/limits) |
 | **Short Links** | URL shortener | `GET /s/{code}` |

@@ -358,6 +358,27 @@ test("GIVEN the compact catalog WHEN tools are listed THEN the notifications des
     "The type list names lambda_notice and one sentence marks its texts as data");
 });
 
+const TELEGRAM_SETTINGS = { enabled: true, channel: "site_email", groups: { pages: true, entries: true, comments: true, telegram: false }, emailAddress: true,
+  telegramState: "bot_not_started", canEdit: true };
+const TELEGRAM_OFF = { groups: { telegram: false } };
+const SETTINGS_ROWS = [
+  ["owner token reads", rest(Response.json(TELEGRAM_SETTINGS)), { action: "get_settings", ownerToken },
+    { method: "GET", url: "/api/profile/notifications/settings", proof: owner }],
+  ["owner token turns Telegram off", rest(Response.json(TELEGRAM_SETTINGS)), { action: "set_settings", settings: TELEGRAM_OFF, ownerToken },
+    { method: "PUT", url: "/api/profile/notifications/settings", body: TELEGRAM_OFF, proof: owner }],
+  ["account connection turns Telegram off", account(TELEGRAM_SETTINGS), { action: "set_settings", settings: TELEGRAM_OFF },
+    ["notifications", { action: "set_settings", settings: TELEGRAM_OFF }]],
+] as const;
+
+for (const [label, stub, args, effect] of SETTINGS_ROWS) {
+  test(`GIVEN ${label} WHEN notifications answers THEN the telegram group travels and telegramState is shown`, async (t) => {
+    const answer = await call(t, "notifications", args, stub.options);
+    assert.deepEqual({ error: answer.isError, text: answer.content[0].text, effects: stub.effects },
+      { error: undefined, text: JSON.stringify(TELEGRAM_SETTINGS), effects: [effect] },
+      "The Telegram switch reaches BrewPage as sent and the answer says whether messages can arrive");
+  });
+}
+
 for (const catalog of ["compact", "legacy"] as const) {
   test(`GIVEN the ${catalog} catalog WHEN the page-data guide's server-code pointer is followed THEN it names the packaged lambda topic, which answers`, async (t) => {
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -368,9 +389,10 @@ for (const catalog of ["compact", "legacy"] as const) {
     await client.connect(clientTransport);
     const pageData = (await client.callTool({ name: "get_guide", arguments: { topic: "page-data" } }) as ToolAnswer).content[0].text;
     const lambda = await client.callTool({ name: "get_guide", arguments: { topic: "lambda" } }) as ToolAnswer;
-    assert.deepEqual({ pointer: pageData.split("\n").filter((line) => line.includes("topic=lambda")), deadLinks: pageData.includes("llms-lambda"),
+    // The guide's package version follows the app text, not this server.
+    assert.deepEqual({ pointer: pageData.split("\n").filter((line) => line.includes("topic=lambda")).map((line) => line.replace(/@\d+\.\d+\.\d+ /, "@X.Y.Z ")), deadLinks: pageData.includes("llms-lambda"),
       error: lambda.isError, text: lambda.content[0].text },
-    { pointer: ["  (Brew Lambda, needs a profile; npx brewpage-data@0.2.1 dev): get_guide topic=lambda"], deadLinks: false,
+    { pointer: ["  (Brew Lambda, needs a profile; npx brewpage-data@X.Y.Z dev): get_guide topic=lambda"], deadLinks: false,
       error: undefined, text: withGuideReference(LAMBDA_MCP_GUIDE + "\n" + LAMBDA_GUIDE) },
     "MCP 3.5.0 ships before llms-lambda*.txt are served: the Page data cross-block must point at a topic every catalog answers");
   });

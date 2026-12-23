@@ -6,6 +6,14 @@ order: 5
 
 # Changelog
 
+## MCP 3.13.0 — messages from server code in Telegram and by email
+
+`notifications` with `action: "set_settings"` takes `settings.groups.telegram` (messages that your pages' server code sends to Telegram); 3.12.3 refused the key. The answer of `get_settings` and `set_settings` carries `telegramState`: `ready`, `not_linked` (no Telegram in the profile), `bot_not_started` (press Start in @brewpage_bot) or `unavailable`. `read_publication` with `view: "lambda"` shows `notices` of each run: the delivery of its Telegram and email messages. Tool texts name the `channels` of `bp.notify.owner`, the new group and state, and `?as=markdown`, which returns a published HTML page, site page or document as Markdown outside the tools. The Page data and server code guides in `get_guide` follow the published texts. 13 tools; names unchanged, existing calls keep their arguments.
+
+## Page data packages 0.3.0 — messages in Telegram and by email
+
+`bp.notify.owner` takes `channels`, a list of `"telegram"` and `"email"`, with the checks, order and error texts of BrewPage; 0.2.1 refused it. `npx brewpage-data dev` prints the channels in the terminal, shows them in the viewer and returns them from `dev.notices()` when the code gave a list. Nothing is sent from your machine, and the hourly summary is not imitated.
+
 ## MCP 3.12.3 — security updates
 
 Dependencies: `parse5` 7.3.0 -> 8.1.1 (GHSA-wp8c-jm64-5g84) and `cross-spawn` 7.0.6 -> 7.1.2 (GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f; the server never starts programs through it). Only in the container image and the lock file: `hono` 4.13.20 -> 4.13.28 (GHSA-fchq-xxfc-3c5m and later fixes) and `@hono/node-server` 2.1.11 -> 2.1.13. `publish` with `title` no longer answers an error before any write when the first 16,384 characters of the HTML hold two consecutive lone low surrogates. The Page data guide in `get_guide` is resynced with the published `llms-full.txt`. The package needs Node.js 20.19 or newer (20 before). 13 tools; names, arguments and tool texts unchanged.

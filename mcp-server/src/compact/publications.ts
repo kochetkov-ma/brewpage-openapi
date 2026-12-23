@@ -677,12 +677,12 @@ function listAnswer(ctx: CompactContext, answer: ApiAnswer, scope: "mine" | "gal
 function registerRead(ctx: CompactContext): void {
   ctx.register("read_publication", {
     title: "Read a BrewPage publication", annotations: READ_ONLY,
-    description: "Read content, owner source, owner settings, statistics or server code for a publication. Content: anyone who can open it reads it with its link (plus password if asked); no owner token needed, and reading never needs publishing. Source, settings, stats and lambda need owner proof. Site content returns its manifest or named path. File content returns a download reference. KV without key lists keys. Continue long content with the returned offset. A secret ({\"kind\":\"secret\",\"id\":<ref>} or its manage link) returns its state, views and open times, never its content.",
+    description: "Read content, owner source, owner settings, statistics or server code for a publication. Content: anyone who can open it reads it with its link (plus password if asked); no owner token needed, and reading never needs publishing. Source, settings, stats and lambda need owner proof. Site content returns its manifest or named path. File content returns a download reference. KV without key lists keys. Continue long content with the returned offset. Outside this tool, a GET of the link with ?as=markdown returns an HTML page, a site page or a document (PDF, docx, xlsx, pptx, OpenDocument) as Markdown, except on a custom domain. A secret ({\"kind\":\"secret\",\"id\":<ref>} or its manage link) returns its state, views and open times, never its content.",
     inputSchema: {
       ...targetFields,
       link: readerLink,
       view: z.enum(["content", "source", "settings", "stats", "lambda"]).optional()
-        .describe("Default content. Visitor entries (Page data) are never in source: use read_page_data. HTML source, settings, stats and lambda are owner reads; lambda: server code of a page or site with switches, counters, usage and the newest runs with logs (get_guide topic=lambda before changing code)"),
+        .describe("Default content. Visitor entries (Page data) are never in source: use read_page_data. HTML source, settings, stats and lambda are owner reads; lambda: server code of a page or site with switches, counters, usage and the newest runs with logs and notices (delivery of its Telegram and email messages; get_guide topic=lambda before changing code)"),
       key, path: z.string().min(1).optional().describe("Relative site file path. Omit for the owner manifest"),
       password: z.string().optional().describe("Reader password when content is protected"),
       offset: z.number().int().min(0).optional().describe("Next character offset from a previous read; view lambda: the returned nextOffset of older runs"),
