@@ -1,10 +1,10 @@
 {
-  "backendBuildVersion": "2.133.4",
-  "backendCommit": "133fcc6ee87a81a9615203ba7c9f3928a4ba1fcf",
+  "backendBuildVersion": "2.134.4",
+  "backendCommit": "c1c9ac7fa2053291ed235c19f7862b6fc9d56a7e",
   "backendDirty": false,
-  "backendSourceSha256": "179665fd76d0d896bd4f6acc523462d9ea030bbc9362f8c61db6516726f84847",
-  "exporter": "backend/src/main/resources/openapi/page-data-host.yaml at v2.133.4 (unchanged since the v2.133.0 export of .codex/scripts/export-openapi.py; version stamped)",
-  "jsonSha256": "96d7ddd3cb6d45320d169254b5360d7966939304ab7f0fcfd41ab0501febb88c",
+  "backendSourceSha256": "475f385b8a31025bd954fc560f93fb31230770b1361fa0833ee9de527ab7c748",
+  "exporter": "backend/src/main/resources/openapi/page-data-host.yaml at v2.134.4 (unchanged since the v2.133.0 export of .codex/scripts/export-openapi.py; version stamped)",
+  "jsonSha256": "8195d248b5294802a17b9d5680f4204a0301c059469ae753f9a7ad0d46fdff15",
   "locale": "en",
   "serverOrigin": "https://{host}"
 }

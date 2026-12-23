@@ -1,5 +1,10 @@
 # Release Notes
 
+## API contract 2.134.4 — 2026-12-23
+
+- Synced from the live contract of brewpage-app release v2.134.4 (source `c1c9ac7fa2053291ed235c19f7862b6fc9d56a7e`, the tag). 86 paths and 117 operations, unchanged; Page data host 17 operations, unchanged.
+- The description of `GET /galleries` now says that the list is refreshed in the background; it named a cache of about two hours before. Parameters and answers are unchanged.
+
 ## MCP 3.12.2 — Sites of up to 300 files
 
 - Your AI app can publish and update a site of up to 300 files in one call, the same limit as on BrewPage itself. It was 200.

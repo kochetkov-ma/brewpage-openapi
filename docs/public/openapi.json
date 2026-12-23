@@ -6762,7 +6762,7 @@
     },
     "termsOfService": "https://brewpage.app/terms",
     "title": "BrewPage API",
-    "version": "2.133.4"
+    "version": "2.134.4"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -18091,7 +18091,7 @@
     },
     "/galleries": {
       "get": {
-        "description": "Renders a minimal, bot-friendly anchor index of every current public site, page, image and video, paginated with rel=prev/next. Sorted by popularity (top 50 by views) then by recency. Underlying data is cached for ~2h.",
+        "description": "Renders a minimal, bot-friendly anchor index of every current public site, page, image and video, paginated with rel=prev/next. Sorted by popularity (top 50 by views) then by recency. The list is refreshed in the background.",
         "operationId": "galleries",
         "parameters": [
           {
