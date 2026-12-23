@@ -1,5 +1,12 @@
 # Release Notes
 
+## MCP 3.12.3 — Security updates
+
+- The libraries inside the server are up to date again, with fixes for the security problems known in them: in the Windows part, in reading page titles and in the web library.
+- Publishing with a title no longer fails when the page holds certain damaged characters.
+- The Page data guide your AI app reads matches the current one on BrewPage again.
+- The local server now needs Node.js 20.19 or newer; before it was 20.
+
 ## API contract 2.134.4 — 2026-12-23
 
 - Synced from the live contract of brewpage-app release v2.134.4 (source `c1c9ac7fa2053291ed235c19f7862b6fc9d56a7e`, the tag). 86 paths and 117 operations, unchanged; Page data host 17 operations, unchanged.

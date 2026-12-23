@@ -1,6 +1,6 @@
 {
   "name": "brewpage-mcp",
-  "version": "3.12.2",
+  "version": "3.12.3",
   "mcpName": "io.github.kochetkov-ma/brewpage-mcp",
   "description": "MCP server for BrewPage — publish and manage HTML, sites, KV, JSON and files from AI assistants, including pages that save visitor answers (forms, polls) with Page data",
   "type": "module",
@@ -15,7 +15,7 @@
     "LICENSE"
   ],
   "engines": {
-    "node": ">=20"
+    "node": ">=20.19.0"
   },
   "scripts": {
     "build": "tsc",
@@ -57,7 +57,7 @@
     "@modelcontextprotocol/client": "2.4.0",
     "@modelcontextprotocol/node": "2.1.2",
     "@modelcontextprotocol/server": "2.4.0",
-    "parse5": "7.3.0",
+    "parse5": "8.1.1",
     "zod": "4.6.7"
   },
   "devDependencies": {
@@ -66,7 +66,7 @@
     "typescript": "5.9.3"
   },
   "overrides": {
-    "@hono/node-server": "2.1.11",
-    "hono": "4.13.20"
+    "@hono/node-server": "2.1.13",
+    "hono": "4.13.28"
   }
 }

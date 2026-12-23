@@ -512,6 +512,8 @@ test("Compact title assertions preserve the whole create payload and backend tit
   const late = `<!--${"x".repeat(17_000)}--><title>Late title</title><p>Keep the old payload.</p>`;
   const bomBoundary = `${bomBoundaryHead}<p>The body follows.</p>`;
   const signedBom = `\uFEFF${implied}`;
+  const loneSurrogates = "\uDC00\uDC00";
+  const lonePair = `<title>${loneSurrogates}</title><p>${loneSurrogates}</p>`;
   const state = { collections: { poll: {} } };
   const publicWrite = (content: string, proof: string | null, fields: Record<string, unknown> = {}, params = "verbatim=true") =>
     ["POST", `${origin}/api/html?ns=public${params ? "&" + params : ""}`, { content, ...fields }, proof, null];
@@ -541,6 +543,9 @@ test("Compact title assertions preserve the whole create payload and backend tit
       args: { content: signedBom, title: "Notes\u00a0today", state, requireAccount: true }, data: account, status: 201,
       write: ["publish", { kind: "html", content: signedBom, verbatim: true, state }, undefined],
       result: { ...account, kind: "html", isOwner: true, existing: false, pageDataEnabled: true, guidance: pageDataOn } },
+    { name: "two lone low surrogates in the title and the body", tool: "publish",
+      args: { content: lonePair, title: loneSurrogates, state, namespace: "public" }, data: stored, status: 201,
+      write: publicWrite(lonePair, null, { state }), result: publicResult },
     { name: "title omitted keeps old wire even when the head title is late", tool: "publish",
       args: { content: late, namespace: "public", state }, data: stored, status: 201,
       write: publicWrite(late, null, { state }), result: publicResult },
