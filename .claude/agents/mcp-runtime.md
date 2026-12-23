@@ -48,7 +48,7 @@ Own the process around the MCP tools: how a client connects and signs in, how mu
 - `DEFAULT_SCOPE_BUNDLE` is pinned in brewpage-app and in `http.test.ts` with the same values. Changing it here alone makes the consent screens differ.
 - A refresh token works once, and an exchange can use it up without an answer. That is why the refresh marker stays after a failure and the user must connect again; do not add a retry.
 - Hosted mode refuses to start with an owner token, standalone accepts one only together with `BREWPAGE_HTTP_AUTH_TOKEN`: otherwise anyone who reaches the port publishes as the owner. Standalone never forwards `Authorization` and offers no OAuth.
-- The package supports Node.js 20 and newer, CI tests on 22 and the image runs 24. Use only APIs that Node.js 20 has.
+- The package supports Node.js 20.19 and newer, CI tests on 22 and the image runs 24. Use only APIs that Node.js 20 has.
 - A new refusal text in `http.ts` also reaches Claude and Meta. `link-only.test.ts` fails when it instructs the model: ask mcp-tools for its fact form.
 
 ## Unique verification

@@ -6,6 +6,10 @@ order: 5
 
 # Changelog
 
+## MCP 3.12.3 — security updates
+
+Dependencies: `parse5` 7.3.0 -> 8.1.1 (GHSA-wp8c-jm64-5g84) and `cross-spawn` 7.0.6 -> 7.1.2 (GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f; the server never starts programs through it). Only in the container image and the lock file: `hono` 4.13.20 -> 4.13.28 (GHSA-fchq-xxfc-3c5m and later fixes) and `@hono/node-server` 2.1.11 -> 2.1.13. `publish` with `title` no longer answers an error before any write when the first 16,384 characters of the HTML hold two consecutive lone low surrogates. The Page data guide in `get_guide` is resynced with the published `llms-full.txt`. The package needs Node.js 20.19 or newer (20 before). 13 tools; names, arguments and tool texts unchanged.
+
 ## API contract 2.134.4 — the public list is refreshed in the background
 
 The description of `GET /galleries` now says that the list is refreshed in the background; it named a cache of about two hours before. Description only: parameters, schemas and answers are unchanged. 86 paths and 117 operations, unchanged; Page data host 17 operations, unchanged.
