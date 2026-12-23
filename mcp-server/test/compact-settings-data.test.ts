@@ -499,6 +499,22 @@ test("Page data tools list, add, change and remove the people of a page with vis
   });
 });
 
+test("Page data tools show a long list of people in parts that the cursor joins", async (t) => {
+  // GIVEN the largest list of people, more than one answer holds
+  const items = Array.from({ length: 1000 }, (_, index) => ({ ...ann, id: `u_${String(index).padStart(16, "0")}` }));
+  const shown: string[] = [];
+  let cursor: string | undefined;
+  // WHEN the agent follows next to the end
+  do {
+    const { fetch } = fixture(Response.json({ pages: [], items }));
+    const [head, , , ...rows] = (await call(t, "read_page_data", { ...target, users: true, cursor }, { fetch })).content[0].text.split("\n");
+    shown.push(...rows);
+    cursor = /next: (\S+)$/.exec(head)?.[1];
+  } while (cursor);
+  // THEN every person comes once, in the order of the API
+  assert.deepEqual(shown, items.map((item) => JSON.stringify(item)), "Parts must neither repeat nor skip a person");
+});
+
 test("Page data tools send people requests of a connected account through the bridge as written", async (t) => {
   const rows = [
     { name: "read_page_data", args: { users: true }, answer: bridgeAnswer({ pages: [], items: [ann] }), text: `1 of 1 user(s) · end\n${untrusted}\npages: []\n${JSON.stringify(ann)}` },

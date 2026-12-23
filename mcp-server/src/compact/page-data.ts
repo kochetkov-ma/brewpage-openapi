@@ -181,7 +181,7 @@ function registerRead(context: CompactContext) {
       format: z.literal("csv").optional().describe("csv: a protected download of the whole list"),
       fileId: ITEM_ID.optional(),
       users: z.literal(true).optional().describe("People of the page's sign-in list: id, email (only one you entered), name, role, status, dates; and the pages that share the list. " +
-        "Without collection. Needs the connected owning account or its profile token, not a management link"),
+        "Without collection. Needs the connected owning account or an ownerToken in its profile, not a management link"),
     },
     oauthScopes: ["page-data:read"],
   }, async ({ link, kind, namespace, id, ownerToken, manageUrl, ...options }) => {
@@ -282,7 +282,7 @@ function registerWrite(context: CompactContext) {
       users: z.array(PAGE_USER).min(1).max(100).optional().describe("People of the page's sign-in list, all by email or all by id. " +
         "By email adds or changes: {\"email\":\"ann@example.org\",\"name\":\"Ann\",\"role\":\"teacher\"}, no mail is sent. " +
         "By id (from read_page_data users=true) changes role (null clears it) or blocked: {\"id\":\"u_...\",\"blocked\":true}. " +
-        "Roles are those of state.signIn.roles. Needs the connected owning account or its profile token, not a management link"),
+        "Roles are those of state.signIn.roles. Needs the connected owning account or an ownerToken in its profile, not a management link"),
     },
     oauthScopes: ["page-data:write"],
   }, async ({ link, kind, namespace, id, ownerToken, manageUrl, collection, docs, users }) => {
@@ -369,7 +369,7 @@ function registerDelete(context: CompactContext) {
       before: z.string().trim().min(1).optional().describe("Exclusive upper bound, ISO-8601 UTC such as 2026-12-31T23:59:59Z"),
       all: z.boolean().optional().describe("Explicit true deletes all entries and files"),
       userId: USER_ID.optional().describe("Person's id from read_page_data users=true; their entries stay. With who \"anyone\" the person can join again: to keep someone out, block them with write_page_data. " +
-        "Needs the connected owning account or its profile token, not a management link"),
+        "Needs the connected owning account or an ownerToken in its profile, not a management link"),
     },
     oauthScopes: ["page-data:write"],
   }, async ({ link, kind, namespace, id, ownerToken, manageUrl, collection, docIds, fileIds, after, before, all, userId }) => {
