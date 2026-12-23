@@ -235,6 +235,30 @@ test('GIVEN dev --live on a published page WHEN its endpoint reads and writes TH
   );
 });
 
+test('GIVEN dev on a project whose endpoint notifies the owner WHEN it is called THEN the terminal shows each notice with its channels', async (t) => {
+  const dir = folder({ 'index.html': '<h1>Hi</h1>', 'lambda.js': 'export const endpoints = { async go(req, bp) { for (const m of [{}, { channels: [] }, { channels: ["telegram", "email", "telegram"] }]) await bp.notify.owner({ title: "Booking", text: "Ann,\\nmon-10", ...m }); return 1; } };' });
+  const child = spawn(process.execPath, [CLI, 'dev', dir, '--port', '0', '--memory'], { env: { PATH: process.env.PATH, HOME: process.env.HOME } });
+  t.after(() => child.kill('SIGKILL'));
+  let stdout = '';
+  const base = await new Promise((found) => child.stdout.on('data', (c) => {
+    stdout += c;
+    const m = /Viewer: http:\/\/localhost:(\d+)\//.exec(stdout);
+    if (m) found(`http://127.0.0.1:${m[1]}`);
+  }));
+  const call = await fetch(`${base}/_bp/dev/api/call`, { method: 'POST', body: '{"name":"go"}' }).then((r) => r.json());
+  const exit = new Promise((r) => child.on('close', r));
+  child.kill('SIGINT');
+  assert.deepEqual({ call, exit: await exit, notices: stdout.split('\n').filter((l) => l.startsWith('  notice')) }, {
+    call: 1,
+    exit: 0,
+    notices: [
+      '  notice (captured, not sent): Booking: Ann, mon-10',
+      '  notice (captured, not sent; channels: none): Booking: Ann, mon-10',
+      '  notice (captured, not sent; channels: telegram, email): Booking: Ann, mon-10',
+    ],
+  }, 'notice lines');
+});
+
 test('GIVEN dev on a project WHEN the page and the viewer are opened and the process gets SIGINT THEN both answer and it exits 0 with its state file', async (t) => {
   const dir = folder({ 'index.html': '<h1>Hi</h1>', 'lambda.js': 'export const endpoints = { async go(req, bp) { await bp.data.set("menu", "k", 1); console.log("set"); return 1; } };' });
   const child = spawn(process.execPath, [CLI, 'dev', dir, '--port', '0'], { env: { PATH: process.env.PATH, HOME: process.env.HOME } });

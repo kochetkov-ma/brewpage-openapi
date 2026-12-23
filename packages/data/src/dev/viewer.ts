@@ -69,8 +69,8 @@ async function render() {
     view.innerHTML = data.length === 0 ? '<p class="muted">No comments.</p>' : "<table><tr><th>id</th><th>reply to</th><th>author</th><th>text</th><th>at</th></tr>" +
       data.map((c) => "<tr><td><code>" + esc(c.id) + "</code></td><td><code>" + esc(c.parentId ?? "") + "</code></td><td>" + esc(c.author) + "</td><td>" + esc(c.text) + "</td><td>" + esc(c.createdAt) + "</td></tr>").join("") + "</table>";
   } else if (tab === "Notices") {
-    view.innerHTML = data.length === 0 ? '<p class="muted">No notices. bp.notify.owner() notices show here; nothing is sent.</p>' : "<table><tr><th>title</th><th>text</th><th>link</th></tr>" +
-      data.map((n) => "<tr><td>" + esc(n.title) + "</td><td>" + esc(n.text) + "</td><td>" + esc(n.link ?? "") + "</td></tr>").join("") + "</table>";
+    view.innerHTML = data.length === 0 ? '<p class="muted">No notices. bp.notify.owner() notices show here; nothing is sent.</p>' : "<table><tr><th>title</th><th>text</th><th>link</th><th>channels</th></tr>" +
+      data.map((n) => "<tr><td>" + esc(n.title) + "</td><td>" + esc(n.text) + "</td><td>" + esc(n.link ?? "") + "</td><td>" + esc(n.channels ? n.channels.join(", ") || "none" : "") + "</td></tr>").join("") + "</table>";
   } else if (tab === "Runs") {
     view.innerHTML = data.length === 0 ? '<p class="muted">No runs yet.</p>' : "<table><tr><th>at</th><th>event</th><th>outcome</th><th>ticks</th><th>calls</th><th>console</th><th>error</th></tr>" +
       data.slice().reverse().map((r) => {

@@ -4,7 +4,7 @@ import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import type { Json, Trigger } from "./core.js";
 import { ruleOf, type StateConfig } from "./state-config.js";
-import { contentTypeOf as contentType, item, publicId, type Comment, type Entry, type Store } from "./store.js";
+import { contentTypeOf as contentType, item, publicId, type Comment, type Entry, type NoticeChannel, type Store } from "./store.js";
 import { DEV_TEXTS, OP_TEXTS, RUN_CAPS, SERVER_OP_TEXTS, STATE_TEXTS, fill, type OpCapKey } from "./texts.js";
 
 export class OpError extends Error {
@@ -122,6 +122,13 @@ const shown = (v: Json | undefined): string => {
 export function cleanText(raw: string, max: number): string | null {
   const text = kotlinTrim(raw.replace(/\r\n?/g, "\n").replace(COMMENT_DROPPED, ""));
   return text !== "" && chars(text) <= max ? text : null;
+}
+
+/** `channels` of bp.notify.owner without repeats (server LambdaNotifyOps.named); absent or null = null. */
+function noticeChannels(v: Json | undefined): NoticeChannel[] | null {
+  if (v === undefined || v === null) return null;
+  if (!Array.isArray(v) || !v.every((c) => c === "telegram" || c === "email")) throw new OpError("invalid_argument", OP_TEXTS.notifyChannels);
+  return [...new Set(v as NoticeChannel[])];
 }
 
 function depth(v: Json, d = 0): number {
@@ -561,7 +568,7 @@ export function createOps(ctx: OpContext, trigger: Trigger, handler: string, cal
       case "notify.owner": {
         const m = a.message;
         if (!isObject(m)) throw new OpError("invalid_argument", OP_TEXTS.notifyFields);
-        if (Object.hasOwn(m, "channels")) throw new OpError("invalid_argument", OP_TEXTS.notifyChannels);
+        const channels = noticeChannels(m.channels);
         // Server LambdaNotifyOps: line breaks read as spaces, then the comment text rules (code points).
         const title = typeof m.title === "string" ? cleanText(m.title.replace(/\n/g, " "), 80) : null;
         const text = typeof m.text === "string" ? cleanText(m.text.replace(/\n/g, " "), 500) : null;
@@ -571,7 +578,7 @@ export function createOps(ctx: OpContext, trigger: Trigger, handler: string, cal
           throw new OpError("invalid_argument", OP_TEXTS.notifyLink);
         }
         spend(op);
-        ctx.store.notice(link === undefined ? { title, text } : { title, text, link: link as string });
+        ctx.store.notice({ title, text, ...(link === undefined ? {} : { link: link as string }), ...(channels === null ? {} : { channels }) });
         return { sent: true };
       }
       case "site.list": {

@@ -29,10 +29,14 @@ export interface Comment {
   createdAt: string;
 }
 
+export type NoticeChannel = "telegram" | "email";
+
 export interface Notice {
   title: string;
   text: string;
   link?: string;
+  /** As the code gave it, without repeats; missing when left out or null, `[]` = the notice on the site only. */
+  channels?: NoticeChannel[];
 }
 
 const TYPES: Record<string, string> = {

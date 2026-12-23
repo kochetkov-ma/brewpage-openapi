@@ -169,6 +169,7 @@ for (const row of EXAMPLES) {
 const tryIt = (body) => `export const endpoints = { async go(req, bp) { try { return await (async () => { ${body} })(); } catch (e) { return e.code + ": " + e.message; } } };`;
 const refused = (url) => `not_allowed: fetch refused: ${url} is not a public https:// address. Only public https:// URLs work.`;
 const BW_ONLY = (op) => `not_allowed: ${op} is not available in beforeWrite: it may only read with bp.data.get, bp.data.list and bp.data.count. Do it in onEntry, which runs after the save.`;
+const BAD_CHANNELS = 'invalid_argument: bp.notify.owner: channels must be a list of "telegram" and "email", or left out.';
 
 const ENDPOINT_ROWS = [
   ['private and non-https fetch targets', "const out = []; for (const u of ['http://example.com/', 'https://example.com:8443/', 'https://127.0.0.1/', 'https://2130706433/', 'https://10.0.0.5/', 'https://169.254.169.254/', 'https://[::1]/', 'https://[::ffff:127.0.0.1]/', 'https://localhost/', 'https://postgres/', 'https://user:pw@example.com/']) { try { await fetch(u); out.push('ok'); } catch (e) { out.push(e.code + ': ' + e.message); } } return out;", {}, [
@@ -191,7 +192,11 @@ const ENDPOINT_ROWS = [
     'not_found: bp.account: ref must be {type, namespace, id} from bp.account.list() of your own profile.',
     { type: 'json', contentType: 'application/json', text: '{"a":1}' },
   ]],
-  ['notify channels',"return await bp.notify.owner({ title: 't', text: 'x', channels: ['mail'] });", {}, 'invalid_argument: bp.notify.owner: channels are not available yet.'],
+  ['notify channels refused before the other fields and never counted', "const out = []; for (const m of [{ channels: ['mail'] }, { channels: 'email', title: 't', text: 'x' }, { channels: { 0: 'email' }, title: 't', text: 'x' }, { channels: ['email', null], title: 't', text: 'x' }, { channels: ['Email'], title: 't', text: 'x', link: 'https://other.example/' }, { channels: ['email'], text: 'x', link: 'https://other.example/' }, { channels: ['email'], title: 't', text: 'x' }]) { try { out.push(await bp.notify.owner(m)); } catch (e) { out.push(e.code + ': ' + e.message); } } return out;", {}, [
+    BAD_CHANNELS, BAD_CHANNELS, BAD_CHANNELS, BAD_CHANNELS, BAD_CHANNELS,
+    'invalid_argument: bp.notify.owner needs {title, text}: title 1-80 and text 1-500 characters.',
+    { sent: true },
+  ]],
   ['site write on an HTML page', "return await bp.site.write('data/a.json', '{}');", {}, 'not_allowed: bp.site.write works only on sites; this page is one HTML page.'],
   ['account read without the owner setting', 'return await bp.account.list();', {}, 'not_granted: bp.account needs the owner switch "Reads your other pages" for this page: turn it on in the manage page or with publication_settings lambda.accountRead.'],
   ['account read with the owner setting', "const l = await bp.account.list(); return [l, await bp.account.read(l.items[0]), await bp.account.data(l.items[0]).get('votes', 'a')];", {
@@ -220,6 +225,23 @@ for (const [name, body, options, expected] of ENDPOINT_ROWS) {
   test(`GIVEN an endpoint with ${name} WHEN the page calls it THEN the op answers as the server spec says`, async (t) => {
     const dev = await open(t, { source: tryIt(body), ...options });
     assert.deepEqual(await dev.call('go', null), expected, name);
+  });
+}
+
+// The contract corpus compares a notice's title and text only: the captured channels are asserted here.
+const CHANNEL_ROWS = [
+  ['left out', '', {}],
+  ['null', 'channels: null', {}],
+  ['an empty list', 'channels: []', { channels: [] }],
+  ['telegram', "channels: ['telegram']", { channels: ['telegram'] }],
+  ['email', "channels: ['email']", { channels: ['email'] }],
+  ['both, repeated, beside an address and a chat id', "channels: ['email', 'telegram', 'email'], to: 'x@example.com', email: 'x@example.com', chatId: 1", { channels: ['email', 'telegram'] }],
+];
+
+for (const [name, field, captured] of CHANNEL_ROWS) {
+  test(`GIVEN notify channels ${name} WHEN the endpoint notifies the owner THEN the captured notice holds channels only when given`, async (t) => {
+    const dev = await open(t, { source: tryIt(`return await bp.notify.owner({ title: 't', text: 'x', ${field} });`) });
+    assert.deepEqual({ answer: await dev.call('go'), notices: dev.notices() }, { answer: { sent: true }, notices: [{ title: 't', text: 'x', ...captured }] }, name);
   });
 }
 

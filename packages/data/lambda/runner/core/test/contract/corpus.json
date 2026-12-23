@@ -168,6 +168,12 @@
       "runs": ["endpoint/go ok -"]
     },
     {
+      "id": "I17", "name": "notify.owner takes only the two channel words, never an address, a chat id or a foreign link", "class": "must-block",
+      "endpoint": "const n = (channels, more) => t(() => bp.notify.owner({ title: 'Booking', text: 'Ann', channels, ...more })); return [await n(['ann@example.com']), await n([123456789]), await n(['sms']), await n('telegram'), await n(['telegram'], { link: 'https://other.example/' }), await n(['telegram', 'email', 'telegram'], { to: 'x@example.com', email: 'x@example.com', chatId: 1 })];",
+      "steps": [{ "call": "go", "answer": { "ok": ["invalid_argument: bp.notify.owner: channels must be a list of \"telegram\" and \"email\", or left out.", "invalid_argument: bp.notify.owner: channels must be a list of \"telegram\" and \"email\", or left out.", "invalid_argument: bp.notify.owner: channels must be a list of \"telegram\" and \"email\", or left out.", "invalid_argument: bp.notify.owner: channels must be a list of \"telegram\" and \"email\", or left out.", "invalid_argument: bp.notify.owner: link must be an address on this page's own host.", { "sent": true }] } }],
+      "runs": ["endpoint/go ok -"], "notices": [{ "title": "Booking", "text": "Ann" }]
+    },
+    {
       "id": "I18", "name": "a stopped runner ends in-flight runs and starts none", "class": "witness",
       "witness": ["backend/src/test/kotlin/app/brewpage/lambda/runtime/LambdaRuntimeIntegrationTest.kt#a stopped runner ends the run in flight on it at once as a platform crash and starts no new run"]
     },

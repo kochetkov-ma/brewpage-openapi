@@ -5,7 +5,7 @@ Typed loader and framework wrappers for [BrewPage](https://brewpage.app) Page da
 The wrappers ship types only: the Page data script itself is served by BrewPage, and they load it, never bundle a copy. The `brewpage-data` CLI and `brewpage-data/dev` add the local Brew Lambda runtime (the server-code engine, a dev server and `publish`; Node 22+).
 
 ```bash
-npm i brewpage-data@0.2.1
+npm i brewpage-data@0.3.0
 ```
 
 Entry points: `brewpage-data` (types and loader), `brewpage-data/react`, `brewpage-data/vue`, `brewpage-data/svelte`, `brewpage-data/angular`, `brewpage-data/elements`. React (18+), Vue (3.2+), Svelte (4+) and Angular (17+) are optional peer dependencies: install only the one you use.
@@ -230,6 +230,24 @@ BREWPAGE_OWNER_TOKEN=... npx brewpage-data publish ./site
 ```
 
 `dev` checks `lambda.js` and `state.json` as publishing does and runs the same engine as BrewPage; it writes nothing to BrewPage, and `fetch()` to the internet works only with `--network`. The viewer shows entries, comments, notices and runs, sends triggers and switches the visitor (owner, visitor, signed-in visitor); its JSON is under `/_bp/dev/api/`. `publish` sends the folder in one request; the first run creates the page and saves its owner token and management link to the private receipts file, later runs update it with that token (or `BREWPAGE_OWNER_TOKEN`). Server code needs a token of your free BrewPage profile. In code, `brewpage-data/dev` exports `createDev()` for tests. Handlers, `bp` calls and limits: [brewpage.app/lambda](https://brewpage.app/lambda) ([llms-lambda.txt](https://brewpage.app/llms-lambda.txt) for agents).
+
+### Messages to the page's owner
+
+```js
+await bp.notify.owner({ title: "New booking", text: "Ada, mon-10", channels: ["telegram", "email"] });
+```
+
+`channels` is a list of `"telegram"` and `"email"`; repeats are ignored:
+
+| `channels` | On BrewPage the owner gets |
+|---|---|
+| left out or `null` | the notice on the site and the usual notification email |
+| `[]` | the notice on the site only |
+| `["telegram"]`, `["email"]` or both | the notice on the site and this text in each named channel |
+
+Anything else (an address, a chat id, a bare string) is refused with `invalid_argument`: messages go only to the page's own owner. `{ sent: true }` means accepted.
+
+Locally nothing is sent. The terminal prints each notice with its `channels`, the viewer lists them under Notices, and `dev.notices()` of `createDev()` returns `{ title, text, link?, channels? }`, `channels` only when the code gave a list. Error texts and the per-run limit are BrewPage's own. A `link` must be on the page's address (`event.page.url`, `req.page.url`); a connected custom domain and the manage page pass only on BrewPage. Not emulated: whether the owner has Telegram connected or an email address, the owner's notification settings, and grouping (on BrewPage many messages in an hour arrive as one summary).
 
 ## Example
 

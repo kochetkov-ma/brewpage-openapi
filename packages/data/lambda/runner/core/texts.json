@@ -82,7 +82,7 @@
       "commentId": "Comment {id} is not a comment of this page.",
       "notifyFields": "bp.notify.owner needs {title, text}: title 1-80 and text 1-500 characters.",
       "notifyLink": "bp.notify.owner: link must be an address on this page's own host.",
-      "notifyChannels": "bp.notify.owner: channels are not available yet.",
+      "notifyChannels": "bp.notify.owner: channels must be a list of \"telegram\" and \"email\", or left out.",
       "accountGrant": "bp.account needs the owner switch \"Reads your other pages\" for this page: turn it on in the manage page or with publication_settings lambda.accountRead.",
       "accountRef": "bp.account: ref must be {type, namespace, id} from bp.account.list() of your own profile."
     }

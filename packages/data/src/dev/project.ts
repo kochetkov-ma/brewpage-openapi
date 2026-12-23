@@ -172,7 +172,6 @@ export interface ProjectOptions {
   stateFile?: string | null;
   live?: LiveSource | null;
   onRun?: (run: Run) => void;
-  onNotice?: (notice: { title: string; text: string; link?: string }) => void;
   /** Test seam: per-trigger limit overrides over the server's (a raised wallMs keeps a CPU-cap run off the wall race). */
   limits?: Partial<Record<Trigger, Partial<RunLimits>>>;
 }

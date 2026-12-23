@@ -9,7 +9,7 @@ import { item, type Comment, type Item, type Notice } from "./store.js";
 
 export type { Json, LogLine, Outcome, RunError, Trigger } from "./core.js";
 export type { AccountPublication, CallRecord, FetchRequest, FetchStub, FetchStubs } from "./ops.js";
-export type { Comment, Item, Notice } from "./store.js";
+export type { Comment, Item, Notice, NoticeChannel } from "./store.js";
 export type { DevServer } from "./server.js";
 export { DevError, type Run, type Visitor } from "./project.js";
 
@@ -103,7 +103,7 @@ export async function createDev(options: DevOptions = {}): Promise<Dev> {
     },
     comments: () => project.store.liveComments(),
     site: () => Object.fromEntries([...project.store.site].map(([p, b]) => [p, b.toString("utf8")])),
-    notices: () => project.store.notices.map((n) => ({ ...n })),
+    notices: () => structuredClone(project.store.notices),
     runs: () => [...project.runs()],
     logs: () => project.runs().flatMap((r) => r.logs),
     as(visitor) {
