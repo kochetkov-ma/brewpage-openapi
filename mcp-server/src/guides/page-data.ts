@@ -51,8 +51,7 @@ export const PAGE_DATA_CALLS = "bp.state() -> s|null (guard it); c=s.col(\"name\
 export const PAGE_DATA_MCP_GUIDE = [
   "Send `state` with `publish` or `update_publication`. For settings alone use `publication_settings`",
   "to merge `state`. Read entries, totals or files with `read_page_data`; write author entries",
-  "with `write_page_data`. Use `delete_page_data` with one explicit selector. The private management",
-  "view's Data tab shows entries and uploads.",
+  "with `write_page_data`. Use `delete_page_data` with one explicit selector.",
 ].join("\n") + "\n";
 /** The "## Page data" -> "### Framework packages" section of llms-full.txt, heading included. */
 export const PAGE_DATA_PACKAGES_GUIDE = [
