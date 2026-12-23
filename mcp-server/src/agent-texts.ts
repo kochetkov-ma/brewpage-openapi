@@ -35,10 +35,13 @@ const OWNER_FIELDS = {
   ...READER_FIELDS,
   link: `${LINK} It names the page only; owner proof is the connected owning account, ownerToken or manageUrl, and a call without proof is refused.`,
 };
+const USERS_PROOF = "Takes the connected owning account or a token of its profile, not a management link.";
 const PAGE_FIELDS = { ...OWNER_FIELDS, id: "Publication id as printed in a receipt or list. It is not part of a host name; a link goes in `link`." };
 
 const STATE = "Page data settings of an HTML page or site, sent with its content: {} gives private lists; {\"collections\":{\"answers\":{\"mode\":\"private\"}}} names them. " +
   `${LISTS}; "choices":{"choice":["a","b"]} gives totals per value; "files":true takes uploads: f = await s.col("photos").upload(file) returns {id, url}, kept in an entry as f.url. ` +
+  "Visitor sign-in, on a page in a BrewPage profile: {\"signIn\":{\"roles\":[\"teacher\",\"student\"],\"newRole\":\"student\"}}; newRole goes to people who join on their own, \"who\":\"list\" lets in only people the owner added. " +
+  "A list with mode shared then takes role names in \"write\" and \"read\" (who sees all entries), such as [\"teacher\"]. " +
   "null turns Page data off on update. ";
 const LAMBDA = "Server code of an HTML page or site: the text of lambda.js, at most 32 KiB; takes a BrewPage profile. One ES module with named exports: " +
   "beforeWrite(event, bp) sees {collection, key, value} before a visitor's save and may return {refuse: \"text\"}; onEntry(event, bp) runs after a save; " +
@@ -90,7 +93,9 @@ const TEXTS: Partial<Record<CompactToolName, ToolTexts>> = {
         "make_private detaches a custom domain. make_public takes a connected BrewPage account. Hiding from gallery and search at the same link is `listed:false`, not an action.",
       listed: "false: hidden from gallery and search, same link. true: lists a public publication again, with a connected BrewPage account.",
       state: "{} turns Page data on, named rules merge (e.g. {\"collections\":{\"answers\":{\"maxDocsPerVisitor\":5}}}), null turns it off and keeps entries. " +
-        "A list rule \"write\" says who adds entries: \"author\" the owner, \"accounts\" people signed in to BrewPage.",
+        "A list rule \"write\" says who adds entries: \"author\" the owner, \"accounts\" people signed in to BrewPage. " +
+        "\"signIn\":{\"roles\":[\"teacher\",\"student\"]} turns on visitor sign-in, for a page in a BrewPage profile, and replaces the earlier signIn as a whole; null turns it off and keeps the people. " +
+        "With it, \"write\" and \"read\" (who sees all entries of a shared list) also take role names, such as [\"teacher\"].",
       lambda: "Server code switches of a page or site: enabled (false: the code is kept and does not run), accountRead (the code reads the owner's other pages; only from the profile that published it); null reports them." },
   },
   delete_publication: {
@@ -100,16 +105,19 @@ const TEXTS: Partial<Record<CompactToolName, ToolTexts>> = {
   },
   read_page_data: {
     description: "Reads what visitors saved on an owned HTML page or site; takes owner proof (connected owning account, ownerToken or manageUrl). Without collection: settings and usage. " +
-      "With collection: entries; include=files: uploads; countBy: totals; format=csv or fileId: a protected download.",
-    fields: PAGE_FIELDS,
+      "With collection: entries; include=files: uploads; countBy: totals; format=csv or fileId: a protected download. users=true, without collection: the people of a page with visitor sign-in.",
+    fields: { ...PAGE_FIELDS, users: `People of the page's sign-in list: id, email (only one the owner entered), name, role, status, dates; and the pages that share the list. ${USERS_PROOF}` },
   },
   write_page_data: {
-    description: "Saves up to 20 author entries in one Page data list of an owned page; takes owner proof (connected owning account, ownerToken or manageUrl). With version, an entry is replaced only if it still has that version.",
-    fields: PAGE_FIELDS,
+    description: "Saves up to 20 author entries in one Page data list of an owned page; takes owner proof (connected owning account, ownerToken or manageUrl). With version, an entry is replaced only if it still has that version. " +
+      "users, without collection and docs, adds or changes people of a page with visitor sign-in.",
+    fields: { ...PAGE_FIELDS, users: "People of the page's sign-in list, all by email or all by id. By email adds or changes: {\"email\":\"ann@example.org\",\"name\":\"Ann\",\"role\":\"teacher\"}; no mail is sent. " +
+      `By id changes role (null clears it) or blocked: {"id":"u_...","blocked":true}. Roles are those of state.signIn.roles. ${USERS_PROOF}` },
   },
   delete_page_data: {
-    description: "Deletes saved entries or uploaded files of one Page data list for good; takes owner proof (connected owning account, ownerToken or manageUrl) and one selector: docIds, fileIds, a time range or all=true.",
-    fields: PAGE_FIELDS,
+    description: "Deletes saved entries or uploaded files of one Page data list for good; takes owner proof (connected owning account, ownerToken or manageUrl) and one selector: docIds, fileIds, a time range or all=true. " +
+      "userId, without collection, removes one person of a page with visitor sign-in.",
+    fields: { ...PAGE_FIELDS, userId: `Id of a person of the page's sign-in list; their entries stay. With who "anyone" a removed person can join again, a blocked one can't. ${USERS_PROOF}` },
   },
   domains: {
     description: "Lists, adds, attaches, checks, detaches or removes custom domains of a BrewPage profile. attach takes a hostname and an HTML page or site. add and attach return the DNS records the domain owner creates at the DNS provider; " +

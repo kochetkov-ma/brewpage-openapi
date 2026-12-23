@@ -8,7 +8,7 @@ order: 3
 
 Last updated: 2026-12-23
 
-`brewpage-mcp` 3.13.0 provides 13 tools to publish and manage HTML, Markdown, JSON, KV, files, multi-file sites and visitor entries. It runs locally over stdio (Node.js 20.19 or newer) or remotely over Streamable HTTP. Start with `publish`; saved 2.x and 1.x calls remain callable. [Compact tool and local account setup](https://github.com/kochetkov-ma/brewpage-openapi/tree/main/mcp-server)
+`brewpage-mcp` 3.14.0 provides 13 tools to publish and manage HTML, Markdown, JSON, KV, files, multi-file sites and visitor entries. It runs locally over stdio (Node.js 20.19 or newer) or remotely over Streamable HTTP. Start with `publish`; saved 2.x and 1.x calls remain callable. [Compact tool and local account setup](https://github.com/kochetkov-ma/brewpage-openapi/tree/main/mcp-server)
 
 ## Installation
 
@@ -61,7 +61,7 @@ Local fallback (stdio, needs Node.js; the same tools): add to Claude Desktop's `
   "mcpServers": {
     "brewpage": {
       "command": "npx",
-      "args": ["-y", "brewpage-mcp@3.13.0"]
+      "args": ["-y", "brewpage-mcp@3.14.0"]
     }
   }
 }
@@ -72,7 +72,7 @@ Local fallback (stdio, needs Node.js; the same tools): add to Claude Desktop's `
 The remote command above is the default. Sign in (recommended): type `/mcp`, pick **brewpage** and choose **Authenticate**, or run `claude mcp login brewpage` in a terminal. Local fallback: register a project-scoped stdio server:
 
 ```bash
-claude mcp add --transport stdio --scope project brewpage -- npx -y brewpage-mcp@3.13.0
+claude mcp add --transport stdio --scope project brewpage -- npx -y brewpage-mcp@3.14.0
 ```
 
 This writes `.mcp.json` in the project root; user-scoped registration uses `--scope user`. See the [official Claude Code MCP guide](https://code.claude.com/docs/en/mcp).
@@ -80,7 +80,7 @@ This writes `.mcp.json` in the project root; user-scoped registration uses `--sc
 ### One-liner
 
 ```bash
-npx -y brewpage-mcp@3.13.0
+npx -y brewpage-mcp@3.14.0
 ```
 
 This starts a stdio server for an MCP client, not an interactive publishing shell. Other clients can use the same `npx` command and pinned arguments.
@@ -98,9 +98,9 @@ The 13 compact tools are the default list. A publication is addressed by `kind`,
 | `publication_settings` | Change only what you send: `listed`, `badgeHidden`, `title`, `tags`, `password`, `extend`, `deliveryMode`, `linkName`, `comments`, `state`, `lambda: {enabled}` (server code on or off); one `action` alone: `make_private`, `make_public`, `rotate_link`, `reset_manage_link`, `revoke_reader_access` |
 | `delete_publication` | Delete a publication you own; for KV, `key` deletes one key |
 | `domains` | `action`: `list`, `get`, `add`, `attach`, `check`, `detach` or `remove` a custom domain (`hostname`, target `kind`, `namespace`, `id`) |
-| `read_page_data` | Without `collection`: Page data settings and usage; with it: entries (`order`, `limit`, `cursor`), `countBy` totals, `include: "files"` uploads; `format: "csv"` or `fileId` answers how to download |
-| `write_page_data` | Write up to 20 author entries (`collection`, `docs` of `{key, value, version}`) without republishing |
-| `delete_page_data` | Delete entries (`docIds`), uploads (`fileIds`), a time range (`after`, `before`) or the whole list (`all: true`) |
+| `read_page_data` | Without `collection`: Page data settings and usage; with it: entries (`order`, `limit`, `cursor`), `countBy` totals, `include: "files"` uploads; `format: "csv"` or `fileId` answers how to download; `users: true` lists the people of a page with visitor sign-in |
+| `write_page_data` | Write up to 20 author entries (`collection`, `docs` of `{key, value, version}`) without republishing; or `users` to add or change people of a page with visitor sign-in |
+| `delete_page_data` | Delete entries (`docIds`), uploads (`fileIds`), a time range (`after`, `before`) or the whole list (`all: true`); or remove one person (`userId`) |
 | `account` | `action`: `status`, `tokens`, `bind_token`, `mint_token`, `rename_token`, `revoke_token`, `revoke_others`, `claim`, `unclaim` |
 | `notifications` | `action`: `list`, `unread_count`, `mark_read`, `get_settings`, `set_settings`, `get_page_switch`, `set_page_switch`. `settings`: `enabled`, `channel` (`site`, `site_email`) and `groups` (`pages`, `entries`, `comments`, `telegram`); the answer adds `telegramState`: `ready`, `not_linked`, `bot_not_started` or `unavailable` |
 | `get_guide` | `topic`: `publishing`, `page-data`, `lambda`, `templates` (with `q`), `custom-domain`, `links`, `limits`, `stats` or `account` |
@@ -180,6 +180,21 @@ By default each visitor reads and writes only their own entries (`private`). A `
 read_page_data(manageUrl="<management link>", collection="votes", countBy="choice")
 delete_page_data(manageUrl="<management link>", collection="guestbook", all=true)
 ```
+
+### Visitor sign-in, users and roles
+
+A page in your BrewPage profile can have its own sign-in. `signIn` names the roles, and the lists name who writes and who reads them:
+
+```
+publish(content="<!doctype html>...", state={"signIn": {"roles": ["teacher", "student"], "newRole": "student"},
+  "collections": {"grades": {"mode": "shared", "write": ["teacher"], "read": ["teacher", "student"]}}})
+write_page_data(link="<page link>", users=[{"email": "ann@example.org", "name": "Ann", "role": "teacher"}])
+read_page_data(link="<page link>", users=true)
+write_page_data(link="<page link>", users=[{"id": "u_0123456789abcdef", "blocked": true}])
+delete_page_data(link="<page link>", userId="u_0123456789abcdef")
+```
+
+Anyone can sign in by default and gets `newRole`; with `"who": "list"` only people you added can. `signIn.users` with the link of another page of yours shares one list of people between both pages. One call adds or changes up to 100 people by `email`, or changes `role` and `blocked` by `id`; BrewPage sends them no mail. A removed person can join again unless `who` is `"list"`, so block to keep someone out. You see an email only if you entered it. People requests need the connected owning account or a token of its profile; a management link alone is refused. A sent `signIn` replaces the earlier one as a whole, and `signIn: null` turns sign-in off and keeps the people. Sign-in protects lists and server code, not the text of the page itself.
 
 After publishing, the assistant gives you the page link and the management link (private: whoever has it can edit or delete the page and read what visitors saved) and keeps the owner token for later updates; neither is ever posted publicly. The page-data tools take `kind`, `namespace`, `id` and `ownerToken`, or the management link alone as `manageUrl`, which works in a later chat when the token is not at hand. Saved calls of `get_page_data`, `set_page_data` and `configure_page_data` still run ([legacy reference](#legacy-tool-reference)).
 

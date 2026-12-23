@@ -1,5 +1,20 @@
 # Release Notes
 
+## MCP 3.14.0 — Pages with visitor sign-in, users and roles
+
+- Ask your AI app for a page where people sign in, for example a class page with teachers and students. You choose the roles, and who can read and who can write each list. The page needs to be in your BrewPage profile.
+- Your AI app can add people by email with a role, change a role, block someone or remove them, and show you who has signed in. BrewPage sends them no mail: send them the link yourself.
+- Several of your pages can share one list of people.
+- To change people, connect your BrewPage account or give your AI app a token of your profile. A management link alone is not enough.
+- The 13 tools keep their names, and existing calls work as before.
+
+## Page data packages 0.4.0 — Visitor sign-in on your machine
+
+- `npx brewpage-data dev` runs a page with visitor sign-in: switch between made-up people with roles, or sign in as one of them, and see what each can read and save. Your own set goes into `users.json`; without it you get three samples.
+- `onSignIn` in `lambda.js` runs before each local sign-in, as on BrewPage: let the person in, refuse with your own text or set a role.
+- Made-up people stay on your machine: publishing sends only your `signIn` settings.
+- Pages without `signIn` work as before.
+
 ## MCP 3.13.0 — Your page's server code can message you
 
 - Ask your AI app for a page that tells you about a booking or an order: its server code can now message you in Telegram or by email, in your own words.

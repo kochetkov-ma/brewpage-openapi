@@ -1050,7 +1050,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
     compact.set(name, { schema, run });
     const old = legacy.get(name);
     const current = (args: unknown) => isPlainObject(args) && (name === "delete_page_data"
-      ? authority === "account" || Object.hasOwn(args, "kind") || Object.hasOwn(args, "link")
+      ? authority === "account" || Object.hasOwn(args, "kind") || Object.hasOwn(args, "link") || Object.hasOwn(args, "userId")
       : catalog === "compact" || NEW_GUIDE_TOPICS.has(String(args.topic)) || (args.topic === "templates" && typeof args.q === "string"));
     const combined: StandardSchemaWithJSON = old ? { "~standard": { ...schema["~standard"],
       validate: (args) => (current(args) ? schema : old.schema)["~standard"].validate(args),

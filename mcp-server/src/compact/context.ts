@@ -125,6 +125,8 @@ interface PublicationChanges {
 /** Who may comment (app `CommentOwnerService.parseMode`); null on the bridge reports the mode. */
 export type CommentMode = "off" | "signed_in" | "everyone";
 interface PageAddress { kind?: "html" | "site"; namespace: string; id: string }
+/** A person of a page with visitor sign-in: by email (REST `POST _users`) or by id (REST `PATCH _users/{id}`). */
+export interface PageUserChange { email?: string; id?: string; name?: string; role?: string | null; blocked?: boolean }
 /** A secret on the bridge: kind secret, id = its 10-character ref, no namespace (app McpSecretOwnerAdapter.ref). */
 export interface SecretTarget { kind: "secret"; id: string }
 interface SecretPublish {
@@ -144,9 +146,9 @@ export interface BridgeInputs {
   publication_settings: (Target & Omit<PublicationChanges, "badgeHidden" | "title"> & { badgeHidden?: boolean | null; title?: string | null })
     | (SecretTarget & { title?: string; note?: string; tags?: string[] });
   delete_publication: (Target & { key?: string }) | SecretTarget;
-  read_page_data: PageAddress & { collection?: string; order?: string; limit?: number; cursor?: string; countBy?: string; include?: "docs" | "files"; format?: "csv"; fileId?: string };
-  write_page_data: PageAddress & { collection: string; docs: Array<{ key: string; value: unknown; version?: number }> };
-  delete_page_data: PageAddress & { collection: string; docIds?: string[]; fileIds?: string[]; after?: string; before?: string; all?: boolean };
+  read_page_data: PageAddress & { collection?: string; order?: string; limit?: number; cursor?: string; countBy?: string; include?: "docs" | "files"; format?: "csv"; fileId?: string; users?: true };
+  write_page_data: PageAddress & ({ collection: string; docs: Array<{ key: string; value: unknown; version?: number }> } | { users: PageUserChange[] });
+  delete_page_data: PageAddress & ({ collection: string; docIds?: string[]; fileIds?: string[]; after?: string; before?: string; all?: boolean } | { userId: string });
   merge_page_data: PageAddress & { state: StateConfig };
   search_gallery: { page?: number; size?: number; sort?: "date" | "views"; q?: string };
   limits: Record<string, never>;

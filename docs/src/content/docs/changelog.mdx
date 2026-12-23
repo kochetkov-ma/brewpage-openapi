@@ -6,6 +6,14 @@ order: 5
 
 # Changelog
 
+## MCP 3.14.0 — pages with visitor sign-in, users and roles
+
+`state` on `publish`, `update_publication` and `publication_settings` takes visitor sign-in: `signIn` (`who`: `"anyone"` or `"list"`, `roles`, `newRole`, `users`: the link of another page of yours whose people this page shares) and, per list, role names in `write` and the new `read` (`"everyone"`, `"accounts"` or role names, with `mode: "shared"`). `read_page_data` with `users: true` lists the people and the pages that share the list; `write_page_data` with `users` adds or changes people by `email` (`name`, `role`), or changes `role` and `blocked` by `id`; `delete_page_data` with `userId` removes one. `collection` and `docs` are no longer required by the schema of these tools: entries still need them, a people request goes without them. People requests need the connected owning account or a token of its profile; a management link alone gets `403` `STATE_PROFILE_REQUIRED`. 13 tools; names unchanged, existing calls keep their arguments.
+
+## Page data packages 0.4.0 — visitor sign-in on your machine
+
+`npx brewpage-data dev` runs `signIn` pages with made-up people from `users.json` (`name`, `role`, `listed`; three samples without the file), a local sign-in picker, `s.user`, role names in `s.role`, the `read` and `write` rules and `onSignIn`. `dev.as({ user: "Ann" })` signs a person in from code. Publishing sends `signIn` as written and never the made-up people.
+
 ## MCP 3.13.0 — messages from server code in Telegram and by email
 
 `notifications` with `action: "set_settings"` takes `settings.groups.telegram` (messages that your pages' server code sends to Telegram); 3.12.3 refused the key. The answer of `get_settings` and `set_settings` carries `telegramState`: `ready`, `not_linked` (no Telegram in the profile), `bot_not_started` (press Start in @brewpage_bot) or `unavailable`. `read_publication` with `view: "lambda"` shows `notices` of each run: the delivery of its Telegram and email messages. Tool texts name the `channels` of `bp.notify.owner`, the new group and state, and `?as=markdown`, which returns a published HTML page, site page or document as Markdown outside the tools. The Page data and server code guides in `get_guide` follow the published texts. 13 tools; names unchanged, existing calls keep their arguments.

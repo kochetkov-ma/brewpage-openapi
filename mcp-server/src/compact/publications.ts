@@ -51,7 +51,8 @@ const materialFields = {
   tags: z.array(z.string()).optional().describe("Tags. Updates accept tags only on HTML and sites"),
   state: z.record(z.string(), z.json()).nullable().optional()
     .describe("Page data settings for HTML-format pages and sites: {} enables with defaults; " +
-      "{\"collections\":{\"answers\":{\"mode\":\"private\"}}} names lists (mode private or shared); null disables on update. Read get_guide topic=page-data first"),
+      "{\"collections\":{\"answers\":{\"mode\":\"private\"}}} names lists (mode private or shared); null disables on update. Visitor sign-in with roles, in a BrewPage profile: " +
+      "{\"signIn\":{\"roles\":[\"teacher\",\"student\"],\"newRole\":\"student\"},\"collections\":{\"grades\":{\"mode\":\"shared\",\"write\":[\"teacher\"],\"read\":[\"teacher\",\"student\"]}}}. Read get_guide topic=page-data first"),
   lambda: z.string().nullable().optional().describe("Server code for HTML-format pages and sites: the text of lambda.js, at most 32 KiB, " +
     "with a BrewPage profile; never a site file. null removes it on update. Read get_guide topic=lambda first"),
 };
