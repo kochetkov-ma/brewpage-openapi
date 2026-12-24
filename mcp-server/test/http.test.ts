@@ -1545,10 +1545,10 @@ test("GET /metrics counts guided calls apart and labels the new failure reasons"
   ], "guided outcome, new reasons and the two Claude classes");
 });
 
-/** sha256 of every served instructions text and tools/list below. 3.14.0 moved it: visitor sign-in settings and people in the Page data tools. */
-const CATALOG_DIGEST_3_14_0 = "16cbc748f2953484841102d7fb5cf4be82fe84a0f1b4c87433b6d67ff64a3805";
+/** sha256 of every served instructions text and tools/list below. 3.15.0 moved it: `encoding` of a site file, `ttlDays` text and the publish descriptions. */
+const CATALOG_DIGEST_3_15_0 = "3276025cd71cc9a1a20af5cf73b861f57edd02efe27127e4aff4a4bf1f8ac733";
 
-test("instructions and tools/list stay byte-identical to 3.14.0 for every catalog, address and caller", { timeout: 30_000 }, async (t) => {
+test("instructions and tools/list stay byte-identical to 3.15.0 for every catalog, address and caller", { timeout: 30_000 }, async (t) => {
   // GIVEN the hosted entry with Anthropic egress and a bridge that verifies one grant, plus the stdio server in process.
   const f = await fixture(t, undefined, { catalog: "", shared: "160.79.104.0/21", bridgeSecret: "mock-internal-service",
     respond: () => ({ status: 200, body: { scopes: ["publications:read", "publications:write", "account:read"] } }) });
@@ -1583,8 +1583,8 @@ test("instructions and tools/list stay byte-identical to 3.14.0 for every catalo
     const [init, list] = replies as Array<{ result: { instructions?: string; tools: unknown[] } }>;
     add(init.result.instructions, list.result);
   }
-  // THEN the bytes equal 3.14.0: answers may change, what a model reads before a call does not.
+  // THEN the bytes equal 3.15.0: answers may change, what a model reads before a call does not.
   const hosted = [13, 13, 25, 25, 1, 1];
-  assert.deepEqual({ counts, digest: digest.digest("hex") }, { counts: [...hosted, ...hosted, ...hosted, ...hosted, 13, 25, 13], digest: CATALOG_DIGEST_3_14_0 },
-    "instructions and tool descriptors are those of 3.14.0");
+  assert.deepEqual({ counts, digest: digest.digest("hex") }, { counts: [...hosted, ...hosted, ...hosted, ...hosted, 13, 25, 13], digest: CATALOG_DIGEST_3_15_0 },
+    "instructions and tool descriptors are those of 3.15.0");
 });

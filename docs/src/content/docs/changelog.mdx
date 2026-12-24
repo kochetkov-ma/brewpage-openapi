@@ -6,6 +6,10 @@ order: 5
 
 # Changelog
 
+## MCP 3.15.0 — sites with images, and answers that name the way on
+
+A site file of `publish` and `update_publication` takes `encoding: "base64"` for images, fonts and other binary files. A file under an image path whose content is not an image refuses the whole call. The BrewPage account connection takes text files only: send a site with images with `ownerToken`, a token of your profile. A failed download from `url` names its cause, an unknown field is answered with the fields that fit, and `link` can come with the matching `kind`. The 13 tools keep their names, and existing calls work as before.
+
 ## MCP 3.14.0 — pages with visitor sign-in, users and roles
 
 `state` on `publish`, `update_publication` and `publication_settings` takes visitor sign-in: `signIn` (`who`: `"anyone"` or `"list"`, `roles`, `newRole`, `users`: the link of another page of yours whose people this page shares) and, per list, role names in `write` and the new `read` (`"everyone"`, `"accounts"` or role names, with `mode: "shared"`). `read_page_data` with `users: true` lists the people and the pages that share the list; `write_page_data` with `users` adds or changes people by `email` (`name`, `role`), or changes `role` and `blocked` by `id`; `delete_page_data` with `userId` removes one. `collection` and `docs` are no longer required by the schema of these tools: entries still need them, a people request goes without them. People requests need the connected owning account or a token of its profile; a management link alone gets `403` `STATE_PROFILE_REQUIRED`. 13 tools; names unchanged, existing calls keep their arguments.
