@@ -10,12 +10,23 @@ const SVG_PATH = /\.svg$/i;
 const DATA_URI = /^data:/i;
 const BASE64_URI = /^data:[^,]*;base64,/i;
 const PLAIN_TEXT = /^(?:utf-?8|text)$/;
+/** No text file holds these, and JSON writes each as six characters: such a file stays bytes. */
+const CONTROL = /[\x00-\x07\x0b\x0e-\x1f]/;
 
-/** Bytes of standard or URL-safe base64, line breaks allowed; undefined = no base64. */
+/** Bytes of standard or URL-safe base64, whitespace allowed; undefined = no base64. Checked in place: a copy without the whitespace can exhaust the heap. */
 function fromBase64(text: string): Buffer<ArrayBuffer> | undefined {
-  const compact = text.replace(/\s+/g, "");
-  if (!compact || !/^[A-Za-z0-9+/_-]+={0,2}$/.test(compact) || compact.replace(/=+$/, "").length % 4 === 1) return;
-  return Buffer.from(compact, "base64");
+  if (/[^A-Za-z0-9+/_=\s-]/.test(text)) return;
+  let digits = 0;
+  let padding = 0;
+  for (let at = 0; at < text.length; at++) {
+    const code = text.charCodeAt(at);
+    if (code === 0x3d) padding++;
+    else if (code > 0x20 && code < 0x7f) {
+      if (padding) return;
+      digits++;
+    }
+  }
+  return !digits || padding > 2 || digits % 4 === 1 ? undefined : Buffer.from(text, "base64");
 }
 
 /** Whether the bytes start as an image a browser shows, whatever its extension says. */
@@ -43,13 +54,14 @@ export function siteFiles(sent: readonly SentSiteFile[], apiOrigin: string): Sit
       continue;
     }
     const bytes = fromBase64(text.replace(BASE64_URI, ""));
-    if (!bytes || image && !isImage(bytes) || svg && !/<svg[\s>]/i.test(bytes.toString("utf8"))) {
+    if (!bytes || image && !isImage(bytes) || svg && !/<svg[\s>]/i.test(bytes.toString("latin1"))) {
       return { why: `The site file ${JSON.stringify(path)} is ${image || svg ? "not an image" : "not valid base64"}, so nothing was published or changed.`,
         next: `Send that file as {"path":${JSON.stringify(path)},"content":"<base64 of the file>","encoding":"base64"}, or send the whole folder as a ZIP: ` +
           `POST ${apiOrigin}/api/sites, multipart field \`archive\` (PUT ${apiOrigin}/api/sites/<ns>/<id> to update).`,
         code: image || svg ? "site_image_broken" : "site_file_base64" };
     }
-    files.push({ path, content: isUtf8(bytes) ? bytes.toString("utf8") : new Uint8Array(bytes) });
+    const decoded = isUtf8(bytes) ? bytes.toString("utf8") : undefined;
+    files.push({ path, content: decoded === undefined || CONTROL.test(decoded) ? new Uint8Array(bytes) : decoded });
   }
   return files;
 }

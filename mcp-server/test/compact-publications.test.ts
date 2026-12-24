@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { test } from "node:test";
 import { isDeepStrictEqual } from "node:util";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/server";
@@ -1595,6 +1596,7 @@ test("Site files arrive as the bytes they are, and a broken image publishes noth
   const rows: Array<{ name: string; file: ReturnType<typeof file>; signed?: true; expected: { sent: unknown[]; text?: string } }> = [
     { name: "declared base64 image", file: file("img/a.png", PNG64, "base64"), expected: { sent: [["img/a.png", PNG64]] } },
     { name: "wrapped base64 in capitals", file: file("img/a.png", `${PNG64.slice(0, 40)}\n${PNG64.slice(40)}\n`, "BASE64"), expected: { sent: [["img/a.png", PNG64]] } },
+    { name: "URL-safe base64 with a space after every character, padding included", file: file("f.woff2", "- _ - _ \n / w = = ", "base64"), expected: { sent: [["f.woff2", "+/+//w=="]] } },
     { name: "data URI", file: file("img/a.png", `data:image/png;base64,${PNG64}`), expected: { sent: [["img/a.png", PNG64]] } },
     { name: "bare base64 under an image path", file: file("img/a.png", PNG64), expected: { sent: [["img/a.png", PNG64]] } },
     { name: "SVG data URI", file: file("a.svg", `data:image/svg+xml;base64,${Buffer.from(SVG).toString("base64")}`), expected: { sent: [["a.svg", Buffer.from(SVG).toString("base64")]] } },
@@ -1610,6 +1612,8 @@ test("Site files arrive as the bytes they are, and a broken image publishes noth
       expected: { sent: [{ path: "img/a.png", content: PNG64, encoding: "base64" }] } },
     { name: "signed in, base64 text goes as text without its encoding", file: file("a.css", Buffer.from("p{}").toString("base64"), "base64"), signed: true,
       expected: { sent: [{ path: "a.css", content: "p{}" }] } },
+    { name: "signed in, control bytes go as base64, which JSON does not grow", file: file("a.bin", "AQEB", "base64"), signed: true,
+      expected: { sent: [{ path: "a.bin", content: "AQEB", encoding: "base64" }] } },
   ];
   for (const row of rows) await t.test(row.name, async () => {
     // GIVEN a BrewPage that records every uploaded file, by REST or by the account connection
@@ -1628,6 +1632,28 @@ test("Site files arrive as the bytes they are, and a broken image publishes noth
 
     // THEN the exact bytes arrive, or nothing does and the answer names the way
     assert.deepEqual({ sent, ...(result.isError ? { text: result.content[0].text } : {}) }, row.expected, "A site file must never be stored as something else than it is");
+  });
+});
+
+test("Base64 full of whitespace is read inside a bounded heap", async (t) => {
+  const MIB = 1024 * 1024;
+  const rows = [
+    { name: "a space after every character", unit: "A ", tail: "", expected: { bytes: 6 * MIB } },
+    { name: "a line break after every character", unit: "A\n", tail: "", expected: { bytes: 6 * MIB } },
+    { name: "broken at the end", unit: "A ", tail: "!", expected: { code: "site_file_base64" } },
+  ];
+  for (const { name, unit, tail, expected } of rows) await t.test(name, async () => {
+    // GIVEN a process with less heap than a copy of 16 MiB without its whitespace takes
+    const script = `import { siteFiles } from ${JSON.stringify(new URL("../dist/compact/site-files.js", import.meta.url).href)};
+      const read = siteFiles([{ path: "a.bin", content: ${JSON.stringify(unit)}.repeat(${8 * MIB}) + "${tail}", encoding: "base64" }], "${origin}");
+      console.log(JSON.stringify("why" in read ? { code: read.code } : { bytes: read[0].content.length }));`;
+
+    // WHEN it reads the file, or dies
+    const outcome = await new Promise((resolve) => execFile(process.execPath, ["--max-old-space-size=128", "--input-type=module", "-e", script],
+      (error, stdout) => resolve(error ? { died: error.signal } : JSON.parse(stdout))));
+
+    // THEN it answers
+    assert.deepEqual(outcome, expected, "Whitespace in base64 must not exhaust the heap");
   });
 });
 
