@@ -197,6 +197,9 @@ const ENDPOINT_ROWS = [
     'invalid_argument: bp.notify.owner needs {title, text}: title 1-80 and text 1-500 characters.',
     { sent: true },
   ]],
+  ['notice links with a user part, whitespace or a control character, then an encoded one', "const out = []; for (const link of ['https://paypal.com@localdev.example/', 'https://:pw@localdev.example/', 'https://localdev.example/a b', ' https://localdev.example/', 'https://localdev.example/a\\nb', 'https://localdev.example/\\u0001', 'https://localdev.example/\\u0085', 'https://localdev.example/\\u00a0', 'https://localdev.example/a%20b?day=1#x']) { try { out.push(await bp.notify.owner({ title: 't', text: 'x', link })); } catch (e) { out.push(e.code + ': ' + e.message); } } return out;", { url: 'https://localdev.example/' }, [
+    ...Array(8).fill("invalid_argument: bp.notify.owner: link must be an address on this page's own host."), { sent: true },
+  ]],
   ['site write on an HTML page', "return await bp.site.write('data/a.json', '{}');", {}, 'not_allowed: bp.site.write works only on sites; this page is one HTML page.'],
   ['account read without the owner setting', 'return await bp.account.list();', {}, 'not_granted: bp.account needs the owner switch "Reads your other pages" for this page: turn it on in the manage page or with publication_settings lambda.accountRead.'],
   ['account read with the owner setting', "const l = await bp.account.list(); return [l, await bp.account.read(l.items[0]), await bp.account.data(l.items[0]).get('votes', 'a')];", {
@@ -229,17 +232,18 @@ for (const [name, body, options, expected] of ENDPOINT_ROWS) {
 }
 
 // The contract corpus compares a notice's title and text only: the captured channels are asserted here.
-const CHANNEL_ROWS = [
-  ['left out', '', {}],
-  ['null', 'channels: null', {}],
-  ['an empty list', 'channels: []', { channels: [] }],
-  ['telegram', "channels: ['telegram']", { channels: ['telegram'] }],
-  ['email', "channels: ['email']", { channels: ['email'] }],
-  ['both, repeated, beside an address and a chat id', "channels: ['email', 'telegram', 'email'], to: 'x@example.com', email: 'x@example.com', chatId: 1", { channels: ['email', 'telegram'] }],
+const NOTICE_ROWS = [
+  ['channels left out', '', {}],
+  ['channels null', 'channels: null', {}],
+  ['channels an empty list', 'channels: []', { channels: [] }],
+  ['channels telegram', "channels: ['telegram']", { channels: ['telegram'] }],
+  ['channels email', "channels: ['email']", { channels: ['email'] }],
+  ['channels both, repeated, beside an address and a chat id', "channels: ['email', 'telegram', 'email'], to: 'x@example.com', email: 'x@example.com', chatId: 1", { channels: ['email', 'telegram'] }],
+  ['every kind of line break in title and text', "title: 'New\\rbooking\\r\\nnow', text: 'a\\nb\\rc\\r\\nd\\u000Be\\u000Cf\\u0085g\\u2028h\\u2029i'", { title: 'New booking now', text: 'a b c d e f g h i' }],
 ];
 
-for (const [name, field, captured] of CHANNEL_ROWS) {
-  test(`GIVEN notify channels ${name} WHEN the endpoint notifies the owner THEN the captured notice holds channels only when given`, async (t) => {
+for (const [name, field, captured] of NOTICE_ROWS) {
+  test(`GIVEN notify ${name} WHEN the endpoint notifies the owner THEN the captured notice is exact, on one line, with channels only when given`, async (t) => {
     const dev = await open(t, { source: tryIt(`return await bp.notify.owner({ title: 't', text: 'x', ${field} });`) });
     assert.deepEqual({ answer: await dev.call('go'), notices: dev.notices() }, { answer: { sent: true }, notices: [{ title: 't', text: 'x', ...captured }] }, name);
   });

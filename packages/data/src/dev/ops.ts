@@ -124,6 +124,17 @@ export function cleanText(raw: string, max: number): string | null {
   return text !== "" && chars(text) <= max ? text : null;
 }
 
+// Java `\R` (server LambdaNotifyOps.LINE_BREAK): each line break of a notice becomes one space.
+const LINE_BREAK = /\r\n|[\n\u000B\f\r\u0085\u2028\u2029]/g;
+const noticeText = (v: Json | undefined, max: number): string | null => (typeof v === "string" ? cleanText(v.replace(LINE_BREAK, " "), max) : null);
+
+/** Server LambdaNoticeCheck.linkAllowed: this origin, no user part; spaces and controls are refused before `URL` drops them. */
+function noticeLink(link: Json, origin: string): link is string {
+  if (typeof link !== "string" || link.length > 2048 || /[\p{Z}\p{Cc}]/u.test(link) || !URL.canParse(link)) return false;
+  const url = new URL(link);
+  return url.username === "" && url.password === "" && url.origin === origin;
+}
+
 /** `channels` of bp.notify.owner without repeats (server LambdaNotifyOps.named); absent or null = null. */
 function noticeChannels(v: Json | undefined): NoticeChannel[] | null {
   if (v === undefined || v === null) return null;
@@ -569,16 +580,13 @@ export function createOps(ctx: OpContext, trigger: Trigger, handler: string, cal
         const m = a.message;
         if (!isObject(m)) throw new OpError("invalid_argument", OP_TEXTS.notifyFields);
         const channels = noticeChannels(m.channels);
-        // Server LambdaNotifyOps: line breaks read as spaces, then the comment text rules (code points).
-        const title = typeof m.title === "string" ? cleanText(m.title.replace(/\n/g, " "), 80) : null;
-        const text = typeof m.text === "string" ? cleanText(m.text.replace(/\n/g, " "), 500) : null;
+        const title = noticeText(m.title, 80);
+        const text = noticeText(m.text, 500);
         if (title === null || text === null) throw new OpError("invalid_argument", OP_TEXTS.notifyFields);
         const link = m.link;
-        if (link !== undefined && !(typeof link === "string" && link.length <= 2048 && URL.canParse(link) && new URL(link).origin === page_.origin)) {
-          throw new OpError("invalid_argument", OP_TEXTS.notifyLink);
-        }
+        if (link !== undefined && !noticeLink(link, page_.origin)) throw new OpError("invalid_argument", OP_TEXTS.notifyLink);
         spend(op);
-        ctx.store.notice({ title, text, ...(link === undefined ? {} : { link: link as string }), ...(channels === null ? {} : { channels }) });
+        ctx.store.notice({ title, text, ...(link === undefined ? {} : { link }), ...(channels === null ? {} : { channels }) });
         return { sent: true };
       }
       case "site.list": {
