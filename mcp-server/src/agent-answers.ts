@@ -1,12 +1,13 @@
 import type { ToolAnswer } from "./compact/context.js";
-import { notDoneOrFailed } from "./compact/guidance.js";
+import { inFields, notDoneOrFailed } from "./compact/guidance.js";
 import { PROFILE_STEP, SENTENCES } from "./agent-sentences.js";
 
 /** Answers for Claude and Meta: the same facts, no instruction to the model and no pointer to another tool. */
 
 /** A source sentence as a pattern: `%1` stands for a filled-in value. */
 const pattern = (source: string) => new RegExp(source.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/%\d$/, "(.+)").replace(/%\d/g, "(.*?)"), "g");
-const TABLE = [...PROFILE_STEP, ...SENTENCES].sort(([a], [b]) => b.length - a.length).map(([source, fact]) => [pattern(source), fact.replace(/%(\d)/g, "$$$1")] as const);
+// Refusals arrive with tool fields in place of header names, so such a sentence is known in both forms.
+const TABLE = [...PROFILE_STEP, ...SENTENCES].flatMap(([source, fact]) => [...new Set([source, inFields(source)])].map((form) => [form, fact] as const)).sort(([a], [b]) => b.length - a.length).map(([source, fact]) => [pattern(source), fact.replace(/%(\d)/g, "$$$1")] as const);
 
 const VERBS = "(?:add|ask|buy|call|choose|complete|connect|copy|create|delete|do|don't|drop|enter|fix|follow|give|include|keep|leave|look|make|mark|never|omit|open|pass|paste|pick|preserve|press|" +
   "provide|publish|put|re-check|read|reconnect|remove|repeat|replace|resolve|restore|retry|return|save|see|select|send|shorten|shrink|sign|split|submit|supply|switch|tell|treat|try|turn|use|wait|write)" +

@@ -7,7 +7,7 @@ import { AGENT_INSTRUCTIONS, agentTool } from "./agent-texts.js";
 import { linkOnlyPlan, type LinkOnlyAgent } from "./agents.js";
 import { RETIRED_ARGUMENT, RETIRED_TOOLS, retiredNote } from "./compat.js";
 import { connectionRequired, localSignIn, toolAuthority, type Bridge } from "./compact/auth.js";
-import { fixableMiss, notDone, notDoneOrFailed } from "./compact/guidance.js";
+import { fixableMiss, notDone, notDoneOrFailed, refusalInFields } from "./compact/guidance.js";
 import { bridgeOutcomeUnknown, COMPACT_TOOL_NAMES, isClientAbort, isTimeout, sourceRefusal, SourceStatus, SourceTooLarge, SourceTooSlow, type CompactContext, type CompactToolName, type FailureDetail, type FailureReason, type Refusal as CompactRefusal, type Scope, type SelfHostedAccount, type Target, type ToolAnswer, type ToolShape, type ToolSpec } from "./compact/context.js";
 import { registerAccountGuides, selfHostedSignInHint } from "./compact/account-guides.js";
 import { ACCOUNT_LINK_NEEDS_ACCOUNT, DEFAULT_ACCOUNT_ORIGIN, fromAccountLink } from "./compact/account-url.js";
@@ -969,7 +969,10 @@ export function createServer(options: ServerOptions = {}): McpServer {
   const authority = options.authority ?? "unsigned";
   const linkOnly = options.linkOnlyAgent !== undefined && !options.linkOnlyAgent.verified;
   /** Claude and Meta get an accepted answer as plain facts; documentation stays as written, the HTTP entry does the same for errors. */
-  const facts = (name: string, answer: ToolAnswer) => options.linkOnlyAgent && !answer.isError && name !== "get_guide" ? factAnswer(answer) : answer;
+  const facts = (name: string, said: ToolAnswer) => {
+    const answer = refusalInFields(said);
+    return options.linkOnlyAgent && !answer.isError && name !== "get_guide" ? factAnswer(answer) : answer;
+  };
   const noted = (lines: readonly string[]) => options.linkOnlyAgent ? lines.map(factText) : lines;
   const planned = (name: string, args: Record<string, unknown>) => linkOnly ? linkOnlyPlan(name, args) : { args, notes: [] };
   /** The one way a failure leaves the server: once per call, with the call's declared names. */

@@ -283,3 +283,14 @@ Custom domain not set: X1 isn't registered yet. Use a free option: a brewpage.ap
 Obfuscated server code is not accepted: nothing was published. Send readable source code instead.
 Rate limited. Retry after X1 s. Many files can go up as one site: a ZIP with an index.html. A free account gets higher limits: X1
 This page opens in about a minute.
+Not found, or the owner key is missing or wrong. Send X-Owner-Token (ownerToken from the create answer) or X-Manage-Key (the part after #k= in manageUrl). Have neither? Ask the user for the management link.
+Missing X-Owner-Token header. Send X-Owner-Token (ownerToken from the create answer) or X-Manage-Key (the part after #k= in manageUrl). Have neither? Ask the user for the management link.
+Not the owner: this X-Owner-Token did not create it. Send X-Owner-Token (ownerToken from the create answer) or X-Manage-Key (the part after #k= in manageUrl). Have neither? Ask the user for the management link.
+Invalid X-Manage-Key. Send X-Owner-Token (ownerToken from the create answer) or X-Manage-Key (the part after #k= in manageUrl). Have neither? Ask the user for the management link.
+Password missing or wrong: send it as X-Password.
+Too many updates of this page in the last hour. Retry after X1 s.
+Too many updates of this page in the last hour. Retry after X1 s. A free account gets higher limits: X1
+X1 links to X1 files this site does not hold: X1, X1, X1 and X1 more. Send the site again with every file and its path, or as a ZIP.
+Page data is off on this page, so visitors cannot save entries. Turn it on with PATCH /api/X1/X1/state.
+List 'X1' is not declared on this page. The page declares no lists.
+List 'X1' is not declared on this page. Declared lists: X1, X1.

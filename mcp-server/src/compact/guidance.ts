@@ -13,6 +13,16 @@ export const fixableMiss = (data: unknown): boolean => {
 /** True for a tool error and for a guided answer: the call did not do what it asked. */
 export const notDoneOrFailed = (answer: ToolAnswer): boolean => answer.isError === true || answer.structuredContent?.done === false;
 
+/** Backend refusals name HTTP headers; a tool caller has fields. */
+const HEADER_FIELDS = [
+  ["X-Owner-Token (ownerToken from the create answer) or X-Manage-Key (the part after #k= in manageUrl)", "ownerToken (from the create answer) or manageUrl"],
+  ["X-Owner-Token header", "ownerToken"], ["X-Owner-Token", "ownerToken"], ["X-Manage-Key", "manageUrl"], ["X-Password header", "password"], ["X-Password", "password"],
+] as const;
+export const inFields = (text: string): string => HEADER_FIELDS.reduce((line, [header, field]) => line.replaceAll(header, field), text);
+/** A failed or guided answer in tool fields; an accepted one may name a header on purpose (private download). */
+export const refusalInFields = (answer: ToolAnswer): ToolAnswer => notDoneOrFailed(answer)
+  ? { ...answer, content: answer.content.map((item) => item.type === "text" ? { ...item, text: inFields(item.text) } : item) } : answer;
+
 /** Safety sentence: text form says where the data sits, guidance form does not. */
 export const placed = (subject: string, rest: string) => ({ text: `${subject} below ${rest}`, guide: `${subject} ${rest}` });
 const save = (where: string) => "Save the issued private values in verified private storage. If storage is unavailable and the conversation is " +

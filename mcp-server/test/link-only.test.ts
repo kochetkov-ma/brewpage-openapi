@@ -346,8 +346,26 @@ test("every answer states facts for Claude and Meta and stays as it was for ever
   assert.deepEqual({ wrong, guided: guidedByOutcome }, { wrong: [], guided: { none: 1752, not_found: 81, owner_proof_needed: 136 } },
     "an answer instructs the model, is empty or differs between the two agents");
   // THEN every other client gets its pinned bytes; a text changed for all clients on purpose moves this digest.
-  // 3.12.2: moved by the sign-in hint alone, in the five accepted answers of the older publish tools.
-  assert.equal(others.digest("hex"), "d1ff970f2401b995dc62b2fe21e29e303bb0a99092e8aefcdb4357f71a2b6520", "answers of other clients are unchanged");
+  // 3.15.0: moved by header names that became tool fields in refusals, and by the longer list of backend messages.
+  assert.equal(others.digest("hex"), "611017789e397f15fc88fcfbd61f7d3e39132fdf2ded3309b2c68dd52e9c2ced", "answers of other clients are unchanged");
+});
+
+test("a refusal names tool fields, never HTTP headers, for every client", { timeout: 60_000 }, async (t) => {
+  // GIVEN a backend that refuses with each text that names a header.
+  const texts = readFileSync(new URL("./fixtures/backend-messages.txt", import.meta.url), "utf8").trim().split("\n").filter((line) => /^(?!Not the owner: send).*X-(?:Owner-Token|Manage-Key|Password)/.test(line));
+  let message = "";
+  const call = await hosted(t, () => message.startsWith("Not found") ? { status: 404, body: { code: "PUBLICATION_UNAVAILABLE", message } } : { status: 403, body: { code: "OWNER_AUTHORIZATION_FAILED", message } });
+  const named: unknown[] = [];
+  for (message of texts) {
+    // WHEN each kind of client makes every call, the texts taking turns.
+    for (const [row, [name, args]] of [...CALLS.entries()].filter(([row]) => row % texts.length === texts.indexOf(message))) {
+      const answers = await Promise.all([CALLERS[1], CALLERS[2], CALLERS[3], CALLERS[6]].map(({ headers }, column) =>
+        call({ ...headers, "X-Forwarded-For": `198.52.${column}.${row + 1}` }, "tools/call", { name, arguments: args })));
+      // THEN no answer names a header.
+      answers.forEach(({ result }, column) => { if (/X-(?:Owner-Token|Manage-Key|Password)/.test(JSON.stringify(result))) named.push({ column, name, args, message }); });
+    }
+  }
+  assert.deepEqual({ texts: texts.length, named }, { texts: 13, named: [] }, "a refusal names an HTTP header");
 });
 
 test("stored content, titles and entries reach Claude as they are", { timeout: 20_000 }, async (t) => {
