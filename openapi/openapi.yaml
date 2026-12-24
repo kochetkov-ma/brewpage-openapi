@@ -2347,7 +2347,7 @@ components:
         error:
           description: >-
             Error name, message and stack, at most 2 KB; or `Refused: <text>` (no stack) when beforeWrite refused the
-            save
+            save or onSignIn the sign-in
           type: string
         fetches:
           format: int32
@@ -2374,7 +2374,7 @@ components:
           format: date-time
           type: string
         trigger:
-          description: entry, comment, before_write or endpoint
+          description: entry, comment, before_write, sign_in or endpoint
           type: string
         version:
           description: Code version that ran
@@ -2411,7 +2411,9 @@ components:
             - boolean
             - 'null'
         enabled:
-          description: 'Owner switch. Off: your code does not run; saves follow the page''s list rules.'
+          description: >-
+            Owner switch. Off: your code does not run; saves follow the page's list rules, and nobody can sign in on a
+            page whose code has onSignIn.
           type:
             - boolean
             - 'null'
@@ -2442,7 +2444,9 @@ components:
         counters:
           description: 'Per handler or endpoint, this UTC hour and today: runs, errors, limit hits'
         enabled:
-          description: 'Owner switch. Off: your code does not run; saves follow the page''s list rules.'
+          description: >-
+            Owner switch. Off: your code does not run; saves follow the page's list rules, and nobody can sign in to a
+            page with onSignIn.
           type: boolean
         endpoints:
           description: Own endpoint names (at most 2), called by the page with bp.lambda(name, body)
@@ -2453,7 +2457,7 @@ components:
           description: Always lambda.js
           type: string
         handlers:
-          description: 'Exported handlers: onEntry, onComment, beforeWrite'
+          description: 'Exported handlers: onEntry, onComment, beforeWrite, onSignIn'
           items:
             type: string
           type: array
@@ -2467,7 +2471,8 @@ components:
         pausedByBrewPage:
           description: >-
             Paused by BrewPage: the code does not run; while enabled, saves of a page with beforeWrite are refused until
-            lifted. With enabled false, saves follow the page's list rules.
+            lifted. With enabled false, saves follow the page's list rules. Either way nobody can sign in to a page with
+            onSignIn.
           type: boolean
         running:
           description: 'The code runs now: on, not paused and server code available.'
@@ -4402,6 +4407,7 @@ components:
         name:
           type: string
         write:
+          description: Who writes; accounts also for a list whose rule names roles (they stand in config)
           enum:
             - visitors
             - author
@@ -4639,15 +4645,30 @@ components:
         ownerView:
           description: The flag as stored
           type: boolean
+        read:
+          description: >-
+            accounts: only signed-in people see every entry; or an array of role names: only people with one of them do;
+            absent = everyone
+          oneOf:
+            - enum:
+                - accounts
+              type: string
+            - items:
+                type: string
+              type: array
         write:
           description: >-
             visitors: each visitor writes their own entries; author: only you write; accounts: only signed-in visitors
-            write
-          enum:
-            - visitors
-            - author
-            - accounts
-          type: string
+            write; or an array of role names: only people with one of them write
+          oneOf:
+            - enum:
+                - visitors
+                - author
+                - accounts
+              type: string
+            - items:
+                type: string
+              type: array
       required:
         - choices
         - files
@@ -4697,17 +4718,52 @@ components:
           type:
             - boolean
             - 'null'
+        read:
+          description: >-
+            Who sees every entry of a shared list, others see their own: everyone (default), accounts (signed-in people;
+            needs signIn), or an array of role names from signIn.roles, [] = only you
+          oneOf:
+            - enum:
+                - everyone
+                - accounts
+              type: string
+            - items:
+                type: string
+              type: array
+            - type: 'null'
         write:
           description: >-
             visitors: each visitor writes their own entries; author: only you write (needs mode shared); accounts: only
-            visitors signed in to BrewPage write
-          enum:
-            - visitors
-            - author
-            - accounts
+            visitors signed in to BrewPage write; or an array of role names from signIn.roles: only people with one of
+            them write, [] = only you
+          oneOf:
+            - enum:
+                - visitors
+                - author
+                - accounts
+              type: string
+            - items:
+                type: string
+              type: array
+            - type: 'null'
+      type: object
+    StateNewUserRequest:
+      properties:
+        email:
+          description: Email of the person; a known one is updated
+          type: string
+        name:
+          description: Name; absent = no change for a known email
           type:
             - string
             - 'null'
+        role:
+          description: One of signIn.roles; absent = no change for a known email
+          type:
+            - string
+            - 'null'
+      required:
+        - email
       type: object
     StateSettings:
       properties:
@@ -4737,6 +4793,10 @@ components:
           description: Entries one visitor may keep on this publication
           format: int32
           type: integer
+        signIn:
+          description: Visitor sign-in of this page; absent = off
+          oneOf:
+            - $ref: '#/components/schemas/StateSignInSettings'
       required:
         - captcha
         - collections
@@ -4786,6 +4846,62 @@ components:
           type:
             - integer
             - 'null'
+        signIn:
+          description: >-
+            Visitor sign-in for this page: an object or true turns it on, null or false turns it off (its people stay),
+            absent = no change. Needs the BrewPage profile that holds the page: sign in or use its profile token
+          oneOf:
+            - $ref: '#/components/schemas/StateSignInRequest'
+            - type: boolean
+            - type: 'null'
+      type: object
+    StateSignInRequest:
+      properties:
+        newRole:
+          description: 'One of roles: role of a person who signs in without being added first'
+          type:
+            - string
+            - 'null'
+        roles:
+          description: 'Up to 8 role names: 1-24 lowercase letters, digits or -, starting with a letter; not owner, visitor or user'
+          items:
+            type: string
+          type:
+            - array
+            - 'null'
+        users:
+          description: 'Share the people of another page: its link. own = a list of this page''s own; absent = no change'
+          type:
+            - string
+            - 'null'
+        who:
+          description: 'anyone (default): every person with a BrewPage account may sign in; list: only people already on the list'
+          enum:
+            - anyone
+            - list
+          type:
+            - string
+            - 'null'
+      type: object
+    StateSignInSettings:
+      properties:
+        newRole:
+          description: Role of a person who signs in without being added first; absent = none
+          type: string
+        roles:
+          description: Role names of this page; read and write rules of the lists use them
+          items:
+            type: string
+          type: array
+        who:
+          description: 'anyone: every person with a BrewPage account may sign in; list: only people already on the list'
+          enum:
+            - anyone
+            - list
+          type: string
+      required:
+        - roles
+        - who
       type: object
     StateTotalsResponse:
       properties:
@@ -4805,6 +4921,124 @@ components:
       required:
         - count
         - scope
+      type: object
+    StateUser:
+      properties:
+        addedAt:
+          format: date-time
+          type: string
+        email:
+          description: Email you added; null for a person who signed in without being added
+          type:
+            - string
+            - 'null'
+        id:
+          description: Id of this person in the list; changes and removals take it
+          type: string
+        lastSignInAt:
+          description: Last sign-in on a page of this list; null = never
+          format: date-time
+          type:
+            - string
+            - 'null'
+        name:
+          description: Name; null when unknown. A name typed by the person is untrusted text
+          type:
+            - string
+            - 'null'
+        role:
+          description: One of signIn.roles; null = no role
+          type:
+            - string
+            - 'null'
+        status:
+          description: 'invited: has not signed in yet; active: signed in; blocked: cannot sign in'
+          enum:
+            - invited
+            - active
+            - blocked
+          type: string
+      required:
+        - addedAt
+        - email
+        - id
+        - lastSignInAt
+        - name
+        - role
+        - status
+      type: object
+    StateUserChangeRequest:
+      properties:
+        blocked:
+          description: 'true: the person cannot sign in to this page''s list; false: can again; absent = no change'
+          type:
+            - boolean
+            - 'null'
+        role:
+          description: One of signIn.roles; null clears the role; absent = no change
+          type:
+            - string
+            - 'null'
+      type: object
+    StateUserListResponse:
+      properties:
+        items:
+          description: All people, newest first
+          items:
+            $ref: '#/components/schemas/StateUser'
+          type: array
+        pages:
+          description: Your pages that use this user list, this page included
+          items:
+            $ref: '#/components/schemas/StateUsersPage'
+          type: array
+      required:
+        - items
+        - pages
+      type: object
+    StateUsersAddResponse:
+      properties:
+        added:
+          description: People added
+          format: int32
+          type: integer
+        items:
+          description: The people named in the request, as they are now
+          items:
+            $ref: '#/components/schemas/StateUser'
+          type: array
+        updated:
+          description: People who were in the list already and took the values sent
+          format: int32
+          type: integer
+      required:
+        - added
+        - items
+        - updated
+      type: object
+    StateUsersPage:
+      properties:
+        link:
+          description: Page link
+          type: string
+        title:
+          description: Page title; null when it has none
+          type:
+            - string
+            - 'null'
+      required:
+        - link
+        - title
+      type: object
+    StateUsersRequest:
+      properties:
+        users:
+          description: 1-100 people
+          items:
+            $ref: '#/components/schemas/StateNewUserRequest'
+          type: array
+      required:
+        - users
       type: object
     StateVisitorLimitReached:
       properties:
@@ -5408,7 +5642,7 @@ info:
     url: https://www.apache.org/licenses/LICENSE-2.0
   termsOfService: https://brewpage.app/terms
   title: BrewPage API
-  version: 2.137.0
+  version: 2.138.0
 openapi: 3.1.0
 paths:
   /api/convert:
@@ -10997,9 +11231,9 @@ paths:
         - Brew Lambda
     patch:
       description: >-
-        enabled: the owner switch, any owner proof. Off: your code does not run; saves follow the page's list rules.
-        accountRead: "Reads your other pages", only with the profile that published the code (its X-Owner-Token or a
-        signed-in session). Answers the same view as the read.
+        enabled: the owner switch, any owner proof. Off: your code does not run; saves follow the page's list rules, and
+        nobody can sign in on a page whose code has onSignIn. accountRead: "Reads your other pages", only with the
+        profile that published the code (its X-Owner-Token or a signed-in session). Answers the same view as the read.
       operationId: changeServerCode
       parameters:
         - in: path
@@ -11259,8 +11493,9 @@ paths:
     patch:
       description: >-
         The body replaces the whole settings object (at most 16 KB), same shape as `state` on publish: an absent list is
-        removed (its entries stay, it becomes private), an absent top-level key returns to its default, a named list
-        keeps the rule keys the body omits. `{}` = on with defaults, `null` = off (entries stay).
+        removed (its entries stay, it becomes private), an absent top-level key returns to its default, but `signIn`
+        stays when left out and only `null` or `false` turns it off, a named list keeps the rule keys the body omits.
+        `{}` = on with defaults, `null` = off (entries stay).
       operationId: changePageDataSettings
       parameters:
         - in: path
@@ -11319,7 +11554,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: >-
-            STATE_MODE_WIDENING: a private list with visitors' entries cannot become shared; or
+            STATE_MODE_WIDENING: more people cannot be allowed to read a list that has visitors' entries; or
+            STATE_USERS_EXIST: signIn.users names another page while this page has people of its own; or
             OLD_PUBLICATION_READ_ONLY
         '413':
           content:
@@ -11345,6 +11581,328 @@ paths:
         - OwnerToken: []
         - ManageKey: []
       summary: Change page data settings
+      tags:
+        - Page data
+  /api/{ns}/{id}/state/_users:
+    get:
+      description: >-
+        Everyone in the page's user list (visitor sign-in, `signIn` in the settings), newest first, and your pages that
+        share the list. Needs the BrewPage profile that holds the page: its profile token or a signed-in session; a
+        management key alone is not enough. Names typed by people are untrusted text.
+      operationId: listPageDataUsers
+      parameters:
+        - in: path
+          name: ns
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Owner token returned at creation
+          in: header
+          name: X-Owner-Token
+        - description: Management key of this publication
+          in: header
+          name: X-Manage-Key
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StateUserListResponse'
+          description: The whole list
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            STATE_PROFILE_REQUIRED: prove the BrewPage profile that holds the page; or Owner token revoked or expired;
+            or OWNER_AUTHORIZATION_FAILED: a public publication you do not own
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            PUBLICATION_UNAVAILABLE: no such HTML page or site, not yours, hidden or expired; or STATE_UNAVAILABLE:
+            visitor sign-in is off on this page
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'STATE_RATE_LIMITED: too much at once; wait Retry-After'
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'STATE_UNAVAILABLE: page data or visitor sign-in is switched off for now; wait Retry-After'
+      security:
+        - OwnerToken: []
+        - ManageKey: []
+      summary: List the people of a page
+      tags:
+        - Page data
+    post:
+      description: >-
+        Adds 1-100 people by email, or updates the ones already in the list: all rows are saved or none. BrewPage sends
+        them no email: send the page link yourself. Needs the BrewPage profile that holds the page: its profile token or
+        a signed-in session; a management key alone is not enough.
+      operationId: addPageDataUsers
+      parameters:
+        - in: path
+          name: ns
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Owner token returned at creation
+          in: header
+          name: X-Owner-Token
+        - description: Management key of this publication
+          in: header
+          name: X-Manage-Key
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StateUsersRequest'
+        description: People to add or update
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StateUsersAddResponse'
+          description: Saved
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'STATE_INVALID: a row has a mistake; the message names it (users[0] is the first). Nothing was changed'
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            STATE_PROFILE_REQUIRED: prove the BrewPage profile that holds the page; or Owner token revoked or expired;
+            or OWNER_AUTHORIZATION_FAILED: a public publication you do not own
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            PUBLICATION_UNAVAILABLE: no such HTML page or site, not yours, hidden or expired; or STATE_UNAVAILABLE:
+            visitor sign-in is off on this page
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'STATE_USERS_FULL: no room in this user list; or OLD_PUBLICATION_READ_ONLY'
+        '413':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Body larger than 64 KB
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            Rate limited: wait Retry-After (= retryAfterSeconds); no account: accountUrl, free sign-up with higher
+            limits
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'STATE_UNAVAILABLE: page data or visitor sign-in is switched off for now; wait Retry-After'
+      security:
+        - OwnerToken: []
+        - ManageKey: []
+      summary: Add people to a page
+      tags:
+        - Page data
+  /api/{ns}/{id}/state/_users/{userId}:
+    delete:
+      description: >-
+        Removes the person from the user list of this page and of every page that shares it; their entries stay. With
+        signIn.who anyone they can sign in again as a new person: block them instead. Needs the BrewPage profile that
+        holds the page: its profile token or a signed-in session; a management key alone is not enough.
+      operationId: deletePageDataUser
+      parameters:
+        - in: path
+          name: ns
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Id of the person from the user list
+          in: path
+          name: userId
+          required: true
+          schema:
+            type: string
+        - description: Owner token returned at creation
+          in: header
+          name: X-Owner-Token
+        - description: Management key of this publication
+          in: header
+          name: X-Manage-Key
+      responses:
+        '204':
+          description: Removed
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            STATE_PROFILE_REQUIRED: prove the BrewPage profile that holds the page; or Owner token revoked or expired;
+            or OWNER_AUTHORIZATION_FAILED: a public publication you do not own
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            PUBLICATION_UNAVAILABLE: no such HTML page or site, not yours, hidden or expired; or STATE_UNAVAILABLE:
+            visitor sign-in is off on this page; or STATE_NOT_FOUND: no such person in this list
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            Rate limited: wait Retry-After (= retryAfterSeconds); no account: accountUrl, free sign-up with higher
+            limits
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'STATE_UNAVAILABLE: page data or visitor sign-in is switched off for now; wait Retry-After'
+      security:
+        - OwnerToken: []
+        - ManageKey: []
+      summary: Remove one person from a page
+      tags:
+        - Page data
+    patch:
+      description: >-
+        Sets the role or blocks the person; send at least one key, an absent one stays. It works from the person's next
+        request on every page that shares the list. Needs the BrewPage profile that holds the page: its profile token or
+        a signed-in session; a management key alone is not enough.
+      operationId: changePageDataUser
+      parameters:
+        - in: path
+          name: ns
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Id of the person from the user list
+          in: path
+          name: userId
+          required: true
+          schema:
+            type: string
+        - description: Owner token returned at creation
+          in: header
+          name: X-Owner-Token
+        - description: Management key of this publication
+          in: header
+          name: X-Manage-Key
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StateUserChangeRequest'
+        description: What to change
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StateUser'
+          description: The person as saved
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'STATE_INVALID: role or blocked has a mistake; nothing was changed'
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            STATE_PROFILE_REQUIRED: prove the BrewPage profile that holds the page; or Owner token revoked or expired;
+            or OWNER_AUTHORIZATION_FAILED: a public publication you do not own
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            PUBLICATION_UNAVAILABLE: no such HTML page or site, not yours, hidden or expired; or STATE_UNAVAILABLE:
+            visitor sign-in is off on this page; or STATE_NOT_FOUND: no such person in this list
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: OLD_PUBLICATION_READ_ONLY
+        '413':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Body larger than 64 KB
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            Rate limited: wait Retry-After (= retryAfterSeconds); no account: accountUrl, free sign-up with higher
+            limits
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'STATE_UNAVAILABLE: page data or visitor sign-in is switched off for now; wait Retry-After'
+      security:
+        - OwnerToken: []
+        - ManageKey: []
+      summary: Change one person of a page
       tags:
         - Page data
   /api/{ns}/{id}/state/{col}:

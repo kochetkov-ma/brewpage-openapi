@@ -174,10 +174,10 @@ function publicContract(spec) {
       `Site ${method} takes the optional server code as the text field lambda`);
   }
   const pageDataOperations = operations(spec).filter((operation) => operation.tags?.includes('Page data'));
-  assert.deepEqual(pageDataOperations.map((operation) => operation.operationId).sort(), ['changePageDataSettings', 'deletePageDataEntry',
-    'deletePageDataFile', 'deletePageDataRange', 'downloadPageDataFile', 'listPageDataEntries', 'listPageDataFiles',
-    'readPageDataSettings', 'readPageDataTotals', 'writePageDataEntry'],
-    'Page data publishes its ten owner operations');
+  assert.deepEqual(pageDataOperations.map((operation) => operation.operationId).sort(), ['addPageDataUsers', 'changePageDataSettings',
+    'changePageDataUser', 'deletePageDataEntry', 'deletePageDataFile', 'deletePageDataRange', 'deletePageDataUser', 'downloadPageDataFile',
+    'listPageDataEntries', 'listPageDataFiles', 'listPageDataUsers', 'readPageDataSettings', 'readPageDataTotals', 'writePageDataEntry'],
+    'Page data publishes its fourteen owner operations');
   for (const operation of pageDataOperations) {
     assert.match(operation.path, /^\/api\/\{ns\}\/\{id\}\/state(?:\/|$)/, `${operation.operationId} is an untyped owner route under the publication`);
     assert.deepEqual(operation.security, [{ OwnerToken: [] }, { ManageKey: [] }],
@@ -213,12 +213,11 @@ function publicContract(spec) {
   assert.deepEqual([schemas.StateListResponse.required, schemas.StateDeleteResponse.required, schemas.StateWriteResponse.required],
     [['items', 'next'], ['deleted'], ['createdAt', 'id', 'key', 'updatedAt', 'version']],
     'Page data answers: an entry page with next, a delete count, a write receipt with its version');
-  assert.deepEqual([schemas.StateListSettings.properties.write.enum, schemas.StateListSettingsRequest.properties.write.enum,
-    schemas.StateSettings.properties.accountOffer?.type, schemas.StateSettingsRequest.properties.accountOffer?.type,
+  visitorSignInContract(spec);
+  assert.deepEqual([schemas.StateSettings.properties.accountOffer?.type, schemas.StateSettingsRequest.properties.accountOffer?.type,
     schemas.StateConfigResponse.properties.pageDataHint?.enum, schemas.PublicationListItemResponse.properties.pageDataHint?.enum],
-    [['visitors', 'author', 'accounts'], ['visitors', 'author', 'accounts'], 'boolean', ['boolean', 'null'], ['form', 'local', 'game', 'relay'],
-      ['form', 'local', 'game', 'relay']],
-    'A list may take writes only from signed-in visitors, the sign-in offer can be turned off, and a page without Page data names its hint');
+    ['boolean', ['boolean', 'null'], ['form', 'local', 'game', 'relay'], ['form', 'local', 'game', 'relay']],
+    'The sign-in offer can be turned off, and a page without Page data names its hint');
   assert.deepEqual(schemas.StateEntry.required, ['createdAt', 'id', 'key', 'sizeBytes', 'updatedAt', 'value', 'version', 'visitor'],
     'A page data entry carries key, id, visitor, version, size, times and value');
   for (const [suffix, operationId, answer] of [['badge', 'setBadge', 'BadgeResponse'], ['private', 'makePrivate', 'PublicationRotateResponse'],
@@ -257,6 +256,34 @@ function convertContract(spec) {
   assert.deepEqual([schemas.NotificationSettingsResponse.properties.telegramState?.enum, Object.keys(schemas.LambdaRunNoticeView?.properties ?? {}).sort()],
     [['ready', 'not_linked', 'bot_not_started', 'unavailable'], ['channel', 'reason', 'state']],
     'Notification settings tell whether Telegram messages can arrive; a run lists its messages by channel');
+}
+
+/** Visitor sign-in: list rules by word or role names, `signIn` as an object, boolean or null, four user-list routes with their coded refusals. */
+function visitorSignInContract(spec) {
+  const schemas = spec.components.schemas;
+  const rule = (schema, name) => schemas[schema].properties[name]?.oneOf?.map((member) => member.enum ?? (member.type === 'array' ? [member.items.type] : member.type));
+  const writers = [['visitors', 'author', 'accounts'], ['string']];
+  assert.deepEqual([rule('StateListSettingsRequest', 'write'), rule('StateListSettings', 'write'), rule('StateListSettingsRequest', 'read'), rule('StateListSettings', 'read')],
+    [[...writers, 'null'], writers, [['everyone', 'accounts'], ['string'], 'null'], [['accounts'], ['string']]],
+    'write and read of a list take their words or an array of role names; the answer leaves read out for everyone');
+  assert.deepEqual([schemas.StateSettingsRequest.properties.signIn?.oneOf?.map((member) => member.$ref ?? member.type), (schemas.StateSettings.required ?? []).includes('signIn'),
+    Object.keys(schemas.StateSignInRequest.properties).sort(), Object.keys(schemas.StateSignInSettings.properties).sort(), schemas.StateSignInRequest.properties.who.enum],
+    [['#/components/schemas/StateSignInRequest', 'boolean', 'null'], false, ['newRole', 'roles', 'users', 'who'], ['newRole', 'roles', 'who'], ['anyone', 'list']],
+    'signIn is an object, a boolean or null in the request and optional in the answer; who is anyone or list');
+  const list = '/api/{ns}/{id}/state/_users';
+  const person = `${list}/{userId}`;
+  const routes = [['get', list, 'listPageDataUsers', ['200', '403', '404', '429', '503']], ['post', list, 'addPageDataUsers', ['200', '400', '403', '404', '409', '413', '429', '503']],
+    ['patch', person, 'changePageDataUser', ['200', '400', '403', '404', '409', '413', '429', '503']], ['delete', person, 'deletePageDataUser', ['204', '403', '404', '429', '503']]];
+  for (const [method, path, id, statuses] of routes) {
+    const route = spec.paths[path]?.[method];
+    assert.deepEqual([route?.operationId, Object.keys(route?.responses ?? {}).sort()], [id, statuses], `${method} ${path} declares its answers`);
+    assert.ok(route.responses['403'].description.includes('STATE_PROFILE_REQUIRED'), `${id} 403 names STATE_PROFILE_REQUIRED`);
+  }
+  assert.ok(spec.paths[list].post.responses['409'].description.includes('STATE_USERS_FULL'), 'addPageDataUsers 409 names STATE_USERS_FULL');
+  assert.ok(spec.paths['/api/{ns}/{id}/state'].patch.responses['409'].description.includes('STATE_USERS_EXIST'), 'changePageDataSettings 409 names STATE_USERS_EXIST');
+  assert.deepEqual([Object.keys(schemas.StateUser.properties).sort(), schemas.StateUser.properties.status.enum, schemas.StateUserListResponse.required],
+    [['addedAt', 'email', 'id', 'lastSignInAt', 'name', 'role', 'status'], ['invited', 'active', 'blocked'], ['items', 'pages']],
+    'A person of a page has id, email, name, role, status and times; the list also names the pages that share it');
 }
 
 /** Link names: create parameter, owner route with its coded refusals, optional answer fields; the availability check stays hidden. */
@@ -436,6 +463,10 @@ function hostContract(spec) {
     ping.accountOffer?.enum, spec.paths[`${HOST_BASE}/_account/claim`]?.post?.parameters?.find((p) => p.name === 'keep')?.schema?.enum],
     [true, ['anonymous', 'account'], [false], ['browser', 'account']],
     'Signed-in page data: STATE_ACCOUNT_REQUIRED, ping identity and offer, claim keeps the browser or the account side');
+  assert.deepEqual([['STATE_SIGN_IN_REFUSED', 'STATE_ROLE_REQUIRED'].filter((code) => !codes.includes(code)), ping.role?.enum, ping.signIn?.enum,
+    ping.user?.oneOf?.map((member) => member.$ref ?? member.type), spec.components.schemas.SignedInUser?.required],
+    [[], undefined, [true], ['#/components/schemas/SignedInUser', 'null'], ['id', 'name']],
+    'Visitor sign-in: its two refusals, any role name, signIn and the signed-in person in the ping');
 }
 
 const HOST_DOCUMENT_URL = 'https://kochetkov-ma.github.io/brewpage-openapi/page-data-host.json';

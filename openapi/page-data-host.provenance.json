@@ -1,10 +1,10 @@
 {
-  "backendBuildVersion": "2.137.0",
-  "backendCommit": "35f10c62f1f4ddbfb952a7d1db5799c71bcbfb7a",
+  "backendBuildVersion": "2.138.0",
+  "backendCommit": "efd9e5b676071b5108155d405390a415c0af78e0",
   "backendDirty": false,
-  "backendSourceSha256": "39001da862926f8aa6f6e6c66db33cb09020e50381e1ed34512f2b227c1ea3cd",
+  "backendSourceSha256": "e42f0ce24621a98a01195ab8b3ac66cb7dbe6e15dad2ba387e8962a346761397",
   "exporter": ".codex/scripts/export-openapi.py",
-  "jsonSha256": "389e1a0af7bbf39212a740e93472fc1d556d1bffe4e668e636850b6d2ecd92da",
+  "jsonSha256": "9dc6fd4d93b732fc1504f2ecc4f5e84584e862c8c5d9e18af95f1a33a65da8f7",
   "locale": "en",
   "serverOrigin": "https://{host}"
 }

@@ -8,6 +8,15 @@
 - To change people, connect your BrewPage account or give your AI app a token of your profile. A management link alone is not enough.
 - The 13 tools keep their names, and existing calls work as before.
 
+## API contract 2.138.0 — 2026-12-24
+
+- Synced from the integration-tested contract of brewpage-app release v2.138.0 (source `efd9e5b676071b5108155d405390a415c0af78e0`), clean tree. 89 paths and 122 operations, four new; Page data host 17 operations, unchanged.
+- A page in your BrewPage profile can have visitor sign-in: `state` takes `signIn` (`who`, `roles`, `newRole`, `users`), or `true` for the defaults. `null` or `false` turns it off, and its people stay.
+- `write` of a list, and its new `read`, take a word or an array of role names. A client that reads `write` as a string only must accept an array too.
+- Four new operations manage the people of a page: `GET` and `POST /api/{ns}/{id}/state/_users`, `PATCH` and `DELETE /api/{ns}/{id}/state/_users/{userId}`. They need the profile that holds the page: a management key alone answers `403` `STATE_PROFILE_REQUIRED`.
+- Page data host: on a page with visitor sign-in the ping carries `signIn` and `user`, and `role` can be any role name of the page. Two new refusals: `STATE_SIGN_IN_REFUSED` and `STATE_ROLE_REQUIRED`.
+- Server code can have an `onSignIn` handler; its runs are listed with the trigger `sign_in`.
+
 ## Page data packages 0.4.0 — Visitor sign-in on your machine
 
 - `npx brewpage-data dev` runs a page with visitor sign-in: switch between made-up people with roles, or sign in as one of them, and see what each can read and save. Your own set goes into `users.json`; without it you get three samples.
