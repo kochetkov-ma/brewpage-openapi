@@ -79,7 +79,7 @@ const CAP_OF: Record<string, OpCapKey> = {
   "site.write": "site",
   fetch: "fetch",
 };
-const BEFORE_WRITE_OPS = new Set(["data.get", "data.list", "data.count"]);
+const READER_OPS =new Set(["data.get", "data.list", "data.count"]);
 const WRITES = new Set([...Object.keys(CAP_OF).filter((op) => op !== "fetch"), "comments.reply", "comments.remove"]);
 const callName = (op: string): string => (op === "fetch" ? "fetch" : `bp.${op}`);
 
@@ -460,7 +460,7 @@ export function createOps(ctx: OpContext, trigger: Trigger, handler: string, cal
   };
 
   const run = async (op: string, a: Record<string, Json>): Promise<Json> => {
-    if (trigger === "before_write" && !BEFORE_WRITE_OPS.has(op)) throw new OpError("not_allowed", fill(OP_TEXTS.beforeWrite, { op: callName(op) }));
+    if ((trigger === "before_write" || trigger === "sign_in") && !READER_OPS.has(op)) throw new OpError("not_allowed", fill(OP_TEXTS.beforeWrite, { op: callName(op) }));
     const call = callName(op);
     switch (op) {
       case "data.get": {

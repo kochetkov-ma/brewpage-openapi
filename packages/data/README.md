@@ -5,7 +5,7 @@ Typed loader and framework wrappers for [BrewPage](https://brewpage.app) Page da
 The wrappers ship types only: the Page data script itself is served by BrewPage, and they load it, never bundle a copy. The `brewpage-data` CLI and `brewpage-data/dev` add the local Brew Lambda runtime (the server-code engine, a dev server and `publish`; Node 22+).
 
 ```bash
-npm i brewpage-data@0.3.0
+npm i brewpage-data@0.4.0
 ```
 
 Entry points: `brewpage-data` (types and loader), `brewpage-data/react`, `brewpage-data/vue`, `brewpage-data/svelte`, `brewpage-data/angular`, `brewpage-data/elements`. React (18+), Vue (3.2+), Svelte (4+) and Angular (17+) are optional peer dependencies: install only the one you use.
@@ -71,7 +71,7 @@ export function Guestbook() {
 | `usePageData()` | `{ state, reason, ready }`; `ready` is false until the page's data has opened |
 | `useCollection(name)` | the list, or `null` before ready or without Page data |
 | `useStats(name, { countBy? })` | live totals, `null` until the first answer |
-| `useRole()` | `"owner"` or `"visitor"` (`"visitor"` until ready) |
+| `useRole()` | `"owner"` or `"visitor"` (`"visitor"` until ready), on a page with [visitor sign-in](#visitor-sign-in) also `"user"` or a role name |
 
 ## Vue
 
@@ -122,7 +122,7 @@ Readable stores; they work the same in Svelte 4 and 5.
 |---|---|
 | `pageData` | `{ state, reason, ready }`; `ready` is false until the page's data has opened |
 | `stats(name, { countBy? })` | live totals, `null` until the first answer |
-| `role` | `"owner"` or `"visitor"` (`"visitor"` until ready) |
+| `role` | `"owner"` or `"visitor"` (`"visitor"` until ready), on a page with [visitor sign-in](#visitor-sign-in) also `"user"` or a role name |
 
 ## Angular
 
@@ -162,7 +162,7 @@ export class GuestbookComponent {
 | Member | Value |
 |---|---|
 | `state`, `reason`, `ready` | signals; `ready()` is false until the page's data has opened |
-| `role` | signal of `"owner"` or `"visitor"` (`"visitor"` until ready) |
+| `role` | signal of `"owner"` or `"visitor"` (`"visitor"` until ready), on a page with [visitor sign-in](#visitor-sign-in) also `"user"` or a role name |
 | `stats(name, { countBy? })` | signal of live totals, `null` until the first answer; it stops with the component |
 
 ## Custom elements
@@ -186,7 +186,7 @@ For plain HTML and any framework that renders custom elements (Astro, Solid, Qwi
 
 | Element | Behaviour |
 |---|---|
-| `<bp-page-data>` | reflects the attributes `data-role` (`owner` or `visitor`) and `reason`; fires `bp-state` with `detail = { state, reason }` |
+| `<bp-page-data>` | reflects the attributes `data-role` (`owner`, `visitor`, on a page with visitor sign-in also `user` or a role name) and `reason`; fires `bp-state` with `detail = { state, reason }` |
 | `<bp-count list count-by value>` | its text is the list's live count, or the count of one `value` when `count-by` and `value` are set |
 
 ## Files
@@ -200,6 +200,17 @@ if (photos.files) {
   await photos.add({ photo: file.url });
 }
 ```
+
+## Visitor sign-in
+
+A page published with `signIn` in its `state` has users and roles of its own. People sign in with their BrewPage account; the page gets a name and an id, never an email.
+
+```ts
+if (!state.user) button.onclick = () => state.signIn();   // inside the tap
+else console.log(state.user.name, state.role);            // role: "owner", a role of signIn.roles, "user" or "visitor"
+```
+
+`state.user` is `{ id, name }` or `null`; names are not unique, so compare `id`. A save the visitor's role does not allow is refused with `role_required`, one without a sign-in with `account_required`. Hiding a button protects nothing: put `read` and `write` on the list in `state.json`. Try it on your machine: [Visitor sign-in locally](#visitor-sign-in-locally).
 
 ## Errors
 
@@ -229,7 +240,50 @@ npx brewpage-data dev ./site --live <link>   # reads that published page, refuse
 BREWPAGE_OWNER_TOKEN=... npx brewpage-data publish ./site
 ```
 
-`dev` checks `lambda.js` and `state.json` as publishing does and runs the same engine as BrewPage; it writes nothing to BrewPage, and `fetch()` to the internet works only with `--network`. The viewer shows entries, comments, notices and runs, sends triggers and switches the visitor (owner, visitor, signed-in visitor); its JSON is under `/_bp/dev/api/`. `publish` sends the folder in one request; the first run creates the page and saves its owner token and management link to the private receipts file, later runs update it with that token (or `BREWPAGE_OWNER_TOKEN`). Server code needs a token of your free BrewPage profile. In code, `brewpage-data/dev` exports `createDev()` for tests. Handlers, `bp` calls and limits: [brewpage.app/lambda](https://brewpage.app/lambda) ([llms-lambda.txt](https://brewpage.app/llms-lambda.txt) for agents).
+`dev` checks `lambda.js` and `state.json` as publishing does and runs the same engine as BrewPage; it writes nothing to BrewPage, and `fetch()` to the internet works only with `--network`. The viewer shows entries, comments, notices and runs, sends triggers and switches the visitor (owner, visitor, signed-in visitor, a user of the page); its JSON is under `/_bp/dev/api/`. `publish` sends the folder in one request; the first run creates the page and saves its owner token and management link to the private receipts file, later runs update it with that token (or `BREWPAGE_OWNER_TOKEN`). Server code needs a token of your free BrewPage profile. In code, `brewpage-data/dev` exports `createDev()` for tests. Handlers, `bp` calls and limits: [brewpage.app/lambda](https://brewpage.app/lambda) ([llms-lambda.txt](https://brewpage.app/llms-lambda.txt) for agents).
+
+### Visitor sign-in locally
+
+`state.json` turns sign-in on and says who reads and writes each list:
+
+```json
+{
+  "signIn": { "who": "anyone", "roles": ["teacher", "student"], "newRole": "student" },
+  "collections": { "grades": { "mode": "shared", "write": ["teacher"], "read": ["teacher"] } }
+}
+```
+
+`onSignIn` in `lambda.js` may let a person in, refuse them or give a role; it only reads data:
+
+```js
+export async function onSignIn(event) {
+  if (event.visitor.name === "Guest") return { refuse: "Please use your real name." };
+  if (!event.visitor.role) return { role: "student" };
+}
+```
+
+`users.json` beside `state.json` holds the fake users; without the file there are Ann and Ben with your first two roles, and Cleo, who joins alone:
+
+```json
+[{ "name": "Ann", "role": "teacher" }, { "name": "Guest", "listed": false }]
+```
+
+`listed` (default `true`) puts the person on the author's list with that `role`; `false` is a stranger, who gets `newRole` or, with `who: "list"`, is refused. On a page with `signIn` this file is never published.
+
+`state.signIn()` opens a local picker at `/_bp/dev/sign-in` in place of BrewPage's sign-in page. It checks `who`, runs `onSignIn` and answers with BrewPage's own texts and codes; an error, a timeout or an unknown role in `onSignIn` closes the sign-in. The viewer's "Act as" and `dev.as({ user: "Ann" })` skip both checks.
+
+```js
+import { createDev } from "brewpage-data/dev";
+
+const dev = await createDev({ dir: "./site" });
+await dev.signIn("Ann");                       // { id, name, role }, or a DevError: sign_in_refused, unavailable
+await dev.entry("grades", { mark: "a" });      // as Ann
+await dev.as({ user: "Guest" }).call("report");
+```
+
+`onEntry`, `beforeWrite` and endpoints get `visitor` as `{ id, signedIn, user, role, name }` on such a page, the last three `null` for anyone who is not a user. `bp.data` in your code reads every list whatever its `read` rule: check `visitor.user` before you return entries. The role `onSignIn` gave is kept in `.brewpage/dev-state.json` until Reset in the viewer.
+
+Not emulated: BrewPage accounts and typed names, blocking and removing people, one user list for several pages (`signIn.users`), the choice when a guest and their account saved the same entry (the guest's stay with the guest), custom domains, and visitor files.
 
 ### Messages to the page's owner
 

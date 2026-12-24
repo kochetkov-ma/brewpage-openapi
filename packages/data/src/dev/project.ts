@@ -6,18 +6,22 @@ import { join, resolve } from "node:path";
 import { loadCore, type Done, type Json, type LogLine, type Outcome, type RunError, type RunLimits, type Trigger } from "./core.js";
 import { createOps, cleanText, KEY_RE, LIST_RE, sharedRefuses, sortNumOf, kotlinTrim, type AccountPublication, type CallRecord, type FetchStubs, type LiveSource } from "./ops.js";
 import { createRunner, type Runner } from "./runner.js";
-import { parseStateConfig, ruleOf, SettingsError, type StateConfig } from "./state-config.js";
+import { reads, writeRefusal, type Person } from "./access.js";
+import { parseStateConfig, ruleOf, SettingsError, type SignIn, type StateConfig } from "./state-config.js";
 import { instant, publicId, readMembers, Store, type Comment, type Entry } from "./store.js";
-import { BEFORE_WRITE_TEXTS, DEV_TEXTS, LAMBDA_TEXTS, OP_TEXTS, STATE_TEXTS, fill } from "./texts.js";
+import { BEFORE_WRITE_TEXTS, DEV_TEXTS, LAMBDA_TEXTS, OP_TEXTS, SIGN_IN_TEXTS, STATE_TEXTS, fill } from "./texts.js";
+import { readUsers, type FakeUser, type User } from "./users.js";
 
-/** A dev visitor: a name (stable `v_` id per name), a signed-in visitor, or the page's owner ("owner"). */
-export type Visitor = string | { name: string; signedIn?: boolean; owner?: boolean };
+/** A dev visitor: a name (stable `v_` id per name), a signed-in visitor, the page's owner ("owner"), or a user of a `signIn` page. */
+export type Visitor = string | { name: string; signedIn?: boolean; owner?: boolean } | { user: string };
 
 export interface Who {
   name: string;
   id: string;
   signedIn: boolean;
   owner: boolean;
+  /** [name] is one of users.json; whether they are a user of the page now is `project.person`. */
+  user: boolean;
 }
 
 export interface Run {
@@ -62,6 +66,8 @@ const SDK_CODES: Record<string, string> = {
   STATE_NOT_FOUND: "not_found",
   STATE_OWNER_REQUIRED: "not_owner",
   STATE_ACCOUNT_REQUIRED: "account_required",
+  STATE_ROLE_REQUIRED: "role_required",
+  STATE_SIGN_IN_REFUSED: "sign_in_refused",
   STATE_CONFLICT: "conflict",
   STATE_FILES_OFF: "files_off",
   STATE_REFUSED: "refused",
@@ -72,7 +78,7 @@ const SDK_CODES: Record<string, string> = {
 const STATUS: Record<string, number> = {
   STATE_UNAVAILABLE: 404, STATE_CROSS_ORIGIN: 403, STATE_INVALID: 400, STATE_NOT_FOUND: 404, STATE_MODE_FORBIDDEN: 403, STATE_CONFLICT: 409,
   STATE_RATE_LIMITED: 429, STATE_QUOTA: 413, STATE_TOO_LARGE: 413, STATE_VALUE_REFUSED: 422, STATE_COOKIE_REQUIRED: 403, STATE_OWNER_REQUIRED: 403,
-  STATE_ACCOUNT_REQUIRED: 403, STATE_FILES_OFF: 403, STATE_REFUSED: 422, LAMBDA_FAILED: 502, LAMBDA_TIMEOUT: 504,
+  STATE_ACCOUNT_REQUIRED: 403, STATE_ROLE_REQUIRED: 403, STATE_SIGN_IN_REFUSED: 403, STATE_FILES_OFF: 403, STATE_REFUSED: 422, LAMBDA_FAILED: 502, LAMBDA_TIMEOUT: 504,
 };
 
 /** A refusal with the server's code, status and text. */
@@ -80,12 +86,19 @@ export const refusal = (serverCode: string, message: string, retryAfter: number 
   new DevError(SDK_CODES[serverCode] ?? "error", message, status, serverCode, retryAfter);
 const stateInvalid = (part: string, what: string): DevError => refusal("STATE_INVALID", fill(STATE_TEXTS.invalid, { part, what }));
 
-const visitorId = (name: string): string => "v_" + createHash("sha256").update(`brewpage-dev:${name}`).digest("hex").slice(0, 16);
+/** Server text of each refused write. */
+const TEXT_OF = { STATE_MODE_FORBIDDEN: STATE_TEXTS.modeForbidden, STATE_ACCOUNT_REQUIRED: STATE_TEXTS.accountRequired, STATE_ROLE_REQUIRED: STATE_TEXTS.roleRequired };
+/** Server `StateException.off`: sign-in is closed. */
+const signInClosed = (): DevError => refusal("STATE_UNAVAILABLE", STATE_TEXTS.unavailable, 300, 503);
+
+const hex16 = (text: string): string => createHash("sha256").update(`brewpage-dev:${text}`).digest("hex").slice(0, 16);
+const visitorId = (name: string): string => `v_${hex16(name)}`;
 
 export function who(v: Visitor): Who {
-  if (v === "owner") return { name: "owner", id: visitorId("owner"), signedIn: false, owner: true };
-  if (typeof v === "string") return { name: v, id: visitorId(v), signedIn: false, owner: false };
-  return { name: v.name, id: visitorId(v.name), signedIn: v.signedIn === true, owner: v.owner === true };
+  if (v === "owner") return { name: "owner", id: visitorId("owner"), signedIn: false, owner: true, user: false };
+  if (typeof v === "string") return { name: v, id: visitorId(v), signedIn: false, owner: false, user: false };
+  if ("user" in v) return { name: v.user, id: visitorId(`user:${v.user}`), signedIn: true, owner: false, user: true };
+  return { name: v.name, id: visitorId(v.name), signedIn: v.signedIn === true, owner: v.owner === true, user: false };
 }
 
 // Keyed buckets of `app.lambda.buckets` (server LambdaBuckets): greedy refill, refusal = ms until one token.
@@ -117,8 +130,9 @@ const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[
 const isObject = (v: Json | undefined): v is { [key: string]: Json } => v !== null && typeof v === "object" && !Array.isArray(v);
 const utf8 = (s: string): number => Buffer.byteLength(s, "utf8");
 
-/** Owner `{refuse}` text (server `LambdaBeforeWrite.ownerText`): controls out, trimmed, 200 code points; blank -> the generic text. */
-export const ownerText = (raw: string): string => [...kotlinTrim(raw.replace(CONTROLS, ""))].slice(0, REFUSE_MAX_CHARS).join("") || STATE_TEXTS.refusedGeneric;
+/** Owner `{refuse}` text (server `LambdaBeforeWrite.ownerText`): controls out, trimmed, 200 code points; blank -> [generic]. */
+export const ownerText = (raw: string, generic: string = STATE_TEXTS.refusedGeneric): string =>
+  [...kotlinTrim(raw.replace(CONTROLS, ""))].slice(0, REFUSE_MAX_CHARS).join("") || generic;
 
 /** Visitor body rules of the server `StateBody.parse`: the text of one JSON value, else STATE_INVALID naming the mistake. */
 export function parseBody(bytes: Buffer): string {
@@ -163,6 +177,7 @@ export interface ProjectOptions {
   dir?: string;
   source?: string;
   state?: Json;
+  users?: FakeUser[];
   kind?: "html" | "site";
   url?: string;
   fetch?: FetchStubs;
@@ -194,6 +209,21 @@ function readText(path: string): string | null {
   }
 }
 
+function loadUsers(dir: string, given: FakeUser[] | undefined, signIn: SignIn): User[] {
+  const text = given === undefined ? readText(join(dir, "users.json")) : null;
+  let value: Json | null = (given as Json | undefined) ?? null;
+  try {
+    if (text !== null) value = JSON.parse(text) as Json;
+  } catch (e) {
+    throw new DevError("invalid_argument", fill(DEV_TEXTS.usersNotJson, { reason: (e as Error).message }));
+  }
+  try {
+    return readUsers(value, signIn);
+  } catch (e) {
+    throw new DevError("invalid_argument", (e as Error).message);
+  }
+}
+
 /** Checks lambda.js and state.json as publish does, then serves saves, comments and endpoint calls over one store. */
 export async function createProject(options: ProjectOptions = {}) {
   const dir = resolve(options.dir ?? ".");
@@ -215,6 +245,7 @@ export async function createProject(options: ProjectOptions = {}) {
     if (e instanceof SettingsError) throw new DevError("invalid_argument", e.message, 400, "STATE_INVALID");
     throw e;
   }
+  const users = state.signIn === null ? [] : loadUsers(dir, options.users, state.signIn);
   const core = await loadCore();
   const bytes = utf8(source);
   if (bytes > core.LIMITS.sourceMaxBytes) {
@@ -235,7 +266,7 @@ export async function createProject(options: ProjectOptions = {}) {
     throw new DevError("invalid_argument", fill(LAMBDA_TEXTS.refused, { position: position(e.line, e.column), message: cut(e.message) }), 400, "LAMBDA_INVALID");
   }
   const { handlers, endpoints } = checked.exports;
-  const { members, excluded } = readMembers(dir);
+  const { members, excluded } = readMembers(dir, state.signIn !== null);
   const kind = options.kind ?? ([...members.keys()].some((p) => p !== "index.html") ? "site" : "html");
   let pageUrl = options.url ?? "http://localhost:8787/";
   const store = new Store(members, options.stateFile ?? null);
@@ -255,7 +286,28 @@ export async function createProject(options: ProjectOptions = {}) {
   const buckets = new Buckets();
   let runs: Run[] = [];
   const page = (): Json => ({ type: kind, id: "localdev01", url: pageUrl });
-  const visitorJson = (w: { id: string | null; signedIn: boolean }): Json => ({ id: w.id, signedIn: w.signedIn, role: null });
+  const guestJson = (w: { id: string | null; signedIn: boolean }): Json => ({ id: w.id, signedIn: w.signedIn, role: null });
+  // A role missing from signIn.roles counts as none.
+  const personNamed = (name: string, role: string | null): Person => ({ id: `u_${hex16(name)}`, name, role: role !== null && state.signIn?.roles.includes(role) ? role : null });
+  // The role without the handler: the author's for a listed user, `newRole` for one who joins alone.
+  const givenRole = (u: User): string | null => (u.listed ? u.role : (state.signIn?.newRole ?? null));
+  const person = (w: Who | null): Person | null => {
+    const row = w?.user ? store.users.get(w.name) : undefined;
+    const user = users.find((u) => u.name === w?.name);
+    return row === undefined || user === undefined ? null : personNamed(user.name, row.role === undefined ? givenRole(user) : row.role);
+  };
+  // On a `signIn` page `signedIn` is true only for a user of the page (server LambdaEventJson.Visitor).
+  const visitorJson = (w: Who): Json => {
+    if (state.signIn === null) return guestJson(w);
+    const p = person(w);
+    return { id: w.id, signedIn: p !== null, user: p?.id ?? null, role: p?.role ?? null, name: p?.name ?? null };
+  };
+  const userNamed = (name: string): User => {
+    if (state.signIn === null) throw new DevError("invalid_argument", DEV_TEXTS.noSignIn, 400, "STATE_INVALID");
+    const user = users.find((u) => u.name === name);
+    if (user === undefined) throw new DevError("invalid_argument", fill(DEV_TEXTS.noUser, { name, names: users.map((u) => u.name).join(", ") }), 400, "STATE_INVALID");
+    return user;
+  };
 
   const run = async (trigger: Trigger, handler: string, event: Json): Promise<Run> => {
     const calls: CallRecord[] = [];
@@ -333,10 +385,66 @@ export async function createProject(options: ProjectOptions = {}) {
     throw refusal("STATE_REFUSED", STATE_TEXTS.refusedGeneric);
   };
 
+  // onSignIn answer (server LambdaSignIn): undefined = the role stays, a role or null = set or cleared; all else closes the sign-in.
+  const askSignIn = async (user: User, w: Who, joined: boolean): Promise<string | null | undefined> => {
+    if (share(joined ? w : null) !== null) throw signInClosed();
+    const known = personNamed(user.name, person(w)?.role ?? (joined ? null : givenRole(user)));
+    const visitor = { id: joined ? w.id : null, signedIn: true, user: joined || user.listed ? known.id : null, role: known.role, name: known.name };
+    const r = await run("sign_in", "onSignIn", { type: "sign_in", page: page(), visitor });
+    try {
+      return signInAnswer(r);
+    } finally {
+      emit(r);
+    }
+  };
+
+  const signInAnswer = (r: Run): string | null | undefined => {
+    if (r.outcome !== "ok") throw signInClosed();
+    const answer = r.result;
+    if (answer === null) return undefined;
+    if (isObject(answer)) {
+      const keys = Object.keys(answer);
+      if (keys.length === 0) return undefined;
+      if (keys.length === 1 && typeof answer.refuse === "string") {
+        const text = ownerText(answer.refuse, STATE_TEXTS.signInRefused);
+        r.error = { name: "Refused", message: text, stack: "" };
+        throw refusal("STATE_SIGN_IN_REFUSED", text);
+      }
+      const { role } = answer;
+      if (keys.length === 1 && (role === null || (typeof role === "string" && state.signIn?.roles.includes(role)))) return role;
+    }
+    r.outcome = "threw";
+    r.result = null;
+    r.error = { name: "TypeError", message: SIGN_IN_TEXTS.badReturn, stack: "" };
+    throw signInClosed();
+  };
+
   return {
     dir,
     source,
     state,
+    users,
+    person,
+
+    /** The caller of an API or viewer request; `{user}` is a user of the page at once, without `who` and `onSignIn`. */
+    caller(v: Visitor): Who {
+      const w = who(v);
+      if (w.user && !store.users.has(userNamed(w.name).name)) store.signIn(w.name, {}, null, w.id);
+      return w;
+    },
+
+    /** One sign-in in the server's order: `who`, `onSignIn`, then the user is kept and the guest's entries become theirs. */
+    async signIn(name: string, from: Who | null): Promise<Person> {
+      const user = userNamed(name);
+      const w = who({ user: name });
+      const joined = store.users.has(name);
+      if (state.signIn?.who === "list" && !user.listed && !joined) throw refusal("STATE_SIGN_IN_REFUSED", STATE_TEXTS.signInRefused);
+      const role = handlers.includes("onSignIn") ? await askSignIn(user, w, joined) : undefined;
+      const guest = from !== null && !from.signedIn && !from.owner ? from.id : null;
+      store.signIn(name, role === undefined ? (store.users.get(name) ?? {}) : { role }, guest, w.id);
+      return person(w) as Person;
+    },
+
     kind,
     store,
     handlers,
@@ -354,16 +462,25 @@ export async function createProject(options: ProjectOptions = {}) {
     },
     close: () => runner.close(),
 
+    /** Whether [w] sees more than own entries of [list]. */
+    mayRead: (list: string, w: Who | null): boolean => reads(state, ruleOf(state, list), w, person(w)),
+
+    /** Throws the server's refusal when [w] may not save into or delete from [list]. */
+    mayWrite(list: string, w: Who): void {
+      const code = writeRefusal(state, ruleOf(state, list), w, person(w));
+      if (code !== null) throw refusal(code, TEXT_OF[code]);
+    },
+
     /** A visitor save in the server's order (StateService.put): names, access, body, beforeWrite, write; onEntry after it. */
     async save(list: string, key: string, raw: string, w: Who, ifMatch: number | "*" | null = null): Promise<Saved> {
       if (list !== "_storage" && !LIST_RE.test(list)) throw stateInvalid("list name", "use 1-32 lowercase letters, digits, - or _, starting with a letter");
       if (!KEY_RE.test(key)) throw stateInvalid("entry name", "use 1-128 letters, digits, '.', - or _, not starting with _");
       const rule = ruleOf(state, list);
-      if (rule.write === "author") throw refusal("STATE_MODE_FORBIDDEN", STATE_TEXTS.modeForbidden);
-      if (rule.write === "accounts" && !w.signedIn) throw refusal("STATE_ACCOUNT_REQUIRED", STATE_TEXTS.accountRequired);
+      this.mayWrite(list, w);
       checkSaved(list, raw);
       let saved = raw;
-      if (!w.owner && handlers.includes("beforeWrite")) saved = await beforeWrite(list, key, raw, w);
+      // The server never asks the owner role on a save: the owner's own saves run both handlers too.
+      if (handlers.includes("beforeWrite")) saved = await beforeWrite(list, key, raw, w);
       const found = store.find(list, w.id, key);
       if (ifMatch !== null && (found === undefined || (ifMatch !== "*" && found.version !== ifMatch))) throw refusal("STATE_CONFLICT", STATE_TEXTS.conflict);
       const value = JSON.parse(saved) as Json;
@@ -371,7 +488,7 @@ export async function createProject(options: ProjectOptions = {}) {
       if (put === null) throw refusal("STATE_CONFLICT", STATE_TEXTS.conflict);
       const { entry, created } = put;
       let after = Promise.resolve();
-      if (!w.owner && handlers.includes("onEntry") && share(w) === null) {
+      if (handlers.includes("onEntry") && share(w) === null) {
         const e = { id: entry.id, key: entry.key, value: entry.value, version: entry.version, createdAt: instant(entry.createdAt), updatedAt: instant(entry.updatedAt) };
         const event = { type: "entry", id: eventId(), collection: list, op: created ? "created" : "updated", entry: e, visitor: visitorJson(w), page: page() };
         after = run("entry", "onEntry", event).then((r) => void emit(r));
@@ -393,7 +510,7 @@ export async function createProject(options: ProjectOptions = {}) {
       const comment = store.addComment({ parentId, author, authorName: null, text: body });
       let after = Promise.resolve();
       if (author !== "owner" && handlers.includes("onComment") && share(null) === null) {
-        const event = { type: "comment", id: eventId(), comment: { ...comment } as unknown as Json, visitor: visitorJson({ id: null, signedIn: author === "member" }), page: page() };
+        const event = { type: "comment", id: eventId(), comment: { ...comment } as unknown as Json, visitor: guestJson({ id: null, signedIn: author === "member" }), page: page() };
         after = run("comment", "onComment", event).then((r) => void emit(r));
       }
       return { comment, after };

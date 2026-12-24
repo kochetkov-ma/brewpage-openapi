@@ -87,10 +87,13 @@ async function render() {
   }
 }
 function controls() {
-  const who = ["v:visitor-1", "v:visitor-2", "v:visitor-3", "m:member-1", "owner"];
+  const users = state.users ?? [];
+  const who = ["v:visitor-1", "v:visitor-2", "v:visitor-3", "m:member-1", ...users.map((u) => "u:" + encodeURIComponent(u.name)), "owner"];
   const label = { "v:visitor-1": "visitor-1", "v:visitor-2": "visitor-2", "v:visitor-3": "visitor-3", "m:member-1": "member-1 (signed in)", owner: "owner" };
+  users.forEach((u) => { label["u:" + encodeURIComponent(u.name)] = u.name + " (user" + (u.role ? ", " + u.role : "") + ")"; });
   view.innerHTML =
-    '<form id="as-form"><h3>Act as</h3><select name="who">' + who.map((w) => '<option value="' + w + '"' + (w === state.as ? " selected" : "") + ">" + label[w] + "</option>").join("") + "</select><button>Switch</button></form>" +
+    '<form id="as-form"><h3>Act as</h3><select name="who">' + who.map((w) => '<option value="' + esc(w) + '"' + (w === state.as ? " selected" : "") + ">" + esc(label[w]) + "</option>").join("") + "</select><button>Switch</button>" +
+    (state.signIn ? '<span class="muted">Switching to a user skips onSignIn. <a href="/_bp/dev/sign-in?return=%2F_bp%2Fdev%2F">Sign in as a visitor does</a></span>' : "") + "</form>" +
     '<form id="entry-form"><h3>Save an entry (as a visitor save: beforeWrite, then onEntry)</h3><input name="list" placeholder="list" required><input name="key" placeholder="key (empty = new key)"><textarea name="value" placeholder="JSON value">{}</textarea><button>Save</button></form>' +
     '<form id="comment-form"><h3>Post a comment (onComment)</h3><input name="parentId" placeholder="reply to comment id (optional)"><textarea name="text" placeholder="text"></textarea><button>Post</button></form>' +
     '<form id="call-form"><h3>Call an endpoint</h3><select name="name">' + state.endpoints.map((e) => "<option>" + esc(e) + "</option>").join("") + '</select><textarea name="body" placeholder="JSON body">null</textarea><button>Call</button></form>' +
@@ -102,7 +105,7 @@ function controls() {
   document.getElementById("as-form").onsubmit = (ev) => {
     ev.preventDefault();
     const w = read(ev.target).who;
-    const visitor = w === "owner" ? "owner" : { name: w.slice(2), signedIn: w.startsWith("m:") };
+    const visitor = w === "owner" ? "owner" : w.startsWith("u:") ? { user: decodeURIComponent(w.slice(2)) } : { name: w.slice(2), signedIn: w.startsWith("m:") };
     show(api("as", { visitor }).then((v) => { render(); return v; }));
   };
   document.getElementById("entry-form").onsubmit = (ev) => { ev.preventDefault(); const f = read(ev.target); show(Promise.resolve().then(() => api("entry", { list: f.list, key: f.key, value: parse(f.value) }))); };
@@ -113,6 +116,54 @@ function controls() {
 tabs();
 render();
 setInterval(() => { if (tab !== "Controls") render(); }, 2000);
+</script>
+</body>
+</html>
+`;
+
+// Picker at /_bp/dev/sign-in, in place of BrewPage's sign-in page: one button per fake user, then back to `return` on this origin.
+export const SIGN_IN_HTML = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in (local)</title>
+<style>
+:root { color-scheme: light dark; --bg: #fff; --fg: #1d1d1f; --muted: #6b6b70; --line: #d9d9de; --bad: #b42318; }
+@media (prefers-color-scheme: dark) { :root { --bg: #161618; --fg: #ececf0; --muted: #a0a0a8; --line: #34343a; --bad: #f97066; } }
+body { margin: 0 auto; max-width: 420px; padding: 24px 16px; background: var(--bg); color: var(--fg); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+h1 { font-size: 18px; margin: 0 0 4px; }
+p { margin: 0 0 16px; color: var(--muted); }
+button { display: block; width: 100%; margin: 0 0 8px; padding: 10px 12px; text-align: left; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); font: inherit; cursor: pointer; }
+small { color: var(--muted); }
+#out { color: var(--bad); }
+</style>
+</head>
+<body>
+<h1>Sign in as</h1>
+<p>Fake users of this local page, from users.json. On BrewPage people sign in with their own account.</p>
+<div id="users"></div>
+<p id="out" role="alert"></p>
+<script>
+const given = new URLSearchParams(location.search).get("return") || "/";
+const target = new URL(given, location.origin);
+const back = target.origin === location.origin ? target.href : "/";
+const out = document.getElementById("out");
+fetch("/_bp/dev/api/state").then((r) => r.json()).then(({ users }) => {
+  for (const u of users) {
+    const b = document.createElement("button");
+    const note = document.createElement("small");
+    note.textContent = u.listed ? (u.role ? "on the list, " + u.role : "on the list") : "not on the list";
+    b.append(u.name + " ", note);
+    b.onclick = async () => {
+      out.textContent = "";
+      const r = await fetch("/_bp/dev/api/sign-in", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ user: u.name }) });
+      if (r.ok) location.replace(back);
+      else out.textContent = (await r.json()).message;
+    };
+    document.getElementById("users").append(b);
+  }
+});
 </script>
 </body>
 </html>

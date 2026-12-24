@@ -88,6 +88,12 @@ const PUBLISH_ROWS = [
   ['an HTML page with state and lambda, public', { 'index.html': '<h1>Hi</h1>', 'lambda.js': LAMBDA, 'state.json': '{"collections":{"notes":{}}}' }, ['--public'], [
     { method: 'POST', url: '/api/html?ns=public', token: TOKEN, type: 'application/json', body: { content: '<h1>Hi</h1>', state: { collections: { notes: {} } }, lambda: LAMBDA } },
   ]],
+  ['a page with signIn and fake users', { 'index.html': '<h1>Hi</h1>', 'state.json': '{"signIn":{"who":"list","roles":["teacher"],"users":"own"}}', 'users.json': '[{"name":"Ann"}]' }, [], [
+    { method: 'POST', url: '/api/html', token: TOKEN, type: 'application/json', body: { content: '<h1>Hi</h1>', state: { signIn: { who: 'list', roles: ['teacher'], users: 'own' } } } },
+  ]],
+  ['a site without signIn that has a users.json of its own', { 'index.html': '<h1>Hi</h1>', 'users.json': '[1]' }, [], [
+    { method: 'POST', url: '/api/sites', token: TOKEN, type: 'application/json', body: { files: [{ path: 'index.html', content: '<h1>Hi</h1>' }, { path: 'users.json', content: '[1]' }] } },
+  ]],
   ['a text-only site', { 'index.html': '<h1>Hi</h1>', 'data/menu.json': '{"tea":2}', 'lambda.js': LAMBDA }, [], [
     { method: 'POST', url: '/api/sites', token: TOKEN, type: 'application/json', body: { files: [{ path: 'data/menu.json', content: '{"tea":2}' }, { path: 'index.html', content: '<h1>Hi</h1>' }], lambda: LAMBDA } },
   ]],

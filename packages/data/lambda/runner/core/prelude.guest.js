@@ -739,7 +739,7 @@
   const ENDPOINT_NAME = /^[a-z][A-Za-z0-9_]{0,31}$/;
   const exportsOf = (mod, maxEndpoints) => {
     const handlers = [];
-    for (const name of ["onEntry", "onComment", "beforeWrite"]) {
+    for (const name of ["onEntry", "onComment", "beforeWrite", "onSignIn"]) {
       if (mod[name] === undefined) continue;
       if (typeof mod[name] !== "function") throw new TypeError(fill(T.exportsHandler, { export: name }));
       handlers.push(name);

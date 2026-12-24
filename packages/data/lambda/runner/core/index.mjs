@@ -7,10 +7,10 @@ import TEXTS from "./texts.json" with { type: "json" };
 import { OPS, createLog, cutBytes, cutError, explainAbsent, fill, installHost, utf8Bytes } from "./host.mjs";
 
 export { LIMITS, OPS, TEXTS };
-export const TRIGGERS = Object.freeze(["entry", "comment", "before_write", "endpoint"]);
+export const TRIGGERS = Object.freeze(["entry", "comment", "before_write", "sign_in", "endpoint"]);
 export const OUTCOMES = Object.freeze(["ok", "threw", "cpu", "wall", "memory", "stack", "host_calls", "output", "crash"]);
 
-const ENTRY = { entry: "onEntry", comment: "onComment", before_write: "beforeWrite" };
+const ENTRY = { entry: "onEntry", comment: "onComment", before_write: "beforeWrite", sign_in: "onSignIn" };
 const ENDPOINT_NAME = /^[a-z][A-Za-z0-9_]{0,31}$/;
 const PRELUDE = readFileSync(new URL("./prelude.guest.js", import.meta.url), "utf8");
 const DEFAULT_VARIANT = new URL("../../engine/variant.mjs", import.meta.url);

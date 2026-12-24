@@ -58,7 +58,7 @@ export function useRole(): Role {
     if (!state) return;
     let live = true;
     state.onRole((next) => {
-      if (live) setRole(next === "owner" ? "owner" : "visitor");
+      if (live) setRole(next);
     });
     return () => {
       live = false;

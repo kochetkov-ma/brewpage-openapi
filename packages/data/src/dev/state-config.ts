@@ -1,10 +1,19 @@
-// state.json as publish reads it (brewpage-app StateConfigValidator, structural subset): list rules, choices, index, maxDocBytes clamp.
+// state.json as publish reads it (brewpage-app StateConfigValidator, structural subset): sign-in, list rules, choices, index, maxDocBytes clamp.
 import type { Json } from "./core.js";
 import { STATE_TEXTS, fill } from "./texts.js";
 
+/** Visitor sign-in of the page; `users` (a shared user list) is resolved only on BrewPage. */
+export interface SignIn {
+  who: "anyone" | "list";
+  roles: string[];
+  newRole: string | null;
+}
+
 export interface CollectionRule {
   mode: "private" | "shared";
-  write: "visitors" | "author" | "accounts";
+  /** An array = role names, `[]` = nobody. */
+  write: "visitors" | "author" | "accounts" | string[];
+  read: "everyone" | "accounts" | string[];
   choices: Record<string, string[]>;
   index: string | null;
   files: boolean;
@@ -14,8 +23,12 @@ export interface CollectionRule {
 export interface StateConfig {
   rules: Map<string, CollectionRule>;
   maxDocBytes: number;
+  /** Null = the page has no visitor sign-in. */
+  signIn: SignIn | null;
   /** Publish notices for unknown keys BrewPage ignores (`state-config-ignored`). */
   ignored: string[];
+  /** Publish notices for sign-in, `read` and role values BrewPage cannot use as sent (`sign-in-invalid`). */
+  signInInvalid: string[];
 }
 
 /** A `state` refusal: STATE_INVALID with part "data settings". */
@@ -25,18 +38,31 @@ export class SettingsError extends Error {
 
 const LIST = /^[a-z][a-z0-9_-]{0,31}$/;
 const FIELD = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+const ROLE = /^[a-z][a-z0-9-]{0,23}$/;
+const RESERVED_ROLES = ["owner", "visitor", "user"];
+const ROLE_SHAPE = "names of a-z, 0-9 and -, starting with a letter, up to 24 characters, not owner, visitor or user";
+const CLOSED = "read as [], nobody but the author";
+const MAX_ROLES = 8;
 const MAX_COLLECTIONS = 32;
 const DEFAULT_DOC_BYTES = 16384;
 // brewpage-app ConfigKey, RuleKey and MAX_IGNORED_NOTICES.
-const TOP_KEYS = new Set(["collections", "captcha", "maxDocBytes", "maxDocsPerVisitor", "maxBytesPerVisitor", "accountOffer"]);
-const RULE_KEYS = new Set(["mode", "write", "ownerView", "choices", "index", "maxDocsPerVisitor", "files"]);
+const TOP_KEYS = new Set(["collections", "captcha", "maxDocBytes", "maxDocsPerVisitor", "maxBytesPerVisitor", "accountOffer", "signIn"]);
+const RULE_KEYS = new Set(["mode", "write", "read", "ownerView", "choices", "index", "maxDocsPerVisitor", "files"]);
+const SIGN_IN_KEYS = new Set(["who", "roles", "newRole", "users"]);
 const MAX_IGNORED_NOTICES = 5;
 const isObject = (v: Json | undefined): v is { [key: string]: Json } => v !== null && typeof v === "object" && !Array.isArray(v);
 const invalid = (what: string): SettingsError => new SettingsError(fill(STATE_TEXTS.invalid, { part: "data settings", what }));
 
-const UNDECLARED: CollectionRule = { mode: "private", write: "visitors", choices: {}, index: null, files: false, declared: false };
+const UNDECLARED: CollectionRule = { mode: "private", write: "visitors", read: "everyone", choices: {}, index: null, files: false, declared: false };
 
 export const ruleOf = (state: StateConfig, list: string): CollectionRule => state.rules.get(list) ?? UNDECLARED;
+
+// What one parse collects: unknown keys, closed sign-in values, and the first unknown `write` word (a 400 without `signIn`).
+interface Findings {
+  ignored: string[];
+  closed: string[];
+  writeRefusal: SettingsError | null;
+}
 
 function pick<T extends string>(raw: Json | undefined, values: readonly T[]): T | null {
   return typeof raw === "string" ? values.find((v) => v === raw.trim().toLowerCase()) ?? null : null;
@@ -75,7 +101,13 @@ function choices(raw: Json, list: string): Record<string, string[]> {
   return out;
 }
 
-function rule(list: string, raw: Json, ignored: string[]): CollectionRule {
+/** Distinct role names of an array, null when it is none or holds anything else. */
+function roleNames(raw: Json): string[] | null {
+  if (!Array.isArray(raw) || !raw.every((n) => typeof n === "string" && ROLE.test(n) && !RESERVED_ROLES.includes(n))) return null;
+  return [...new Set(raw as string[])];
+}
+
+function rule(list: string, raw: Json, found: Findings): CollectionRule {
   if (raw === null || raw === true) return { ...UNDECLARED, declared: true };
   if (typeof raw === "string") {
     const mode = pick(raw, ["private", "shared"] as const);
@@ -83,14 +115,24 @@ function rule(list: string, raw: Json, ignored: string[]): CollectionRule {
     return { ...UNDECLARED, mode, declared: true };
   }
   if (!isObject(raw)) throw invalid(`list ${list} must be an object`);
-  for (const key of Object.keys(raw)) if (!RULE_KEYS.has(key)) ignored.push(`${list}.${key}`);
+  for (const key of Object.keys(raw)) if (!RULE_KEYS.has(key)) found.ignored.push(`${list}.${key}`);
+  const closed = (what: string): string[] => {
+    found.closed.push(`Setting ${what}; ${CLOSED}.`);
+    return [];
+  };
   const r: CollectionRule = { ...UNDECLARED, declared: true };
   if (raw.mode !== undefined && raw.mode !== null) {
     r.mode = pick(raw.mode, ["private", "shared"] as const) ?? (() => { throw invalid(`mode of list ${list} must be "private" or "shared"`); })();
   }
-  if (raw.write !== undefined && raw.write !== null) {
-    r.write = pick(raw.write, ["visitors", "author", "accounts"] as const)
-      ?? (() => { throw invalid(`write of list ${list} must be "visitors", "author" or "accounts"`); })();
+  if (Array.isArray(raw.write)) r.write = roleNames(raw.write) ?? closed(`write of list ${list} must be a list of ${ROLE_SHAPE}`);
+  else if (raw.write !== undefined && raw.write !== null) {
+    const words = `write of list ${list} must be "visitors", "author" or "accounts"`;
+    const word = pick(raw.write, ["visitors", "author", "accounts"] as const);
+    if (word === null) found.writeRefusal ??= invalid(words);
+    r.write = word ?? closed(words);
+  }
+  if (raw.read !== undefined && raw.read !== null) {
+    r.read = pick(raw.read, ["everyone", "accounts"] as const) ?? roleNames(raw.read) ?? closed(`read of list ${list} must be "everyone", "accounts" or a list of ${ROLE_SHAPE}`);
   }
   if (raw.files !== undefined) r.files = flag(raw.files, list, "files");
   if (raw.choices !== undefined && raw.choices !== null) r.choices = choices(raw.choices, list);
@@ -104,6 +146,53 @@ function rule(list: string, raw: Json, ignored: string[]): CollectionRule {
   return r;
 }
 
+function signInOf(raw: Json | undefined, found: Findings): SignIn | null {
+  if (raw === undefined || raw === null || raw === false) return null;
+  if (raw !== true && !isObject(raw)) {
+    found.closed.push("Setting signIn must be an object, true, false or null; left as it was.");
+    return null;
+  }
+  const given: { [key: string]: Json } = raw === true ? {} : raw;
+  for (const key of Object.keys(given)) if (!SIGN_IN_KEYS.has(key)) found.ignored.push(`signIn.${key}`);
+  const out: SignIn = { who: "anyone", roles: [], newRole: null };
+  const who = given.who ?? null;
+  if (who !== null) {
+    const word = pick(who, ["anyone", "list"] as const);
+    if (word === null) found.closed.push('Setting signIn.who must be "anyone" or "list"; read as "list".');
+    out.who = word ?? "list";
+  }
+  const roles = given.roles ?? null;
+  if (roles !== null) {
+    const names = roleNames(roles);
+    if (names === null || names.length > MAX_ROLES) found.closed.push(`Setting signIn.roles must be a list of at most ${MAX_ROLES} ${ROLE_SHAPE}; read as no roles.`);
+    else out.roles = names;
+  }
+  const newRole = given.newRole ?? null;
+  if (newRole !== null) {
+    if (typeof newRole === "string" && out.roles.includes(newRole)) out.newRole = newRole;
+    else found.closed.push("Setting signIn.newRole must be one of signIn.roles; dropped.");
+  }
+  if ((given.users ?? null) !== null && typeof given.users !== "string") found.closed.push('Setting signIn.users must be a page link or "own"; dropped.');
+  return out;
+}
+
+/** Server `peopleRule` on publish: role rules without `signIn` or with an unknown role stay as sent and match nobody. */
+function peopleRule(name: string, r: CollectionRule, signIn: SignIn | null, closed: string[]): void {
+  const gap = (key: "read" | "write", roles: string[]): void => {
+    if (signIn !== null && roles.every((role) => signIn.roles.includes(role))) return;
+    const what = signIn === null ? `${key} of list ${name} needs signIn` : `${key} of list ${name} names a role that is not in signIn.roles`;
+    closed.push(`Setting ${what}; kept as sent, it lets nobody in until then.`);
+  };
+  if (Array.isArray(r.write)) gap("write", r.write);
+  if (r.read === "everyone") return;
+  if (r.mode !== "shared") {
+    closed.push(`Setting read of list ${name} needs mode "shared"; dropped, the list stays private.`);
+    r.read = "everyone";
+    return;
+  }
+  gap("read", Array.isArray(r.read) ? r.read : []);
+}
+
 /** state.json value -> settings; throws [SettingsError] with the server's wording for the shapes it refuses. */
 export function parseStateConfig(value: Json): StateConfig {
   let cfg: Json = value;
@@ -111,7 +200,7 @@ export function parseStateConfig(value: Json): StateConfig {
   if (cfg === null) cfg = {};
   if (!isObject(cfg)) throw invalid("they must be a JSON object");
   const rules = new Map<string, CollectionRule>();
-  const ignored = Object.keys(cfg).filter((key) => !TOP_KEYS.has(key));
+  const found: Findings = { ignored: Object.keys(cfg).filter((key) => !TOP_KEYS.has(key)), closed: [], writeRefusal: null };
   const cols = cfg.collections;
   if (Array.isArray(cols)) {
     for (const n of cols) {
@@ -119,18 +208,23 @@ export function parseStateConfig(value: Json): StateConfig {
       rules.set(listName(n), { ...UNDECLARED, declared: true });
     }
   } else if (isObject(cols)) {
-    for (const [name, raw] of Object.entries(cols)) rules.set(listName(name), rule(name, raw, ignored));
+    for (const [name, raw] of Object.entries(cols)) rules.set(listName(name), rule(name, raw, found));
   } else if (cols !== undefined && cols !== null) {
     throw invalid("collections must be an object of lists");
   }
+  const signIn = signInOf(cfg.signIn, found);
+  // A wrong `write` word stays a refusal on a page that sends no `signIn`.
+  if (signIn === null && found.writeRefusal !== null) throw found.writeRefusal;
   if (rules.size > MAX_COLLECTIONS) throw invalid(`they declare more than ${MAX_COLLECTIONS} lists`);
   for (const [name, r] of rules) {
     if (r.write === "author" && r.mode !== "shared") throw invalid(`write "author" of list ${name} needs mode "shared"`);
+    peopleRule(name, r, signIn, found.closed);
     if (r.write === "author") r.files = false;
   }
   const max = typeof cfg.maxDocBytes === "number" ? Math.min(65536, Math.max(1024, Math.trunc(cfg.maxDocBytes))) : DEFAULT_DOC_BYTES;
+  const { ignored } = found;
   const more = ignored.length - MAX_IGNORED_NOTICES;
   const notices = ignored.slice(0, MAX_IGNORED_NOTICES).map((key) => `Unknown \`state\` key ${[...key].length > 64 ? `${[...key].slice(0, 64).join("")}…` : key} ignored.`);
   if (more > 0) notices.push(`${more} more unknown \`state\` ${more === 1 ? "key" : "keys"} ignored.`);
-  return { rules, maxDocBytes: max, ignored: notices };
+  return { rules, maxDocBytes: max, signIn, ignored: notices, signInInvalid: found.closed };
 }

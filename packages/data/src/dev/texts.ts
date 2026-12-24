@@ -18,7 +18,7 @@ type OpTextKey =
 export const OP_TEXTS = CORE_TEXTS.ops.texts as Record<OpTextKey, string>;
 export const OP_CODES: readonly string[] = CORE_TEXTS.ops.codes;
 /** Core `limits.json` `opCaps`: per-run caps by trigger (backend `app.lambda.run.*`). */
-export const RUN_CAPS = CORE_LIMITS.opCaps as Record<"entry" | "comment" | "before_write" | "endpoint", Record<OpCapKey, number>>;
+export const RUN_CAPS = CORE_LIMITS.opCaps as Record<"entry" | "comment" | "before_write" | "sign_in" | "endpoint", Record<OpCapKey, number>>;
 
 /** brewpage-app `StateException.kt` (StateCode texts). */
 export const STATE_TEXTS = {
@@ -34,6 +34,8 @@ export const STATE_TEXTS = {
   valueRefused: "This can't be saved in a shared list. Use text and numbers, and link to files instead of embedding them.",
   ownerRequired: "Only the page's owner can do this.",
   accountRequired: "Sign in to BrewPage to save here.",
+  roleRequired: "Your role can't change this list.",
+  signInRefused: "The author of this page has not given you access.",
   filesOff: "This list does not take files.",
   refusedGeneric: "This page could not accept that right now. Please try again.",
 } as const;
@@ -53,6 +55,12 @@ export const BEFORE_WRITE_TEXTS = {
   unsavable: "beforeWrite returned a value this list cannot save: ",
 } as const;
 
+/** brewpage-app `LambdaSignIn.kt` (run history) and `LambdaPublishService.kt` (publish notice). */
+export const SIGN_IN_TEXTS = {
+  badReturn: 'onSignIn must return nothing, { refuse: "text" } or { role: "name" } with a role from signIn.roles (null clears it); the sign-in was refused.',
+  needsSignIn: "onSignIn is saved but does not run: this page has no sign-in. Turn it on with `signIn` in `state`.",
+} as const;
+
 /** brewpage-app `LambdaSiteOps.kt`, `LambdaFetchOps.kt`, `LambdaAccountOps.kt`: refusals outside the core table. */
 export const SERVER_OP_TEXTS = {
   accountType: "type must be html, site, file, json or kv",
@@ -67,6 +75,10 @@ export const DEV_TEXTS = {
   liveReadOnly: "{op} is not available in live mode: it reads the real page and never changes it.",
   noLambda: "No lambda.js in {dir}.",
   stateNotJson: "state.json is not JSON: {reason}",
+  usersNotJson: "users.json is not JSON: {reason}",
+  usersInvalid: "users.json has a mistake: {what}.",
+  noUser: "No user {name} in users.json. Users: {names}.",
+  noSignIn: "This page has no visitor sign-in: add signIn to state.json.",
 } as const;
 
 export const fill = (text: string, vars: Record<string, unknown>): string =>

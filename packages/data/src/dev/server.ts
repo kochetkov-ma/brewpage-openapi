@@ -8,7 +8,7 @@ import { ruleOf } from "./state-config.js";
 import { bucketOf, KEY_RE, LIST_RE } from "./ops.js";
 import { contentTypeOf, instant, item, type Entry } from "./store.js";
 import { STATE_TEXTS, fill } from "./texts.js";
-import { VIEWER_HTML } from "./viewer.js";
+import { SIGN_IN_HTML, VIEWER_HTML } from "./viewer.js";
 
 export interface DevServer {
   /** `http://localhost:<port>/` */
@@ -23,6 +23,7 @@ export const DEV_PATHS = {
   lambda: "/_bp/lambda/v1/",
   viewer: "/_bp/dev/",
   api: "/_bp/dev/api/",
+  signIn: "/_bp/dev/sign-in",
 } as const;
 
 const COOKIE = "bp-dev-v";
@@ -39,19 +40,25 @@ const ACTION: Record<number, string> = { 429: "rate_limited", 403: "unavailable"
 const unavailable = (): DevError => refusal("STATE_UNAVAILABLE", STATE_TEXTS.unavailable);
 const invalid = (part: string, what: string): DevError => refusal("STATE_INVALID", fill(STATE_TEXTS.invalid, { part, what }));
 
-/** Identity cookie value <-> visitor: `v:<name>` anonymous, `m:<name>` signed in, `owner`. */
+/** Identity cookie value <-> visitor: `v:<name>` anonymous, `m:<name>` signed in, `u:<name>` user of users.json (URI-encoded), `owner`. */
 export function identity(value: string | undefined): Who | null {
   if (value === undefined) return null;
   if (value === "owner") return who({ name: "owner", owner: true });
+  const user = /^u:([A-Za-z0-9_.!~*'()%-]{1,480})$/.exec(value);
+  if (user !== null) {
+    try {
+      return who({ user: decodeURIComponent(user[1]) });
+    } catch {
+      return null;
+    }
+  }
   const m = /^([vm]):([A-Za-z0-9_.-]{1,40})$/.exec(value);
   if (m === null) return null;
   return m[1] === "m" ? who({ name: m[2], signedIn: true }) : who(m[2]);
 }
 
-export function identityValue(v: Visitor): string {
-  const w = who(v);
-  return w.owner ? "owner" : `${w.signedIn ? "m" : "v"}:${w.name}`;
-}
+const valueOf = (w: Who): string => (w.owner ? "owner" : w.user ? `u:${encodeURIComponent(w.name)}` : `${w.signedIn ? "m" : "v"}:${w.name}`);
+export const identityValue = (v: Visitor): string => valueOf(who(v));
 
 const cookieOf = (req: IncomingMessage): string | undefined =>
   (req.headers.cookie ?? "").split(";").map((c) => c.trim()).find((c) => c.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1);
@@ -150,6 +157,11 @@ async function handle(project: Project, req: IncomingMessage, res: ServerRespons
     res.end(VIEWER_HTML);
     return;
   }
+  if (path === DEV_PATHS.signIn && project.state.signIn !== null) {
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+    res.end(SIGN_IN_HTML);
+    return;
+  }
   if (path.startsWith("/_bp/dev/api/")) return devApi(project, req, res, path.slice("/_bp/dev/api/".length));
   if (path === "/_bp/state/v1" || path.startsWith("/_bp/state/v1/")) return visitorApi(project, req, res, url);
   if (path.startsWith("/_bp/lambda/")) return lambdaCall(project, req, res, path);
@@ -214,13 +226,28 @@ async function visitorApi(project: Project, req: IncomingMessage, res: ServerRes
     }
     const saved = visitor !== null && [...project.store.lists.values()].some((l) => l.some((e) => e.visitor === visitor.id));
     const ping = { v: 1, visitor: visitor !== null, storageMaxBytes: project.state.maxDocBytes, role, statsEvery: STATS_EVERY, identity: visitor?.signedIn ? "account" : "anonymous", saved };
-    return json(res, 200, JSON.stringify(ping));
+    if (project.state.signIn === null) return json(res, 200, JSON.stringify(ping));
+    const person = project.person(visitor);
+    const pageRole = role === "owner" || person === null ? role : person.role ?? "user";
+    return json(res, 200, JSON.stringify({ ...ping, role: pageRole, signIn: true, user: person === null ? null : { id: person.id, name: person.name } }));
   }
   if (rest === "_session") {
     if (caller?.owner !== true) return fail(res, refusal("STATE_OWNER_REQUIRED", STATE_TEXTS.ownerRequired));
     return json(res, 200, JSON.stringify({ role: "owner", expiresIn: 3600 }));
   }
-  // No sign-in in dev (state.js keeps account UI off locally): a signed-in visitor comes from the viewer's switch.
+  // A `signIn` page: the SDK opens the local picker and signs out here; the picker itself sets the cookie, so no code is exchanged.
+  if (project.state.signIn !== null && (rest === "_account/start" && method === "POST" || rest === "_account" && method === "DELETE")) {
+    if (caller === null) return fail(res, refusal("STATE_COOKIE_REQUIRED", STATE_TEXTS.unavailable));
+    if (method === "POST") {
+      const url = `http://${req.headers.host}${DEV_PATHS.signIn}?return=${encodeURIComponent(String(req.headers["x-bp-return"] ?? "/"))}`;
+      return json(res, 200, JSON.stringify({ url, expiresIn: 1800 }));
+    }
+    setCookie(res, DEFAULT_VISITOR);
+    res.writeHead(204, { "Cross-Origin-Resource-Policy": "same-origin" });
+    res.end();
+    return;
+  }
+  // Without `signIn` a signed-in visitor comes only from the viewer's switch.
   if (rest === "_account" || rest.startsWith("_account/")) return fail(res, unavailable());
   const segments = rest.split("/");
   if (segments.some((s) => s.includes("%"))) return fail(res, invalid("request", "the path holds a percent sign"));
@@ -241,7 +268,7 @@ async function visitorApi(project: Project, req: IncomingMessage, res: ServerRes
   const key = segments[1];
   if (!KEY_RE.test(key)) return fail(res, invalid("entry name", "use 1-128 letters, digits, '.', - or _, not starting with _"));
   if (method === "GET") {
-    const writer = rule.write === "author" ? null : caller?.id;
+    const writer = rule.write === "author" && project.mayRead(list, caller) ? null : caller?.id;
     if (writer === undefined) return fail(res, refusal("STATE_NOT_FOUND", STATE_TEXTS.notFound));
     const found = project.store.find(list, writer, key);
     if (found === undefined) return fail(res, refusal("STATE_NOT_FOUND", STATE_TEXTS.notFound));
@@ -250,8 +277,7 @@ async function visitorApi(project: Project, req: IncomingMessage, res: ServerRes
   if (method !== "PUT" && method !== "DELETE") return fail(res, unavailable());
   if (caller === null) return fail(res, refusal("STATE_COOKIE_REQUIRED", STATE_TEXTS.unavailable));
   if (method === "DELETE") {
-    if (rule.write === "author") return fail(res, refusal("STATE_MODE_FORBIDDEN", STATE_TEXTS.modeForbidden));
-    if (rule.write === "accounts" && !caller.signedIn) return fail(res, refusal("STATE_ACCOUNT_REQUIRED", STATE_TEXTS.accountRequired));
+    project.mayWrite(list, caller);
     if (!project.store.remove(list, (e) => e.visitor === caller.id && e.key === key)) return fail(res, refusal("STATE_NOT_FOUND", STATE_TEXTS.notFound));
     res.writeHead(204, { "Cross-Origin-Resource-Policy": "same-origin" });
     res.end();
@@ -259,8 +285,7 @@ async function visitorApi(project: Project, req: IncomingMessage, res: ServerRes
   }
   // Server StateService.put: names, If-Match, the access decision, then the body.
   const ifMatch = ifMatchOf(req.headers["if-match"]);
-  if (rule.write === "author") return fail(res, refusal("STATE_MODE_FORBIDDEN", STATE_TEXTS.modeForbidden));
-  if (rule.write === "accounts" && !caller.signedIn) return fail(res, refusal("STATE_ACCOUNT_REQUIRED", STATE_TEXTS.accountRequired));
+  project.mayWrite(list, caller);
   const body = await readBody(req, project.state.maxDocBytes);
   if (body === "too_large") return fail(res, refusal("STATE_TOO_LARGE", STATE_TEXTS.tooLarge));
   const raw = parseBody(body);
@@ -292,10 +317,11 @@ function listEntries(project: Project, res: ServerResponse, url: URL, list: stri
   if (cursor !== null && cursor !== "" && !/^\d{1,9}$/.test(cursor)) throw invalid("request", "the cursor is not valid");
   const start = cursor === null || cursor === "" ? 0 : Number(cursor);
   const entries = project.store.lists.get(list) ?? [];
+  const own = caller === null ? [] : entries.filter((e) => e.visitor === caller.id);
   const scoped = owner ? entries
-    : rule.write === "author" ? entries.filter((e) => e.visitor === null)
-      : rule.mode === "shared" ? entries
-        : caller === null ? [] : entries.filter((e) => e.visitor === caller.id);
+    : !project.mayRead(list, caller) ? own
+      : rule.write === "author" ? entries.filter((e) => e.visitor === null)
+        : rule.mode === "shared" ? entries : own;
   const field = order.replace(/^-/, "");
   const key = (e: Entry): number => (field === "updatedAt" ? e.updatedAt : field === "index" ? (e.sortNum ?? Number.NEGATIVE_INFINITY) : e.createdAt);
   const sorted = [...scoped].sort((x, y) => key(x) - key(y) || x.seq - y.seq);
@@ -318,12 +344,9 @@ function stats(project: Project, res: ServerResponse, url: URL, list: string, ca
   const field = raw !== undefined && raw !== "" && (Object.hasOwn(rule.choices, raw) || !/^(null|undefined)$/i.test(raw)) ? raw : null;
   const choices = field === null ? null : rule.declared ? rule.choices[field] : undefined;
   if (field !== null && choices === undefined) throw invalid("request", "countBy works only on a field with declared choices");
-  const entries = project.store.lists.get(list) ?? [];
-  if (!rule.declared) {
-    const own = caller === null ? 0 : entries.filter((e) => e.visitor === caller.id).length;
-    return json(res, 200, JSON.stringify({ count: own, scope: "own" }));
-  }
-  if (field === null || choices === null || choices === undefined) return json(res, 200, JSON.stringify({ count: entries.length, scope: "all" }));
+  const scope = rule.declared && project.mayRead(list, caller) ? "all" : "own";
+  const entries = (project.store.lists.get(list) ?? []).filter((e) => scope === "all" || (caller !== null && e.visitor === caller.id));
+  if (field === null || choices === null || choices === undefined) return json(res, 200, JSON.stringify({ count: entries.length, scope }));
   const counts: Record<string, number> = {};
   for (const c of choices) counts[c] = 0;
   let other = 0;
@@ -333,7 +356,7 @@ function stats(project: Project, res: ServerResponse, url: URL, list: string, ca
     else other++;
   }
   counts.other = other;
-  json(res, 200, JSON.stringify({ count: entries.length, scope: "all", countBy: { field, counts } }));
+  json(res, 200, JSON.stringify({ count: entries.length, scope, countBy: { field, counts } }));
 }
 
 async function lambdaCall(project: Project, req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
@@ -356,7 +379,10 @@ async function devApi(project: Project, req: IncomingMessage, res: ServerRespons
   if (req.method === "GET") {
     switch (route) {
       case "state":
-        return ok({ page: { url: project.pageUrl, kind: project.kind }, handlers: project.handlers, endpoints: project.endpoints, as: identityValue(current.owner ? { name: "owner", owner: true } : { name: current.name, signedIn: current.signedIn }) });
+        return ok({
+          page: { url: project.pageUrl, kind: project.kind }, handlers: project.handlers, endpoints: project.endpoints, as: valueOf(current),
+          ...(project.state.signIn === null ? {} : { signIn: project.state.signIn, users: project.users }),
+        });
       case "entries":
         return ok(Object.fromEntries([...new Set([...project.state.rules.keys(), ...project.store.lists.keys()])].sort().map((l) => [l, (project.store.lists.get(l) ?? []).map(item)])));
       case "comments":
@@ -382,7 +408,7 @@ async function devApi(project: Project, req: IncomingMessage, res: ServerRespons
   } catch {
     return fail(res, invalid("request", "it is not valid JSON"));
   }
-  const as = input.as === undefined ? current : who(input.as as Visitor);
+  const as = input.as === undefined ? current : project.caller(input.as as Visitor);
   switch (route) {
     case "entry": {
       const key = typeof input.key === "string" && input.key !== "" ? input.key : Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"[b % 62]).join("");
@@ -399,10 +425,21 @@ async function devApi(project: Project, req: IncomingMessage, res: ServerRespons
       return ok(await project.call(String(input.name ?? ""), Buffer.from(JSON.stringify(input.body ?? null), "utf8"), as));
     case "as": {
       const v = input.visitor;
+      if (typeof v === "object" && v !== null && !Array.isArray(v) && typeof v.user === "string") {
+        const user = valueOf(project.caller({ user: v.user }));
+        setCookie(res, user);
+        return ok({ as: user });
+      }
       const value = typeof v === "string" || (typeof v === "object" && v !== null && !Array.isArray(v) && typeof v.name === "string") ? identityValue(v as Visitor) : "";
       if (identity(value) === null) return fail(res, invalid("request", "visitor must be a name of 1-40 letters, digits, ., _ or -"));
       setCookie(res, value);
       return ok({ as: value });
+    }
+    // The picker's one call: `who`, then `onSignIn`; a refusal leaves this browser as it was.
+    case "sign-in": {
+      const person = await project.signIn(String(input.user ?? ""), current);
+      setCookie(res, valueOf(who({ user: person.name })));
+      return ok({ user: { id: person.id, name: person.name }, role: person.role ?? "user" });
     }
     case "reset":
       project.store.reset();

@@ -95,6 +95,11 @@
           ]
         },
         {
+          "name": "user",
+          "kind": "getter",
+          "type": "object"
+        },
+        {
           "name": "identity",
           "kind": "getter",
           "type": "string"
@@ -361,6 +366,11 @@
           ]
         },
         {
+          "name": "user",
+          "kind": "value",
+          "type": "object"
+        },
+        {
           "name": "identity",
           "kind": "value",
           "type": "undefined"
@@ -597,6 +607,8 @@
     "quota",
     "rate_limited",
     "refused",
+    "role_required",
+    "sign_in_refused",
     "timeout",
     "too_large",
     "unavailable",

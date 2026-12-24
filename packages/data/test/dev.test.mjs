@@ -277,6 +277,7 @@ test('GIVEN a site folder WHEN an endpoint lists, reads and writes members THEN 
 test('GIVEN beforeWrite calling a write, fetch, notify and site op WHEN a visitor saves THEN each call is refused not_allowed and the save goes on', async (t) => {
   const dev = await open(t, {
     source: "export async function beforeWrite(event, bp) { for (const f of [() => bp.data.set('l', 'k', 1), () => fetch('https://api.example.com/'), () => bp.notify.owner({ title: 't', text: 'x' }), () => bp.site.list(), () => bp.data.get('l', 'k')]) { try { await f(); } catch (e) {} } }",
+    limits: { before_write: { wallMs: 10000 } },
   });
   const saved = await dev.entry('notes', { text: 'hi' }, { key: 'n1' });
   assert.deepEqual(

@@ -3,7 +3,8 @@
 /** Why `state()` resolved `null`. */
 export type Reason = "unavailable" | "needs_subdomain" | "embedded";
 
-export type Role = "owner" | "visitor";
+/** On a page with its own sign-in also `user` or a role name of its `signIn.roles`. */
+export type Role = "owner" | "visitor" | (string & {});
 
 export type StateErrorCode =
   | "account_required"
@@ -21,6 +22,8 @@ export type StateErrorCode =
   | "quota"
   | "rate_limited"
   | "refused"
+  | "role_required"
+  | "sign_in_refused"
   | "timeout"
   | "too_large"
   | "unavailable"
@@ -115,6 +118,8 @@ export interface State {
   readonly role: Role;
   /** `fn(role)` at once, then once per change. */
   onRole(fn: (role: string) => void): void;
+  /** Who is signed in on a page with its own sign-in, else `null`; compare people by `id`, names are not unique. */
+  readonly user: PageUser | null;
   /** BrewPage sign-in on this page; `undefined` while it is unavailable here. */
   readonly identity: Identity | undefined;
   /** This visitor holds an entry or file on this page. */
@@ -133,7 +138,12 @@ export interface State {
   claimAnonymous(opts: { keep: "browser" | "account" }): Promise<{ moved: number }>;
 }
 
-export type Identity = "anonymous" | "account";
+export interface PageUser {
+  readonly id: string;
+  readonly name: string;
+}
+
+export type Identity ="anonymous" | "account";
 
 export interface AccountClaim {
   entries: number;
@@ -147,6 +157,7 @@ export type SignInResult = { blocked: false } | { blocked: true; url: string };
 /** Stand-in on `file:` and loopback addresses: data stays in the browser. */
 export interface LocalState extends State {
   readonly local: boolean;
+  readonly user: null;
   /** No BrewPage sign-in here: always `undefined`. */
   readonly identity: undefined;
   /** Rejects `unavailable`, like `signIn` and `signOut`. */

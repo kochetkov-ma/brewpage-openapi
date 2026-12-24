@@ -98,15 +98,17 @@ export async function publish(options: PublishOptions = {}): Promise<{ link: str
   const env = options.env ?? process.env;
   const out = options.out ?? ((line: string) => process.stdout.write(`${line}\n`));
   const base = baseUrl(env.BREWPAGE_URL);
-  const { members } = readMembers(dir);
+  let { members } = readMembers(dir);
   if (!members.has("index.html")) throw new CliError(EXIT.USAGE, `No index.html in ${dir}.`);
   const lambda = readOptional(join(dir, "lambda.js"));
   const state = readOptional(join(dir, "state.json"));
   // The same checks as `dev` and the server's publish: lambda.js on the engine, state.json by the settings rules.
   if (lambda !== null || state !== null) {
-    const project = await createProject({ dir, source: lambda ?? "export function onEntry() {}" }).catch((e: Error) => {
+    const project = await createProject({ dir, source: lambda ?? "export function onEntry() {}", users: [] }).catch((e: Error) => {
       throw new CliError(EXIT.REFUSED, e.message);
     });
+    // Fake users of a `signIn` page stay here.
+    members = readMembers(dir, project.state.signIn !== null).members;
     project.close();
   }
   const given = await ownerToken(env, options.tokenFile);

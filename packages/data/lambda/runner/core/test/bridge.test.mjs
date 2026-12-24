@@ -101,6 +101,8 @@ const TRIGGERS = [
     { outcome: "threw", result: null, error: "TypeError: lambda.js has no onComment handler.", logs: [] }],
   ["before_write", "export function beforeWrite(event) { return { value: { ...event.value, email: event.value.email.trim().toLowerCase() } }; }", { value: { email: " Ana@Example.org " } },
     { outcome: "ok", result: { value: { email: "ana@example.org" } }, error: null, logs: [] }],
+  ["sign_in", "export function onSignIn(event) { return event.visitor.name === 'Ana' ? { role: 'teacher' } : { refuse: 'Ask your teacher.' }; }", { visitor: { name: "Ana" } },
+    { outcome: "ok", result: { role: "teacher" }, error: null, logs: [] }],
   ["endpoint", "export const endpoints = { other() {} };", { body: null },
     { outcome: "threw", result: null, error: "TypeError: lambda.js has no endpoint go in export const endpoints.", logs: [] }],
 ];
@@ -115,6 +117,7 @@ for (const [trigger, source, event, expected] of TRIGGERS) {
 // Publish check (A1, A2, S-10): exports or the exact refusal with its position.
 const CHECKS = [
   ["export function onEntry() {}\nexport const beforeWrite = async () => {};\nexport const endpoints = { book() {}, cancel_2: async () => {} };", { exports: { handlers: ["onEntry", "beforeWrite"], endpoints: ["book", "cancel_2"] } }],
+  ["export function onSignIn() {}", { exports: { handlers: ["onSignIn"], endpoints: [] } }],
   ["export const x = ;", { syntaxError: { message: "unexpected token in expression: ';'", line: 1, column: 18 } }],
   ["export function onEntry() {}\n\nthrow new Error('top');", { error: { outcome: "threw", name: "Error", message: "top", stack: "    at <anonymous> (lambda.js:3:11)\n", line: 3, column: 11 } }],
   ["export const endpoints = { a() {}, b() {}, c() {} };", { error: { outcome: "threw", name: "TypeError", message: "endpoints has 3 keys; at most 2 are allowed.", stack: "", line: null, column: null } }],
@@ -144,7 +147,7 @@ test("GIVEN malformed run requests WHEN a run starts THEN each is refused as a p
     refusals,
     [
       "TypeError: source must be a string",
-      "TypeError: trigger must be one of entry, comment, before_write, endpoint",
+      "TypeError: trigger must be one of entry, comment, before_write, sign_in, endpoint",
       "TypeError: endpoint entry must be an endpoint name",
       "TypeError: entry for entry must be onEntry",
       "TypeError: limits.ticks must be a non-negative integer",

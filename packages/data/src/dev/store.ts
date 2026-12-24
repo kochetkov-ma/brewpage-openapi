@@ -72,7 +72,7 @@ export function excludedReason(path: string): string | null {
 }
 
 /** Folder files that publish as members, with their bytes, and the files left out with why. */
-export function readMembers(dir: string): { members: Map<string, Buffer>; excluded: { path: string; reason: string }[] } {
+export function readMembers(dir: string, signIn = false): { members: Map<string, Buffer>; excluded: { path: string; reason: string }[] } {
   const out = new Map<string, Buffer>();
   const excluded: { path: string; reason: string }[] = [];
   const walk = (at: string): void => {
@@ -86,7 +86,8 @@ export function readMembers(dir: string): { members: Map<string, Buffer>; exclud
     for (const e of entries) {
       const full = join(at, e.name);
       const path = relative(dir, full).split(sep).join("/");
-      const reason = excludedReason(path);
+      // A page without `signIn` may have a users.json of its own.
+      const reason = signIn && path === "users.json" ? "users of the local sign-in, never published" : excludedReason(path);
       if (reason !== null) {
         excluded.push({ path: e.isDirectory() ? `${path}/` : path, reason });
         continue;
@@ -111,6 +112,12 @@ interface Saved {
   notices: Notice[];
   site: Record<string, string>;
   seq: number;
+  users?: Record<string, SignedUser>;
+}
+
+/** A fake user who signed in here; `role` only when `onSignIn` gave or cleared one, else the role of users.json counts. */
+export interface SignedUser {
+  role?: string | null;
 }
 
 export class Store {
@@ -118,6 +125,7 @@ export class Store {
   comments: (Comment & { removed: boolean })[] = [];
   notices: Notice[] = [];
   site = new Map<string, Buffer>();
+  users = new Map<string, SignedUser>();
   #seq = 0;
   #clock = 0;
 
@@ -143,6 +151,7 @@ export class Store {
     this.comments = saved.comments ?? [];
     this.notices = saved.notices ?? [];
     for (const [path, body] of Object.entries(saved.site ?? {})) this.site.set(path, Buffer.from(body, "utf8"));
+    this.users = new Map(Object.entries(saved.users ?? {}));
     this.#seq = saved.seq ?? 0;
   }
 
@@ -156,6 +165,7 @@ export class Store {
       notices: this.notices,
       site: Object.fromEntries(written.map(([p, b]) => [p, b.toString("utf8")])),
       seq: this.#seq,
+      users: Object.fromEntries(this.users),
     };
     mkdirSync(dirname(this.file), { recursive: true });
     writeFileSync(`${this.file}.tmp`, JSON.stringify(saved));
@@ -173,6 +183,16 @@ export class Store {
     this.comments = [];
     this.notices = [];
     this.site = new Map(this.initialSite);
+    this.users.clear();
+    this.save();
+  }
+
+  /** Keeps a signed-in user and moves the guest's entries to them; one same list and key on both sides = nothing moves (server). */
+  signIn(name: string, user: SignedUser, from: string | null, to: string): void {
+    this.users.set(name, user);
+    const all = [...this.lists].flatMap(([list, entries]) => entries.map((e) => ({ list, e })));
+    const own = all.filter(({ e }) => from !== null && e.visitor === from);
+    if (!own.some(({ list, e }) => this.find(list, to, e.key) !== undefined)) for (const { e } of own) Object.assign(e, { visitor: to, signedIn: true });
     this.save();
   }
 

@@ -83,7 +83,7 @@ export function useRole(): Ref<Role> {
     (current) => {
       if (!current) return;
       current.onRole((next) => {
-        if (live) role.value = next === "owner" ? "owner" : "visitor";
+        if (live) role.value = next;
       });
     },
     { immediate: true },

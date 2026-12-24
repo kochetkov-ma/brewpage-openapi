@@ -3,14 +3,19 @@
 import { randomBytes } from "node:crypto";
 import type { Json, LogLine } from "./core.js";
 import type { AccountPublication, FetchStubs, LiveSource } from "./ops.js";
-import { createProject, DevError, parseBody, who, type Run, type Visitor } from "./project.js";
+import type { Person } from "./access.js";
+import { createProject, DevError, parseBody, type Run, type Visitor } from "./project.js";
 import { startServer, type DevServer } from "./server.js";
 import { item, type Comment, type Item, type Notice } from "./store.js";
+import { SIGN_IN_TEXTS } from "./texts.js";
+import type { FakeUser } from "./users.js";
 
 export type { Json, LogLine, Outcome, RunError, Trigger } from "./core.js";
 export type { AccountPublication, CallRecord, FetchRequest, FetchStub, FetchStubs } from "./ops.js";
 export type { Comment, Item, Notice, NoticeChannel } from "./store.js";
 export type { DevServer } from "./server.js";
+export type { Person } from "./access.js";
+export type { FakeUser } from "./users.js";
 export { DevError, type Run, type Visitor } from "./project.js";
 
 export interface DevOptions {
@@ -20,6 +25,8 @@ export interface DevOptions {
   source?: string;
   /** state.json value instead of `<dir>/state.json` (absent = {}). */
   state?: Json;
+  /** Fake users of a page with `signIn` instead of `<dir>/users.json` (no file = Ann, Ben and Cleo). */
+  users?: FakeUser[];
   /** "site" when the folder has more than index.html, else "html"; bp.site.write needs a site. */
   kind?: "html" | "site";
   /** The page address handlers see in event.page.url (default http://localhost:8787/; listen() sets its own). */
@@ -53,8 +60,10 @@ export interface Dev {
   notices(): Notice[];
   runs(): Run[];
   logs(): LogLine[];
-  /** Sets the default visitor of later calls. */
+  /** Sets the default visitor of later calls; `{ user: "Ann" }` is a user of the page at once, without `who` and `onSignIn`. */
   as(visitor: Visitor): Dev;
+  /** The default visitor signs in as this user of users.json: `who`, then `onSignIn`; a DevError when refused or closed. */
+  signIn(user: string): Promise<Person>;
   /** Empty store, comments, notices and runs; site files back to the folder's. */
   reset(): Promise<void>;
   /** Serves the page, the visitor API, endpoints and the viewer on localhost (0 = any free port). */
@@ -81,22 +90,27 @@ export async function createDev(options: DevOptions = {}): Promise<Dev> {
   const dev: Dev = {
     handlers: project.handlers,
     endpoints: project.endpoints,
-    warnings: [...project.state.ignored.map((n) => `notice state-config-ignored: ${n}`), ...(project.handlers.includes("onComment") ? [COMMENTS_NOTE] : [])],
+    warnings: [
+      ...project.state.ignored.map((n) => `notice state-config-ignored: ${n}`),
+      ...project.state.signInInvalid.map((n) => `notice sign-in-invalid: ${n}`),
+      ...(project.handlers.includes("onSignIn") && project.state.signIn === null ? [`notice lambda-needs-sign-in: ${SIGN_IN_TEXTS.needsSignIn}`] : []),
+      ...(project.handlers.includes("onComment") ? [COMMENTS_NOTE] : []),
+    ],
     async entry(list, value, opts = {}) {
       const text = JSON.stringify(value);
       if (text === undefined) throw new DevError("invalid_argument", "The request has a mistake: it is not valid JSON. Nothing was changed.", 400, "STATE_INVALID");
-      const saved = await project.save(list, opts.key ?? random62(16), parseBody(Buffer.from(text, "utf8")), who(opts.as ?? current));
+      const saved = await project.save(list, opts.key ?? random62(16), parseBody(Buffer.from(text, "utf8")), project.caller(opts.as ?? current));
       await saved.after;
       return { id: saved.entry.id, key: saved.entry.key, version: saved.entry.version };
     },
     async comment(text, opts = {}) {
-      const base = who(opts.as ?? current);
+      const base = project.caller(opts.as ?? current);
       const { comment, after } = await project.comment(text, opts.member === true ? { ...base, signedIn: true } : base, opts.parentId ?? null);
       await after;
       return comment;
     },
     async call(name, body = null, opts = {}) {
-      return project.call(name, Buffer.from(JSON.stringify(body) ?? "null", "utf8"), who(opts.as ?? current));
+      return project.call(name, Buffer.from(JSON.stringify(body) ?? "null", "utf8"), project.caller(opts.as ?? current));
     },
     data: {
       list: (list) => [...(project.store.lists.get(list) ?? [])].sort((a, b) => a.seq - b.seq).map(item),
@@ -107,8 +121,14 @@ export async function createDev(options: DevOptions = {}): Promise<Dev> {
     runs: () => [...project.runs()],
     logs: () => project.runs().flatMap((r) => r.logs),
     as(visitor) {
+      project.caller(visitor);
       current = visitor;
       return dev;
+    },
+    async signIn(user) {
+      const person = await project.signIn(user, project.caller(current));
+      current = { user };
+      return person;
     },
     async reset() {
       project.store.reset();

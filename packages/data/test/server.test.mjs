@@ -82,6 +82,7 @@ const ROWS = [
   ['a save into an author list', [], { method: 'PUT', path: '/_bp/state/v1/menu/k1', body: '{}', cookie: V }, { status: 403, location: null, cookie: null, etag: null, body: err(403, 'Forbidden', 'STATE_MODE_FORBIDDEN', "Only the page's author can change this list.") }],
   ['a body with a byte order mark', [], { method: 'PUT', path: '/_bp/state/v1/notes/k1', body: '﻿{}', cookie: V }, { status: 400, location: null, cookie: null, etag: null, body: err(400, 'Bad Request', 'STATE_INVALID', 'The request has a mistake: it starts with a byte order mark. Nothing was changed.') }],
   ['a save beforeWrite refuses', [], { method: 'PUT', path: '/_bp/state/v1/guarded/k1', body: '{"no":true}', cookie: V }, { status: 422, location: null, cookie: null, etag: null, body: err(422, 'Unprocessable Entity', 'STATE_REFUSED', 'No thanks.') }],
+  ["the owner's own save beforeWrite refuses", [], { method: 'PUT', path: '/_bp/state/v1/guarded/k1', body: '{"no":true}', cookie: 'owner' }, { status: 422, location: null, cookie: null, etag: null, body: err(422, 'Unprocessable Entity', 'STATE_REFUSED', 'No thanks.') }],
   ['a stale If-Match', [{ method: 'PUT', path: '/_bp/state/v1/notes/k1', body: '1', cookie: V }], { method: 'PUT', path: '/_bp/state/v1/notes/k1', body: '2', cookie: V, headers: { 'If-Match': '"7"' } }, { status: 409, location: null, cookie: null, etag: null, body: err(409, 'Conflict', 'STATE_CONFLICT', 'This entry changed since you read it. Read it again, then save.') }],
   ['own entries of a private list', [{ method: 'PUT', path: '/_bp/state/v1/notes/k1', body: '{"text":5.0}', cookie: V }, { method: 'PUT', path: '/_bp/state/v1/notes/k2', body: '{}', cookie: 'v:visitor-2' }], { path: '/_bp/state/v1/notes', cookie: V }, { status: 200, location: null, cookie: null, etag: null, body: { items: [{ key: 'k1', id: '<id>', value: { text: 5 }, version: 1, mine: true, createdAt: '<t>', updatedAt: '<t>' }], next: null } }],
   ['the owner all-view', [{ method: 'PUT', path: '/_bp/state/v1/notes/k1', body: '{}', cookie: V }], { path: '/_bp/state/v1/notes?scope=all', cookie: 'owner' }, { status: 200, location: null, cookie: null, etag: null, body: { items: [{ key: 'k1', id: '<id>', value: {}, version: 1, mine: false, visitor: VID.slice(2, 8), createdAt: '<t>', updatedAt: '<t>' }], next: null, role: 'owner' } }],
@@ -148,11 +149,12 @@ test('GIVEN the viewer JSON API WHEN an assistant saves, comments, calls, switch
   }, 'viewer API');
 });
 
-// state.js keeps sign-in off on ?bp-local=dev: no sign-in route answers; only the viewer switch sets who the page is.
+// A page without `signIn`: no sign-in route answers; only the viewer switch sets who the page is.
 const SWITCH_ROWS = [
   ['the page starts a sign-in', { method: 'POST', path: '/_bp/state/v1/_account/start', cookie: V, headers: { 'X-BP-Return': '/' } }, { status: 404, code: 'STATE_UNAVAILABLE' }],
   ['the page exchanges a sign-in code', { method: 'POST', path: '/_bp/state/v1/_account', cookie: V, headers: { 'X-BP-Code': 'x'.repeat(43) } }, { status: 404, code: 'STATE_UNAVAILABLE' }],
   ['the page claims progress', { method: 'POST', path: '/_bp/state/v1/_account/claim', cookie: V }, { status: 404, code: 'STATE_UNAVAILABLE' }],
+  ['a browser opens the picker', { path: '/_bp/dev/sign-in', page: false }, { status: 404, code: 'STATE_UNAVAILABLE' }],
   ['a browser opens the old sign-in page', { path: '/_bp/dev/signin?return=%2F', page: false }, { status: 404, code: 'STATE_UNAVAILABLE' }],
 ];
 for (const [name, request, expected] of SWITCH_ROWS) {
@@ -179,7 +181,7 @@ test('GIVEN the viewer visitor switch WHEN it picks a signed-in visitor, then th
 });
 
 test('GIVEN the dev paths for F1 WHEN read THEN they are the published page paths of spec 05', () => {
-  assert.deepEqual(DEV_PATHS, { state: '/_bp/state/v1', lambda: '/_bp/lambda/v1/', viewer: '/_bp/dev/', api: '/_bp/dev/api/' }, 'F1 targets these same-origin paths');
+  assert.deepEqual(DEV_PATHS, { state: '/_bp/state/v1', lambda: '/_bp/lambda/v1/', viewer: '/_bp/dev/', api: '/_bp/dev/api/', signIn: '/_bp/dev/sign-in' }, 'F1 targets these same-origin paths');
 });
 
 test('GIVEN the synced core WHEN the dev runtime texts and caps are read THEN they are the core tables, never a copy', () => {
