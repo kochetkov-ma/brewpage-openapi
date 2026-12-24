@@ -4,6 +4,7 @@ import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { createServer, type ServerOptions } from "../src/tools.js";
 import { toolAuthority } from "../src/compact/auth.js";
 import type { ApiAnswer, ToolAnswer } from "../src/compact/context.js";
+import { OWNER_KEY_HELP } from "../src/compact/guidance.js";
 import { LINKS_GUIDE } from "../src/guides/links.js";
 import { withGuideReference } from "../src/guides/reference.js";
 
@@ -639,6 +640,13 @@ test("Settings, domains and Page data take a browser link as the target and stil
     { name: "a management link is never asked for as manageUrl by domains, which takes none", tool: "domains", args: { action: "get", link: manageUrl }, answers: [],
       expected: { calls: [], isError: true, text: "Failed to get custom domain (refused): A management link does not identify the profile that holds the hostname.\n" +
         "Next: Connect the owning account or supply an ownerToken held by its profile." } },
+    ...[["the new backend", `Not the owner: this X-Owner-Token did not create it. ${OWNER_KEY_HELP}`,
+      "Not the owner: this ownerToken did not create it. Connect the owning account or supply an ownerToken held by its profile."],
+    ["the old backend", "Not the owner: send the X-Owner-Token used to create it.", "Not the owner: send the ownerToken used to create it."]].map(([backend, message, shown]) => ({
+      name: `domains with a wrong token never asks for a management link, ${backend}`, tool: "domains", args: { action: "get", ...target },
+      answers: [Response.json({ code: "OWNER_AUTHORIZATION_FAILED", message }, { status: 403 })],
+      expected: { calls: [{ method: "GET", url: `/api/publications/html/public/${id}/domain`, body: undefined, proof: owner, ifMatch: null }],
+        isError: true, text: `get custom domain: HTTP 403 · OWNER_AUTHORIZATION_FAILED · ${shown}` } })),
     { name: "link mixed with an id", tool: "publication_settings", args: { link: pageLink, id, ownerToken, listed: false }, answers: [],
       expected: { calls: [], isError: true, text: "Failed to change publication settings (refused): `link` names the publication by itself.\n" +
         "Next: Send link alone (add password or owner proof when needed), or kind, namespace and id without link. Unsure? get_guide topic=links." } },

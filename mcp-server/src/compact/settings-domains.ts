@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { bridgeOutcomeUnknown, isClientAbort, type ApiAnswer, type BridgeInputs, type CompactContext, type OwnerProof, type PublicationKind, type Refusal, type Target } from "./context.js";
+import { OWNER_KEY_HELP } from "./guidance.js";
 // Functions only: secret.js imports this module too, so no value of it may run at load time here.
 import { secretItemAnswer, selectSecret } from "./secret.js";
 import { KV_NAMESPACE_NEEDED } from "./target-tolerance.js";
@@ -495,7 +496,7 @@ function registerDomains(context: CompactContext) {
     const result = (answer: ApiAnswer) => {
       if (!answer.ok) {
         const next = answer.status === 429 && action === "check" ? "\nRead the status with domains(action=get) after Retry-After." : "";
-        return context.text(`${action} custom domain: ${apiError(answer)}${next}`, true);
+        return context.text(`${action} custom domain: ${apiError(answer).replace(OWNER_KEY_HELP, MANAGE_LINK_NO_PROFILE.next)}${next}`, true);
       }
       if (answer.status !== 204) return context.text(JSON.stringify(answer.data));
       return context.text(action === "detach"

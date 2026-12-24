@@ -13,9 +13,12 @@ export const fixableMiss = (data: unknown): boolean => {
 /** True for a tool error and for a guided answer: the call did not do what it asked. */
 export const notDoneOrFailed = (answer: ToolAnswer): boolean => answer.isError === true || answer.structuredContent?.done === false;
 
+const OWNER_KEYS = "X-Owner-Token (ownerToken from the create answer) or X-Manage-Key (the part after #k= in manageUrl)";
+/** The backend's step after a missing or wrong owner proof; an operation that takes no management link replaces it. */
+export const OWNER_KEY_HELP = `Send ${OWNER_KEYS}. Have neither? Ask the user for the management link.`;
 /** Backend refusals name HTTP headers; a tool caller has fields. */
 const HEADER_FIELDS = [
-  ["X-Owner-Token (ownerToken from the create answer) or X-Manage-Key (the part after #k= in manageUrl)", "ownerToken (from the create answer) or manageUrl"],
+  [OWNER_KEYS, "ownerToken (from the create answer) or manageUrl"],
   ["X-Owner-Token header", "ownerToken"], ["X-Owner-Token", "ownerToken"], ["X-Manage-Key", "manageUrl"], ["X-Password header", "password"], ["X-Password", "password"],
 ] as const;
 export const inFields = (text: string): string => HEADER_FIELDS.reduce((line, [header, field]) => line.replaceAll(header, field), text);
