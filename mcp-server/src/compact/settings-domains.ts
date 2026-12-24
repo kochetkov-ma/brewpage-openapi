@@ -151,8 +151,7 @@ const ordinaryFields = {
     "with a letter; null removes it. Needs a profile token, or an owner token added to a free BrewPage profile"),
   state: z.record(z.string(), z.unknown()).nullable().optional().describe("{} enables Page data, named rules merge " +
     "(e.g. {\"collections\":{\"answers\":{\"maxDocsPerVisitor\":5}}}), null disables and keeps entries. " +
-    "Visitor sign-in with roles, in a BrewPage profile: {\"signIn\":{\"roles\":[\"teacher\",\"student\"]},\"collections\":{\"grades\":{\"mode\":\"shared\",\"write\":[\"teacher\"],\"read\":[\"teacher\",\"student\"]}}}; " +
-    "signIn replaces the earlier one whole, null turns it off and keeps its people. Unsure? get_guide topic=page-data"),
+    "signIn sets visitor sign-in with roles and replaces the earlier one whole, null turns it off and keeps its people. Unsure? get_guide topic=page-data"),
   tags: z.array(z.string()).optional().describe("Your private tags, replacing the set; [] clears. Up to 10, 1-32 characters, no commas, " +
     "saved lowercase. Needs a profile publication"),
   comments: z.enum(["off", "signed_in", "everyone"]).nullable().optional().describe("Who may comment on a page, site, file or JSON: off, " +
@@ -315,7 +314,8 @@ function registerSettings(context: CompactContext) {
     title: "Change publication settings",
     description: "Hide from gallery and search, same link: `listed:false`. Also badge, title, tags, password, storage, hosting, link name, comments, " +
       "Page data or server code switches on an owned publication. `make_private`, `make_public` and `rotate_link` give a NEW address and the old link " +
-      "stops working: only when the user asks for a private page or a new link; send an action alone. A secret ({\"kind\":\"secret\",\"id\":<ref>} or its manage link) takes title, note and tags only.",
+      "stops working: only when the user asks for a private page or a new link; send an action alone, with owner proof (connected owning account, ownerToken or manageUrl). " +
+      "A public link is not proof: without one ask the user first, do not call. A secret ({\"kind\":\"secret\",\"id\":<ref>} or its manage link) takes title, note and tags only.",
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
     inputSchema: settingsSchema,
     oauthScopes: ["publications:read", "publications:write", "page-data:read", "page-data:write"],

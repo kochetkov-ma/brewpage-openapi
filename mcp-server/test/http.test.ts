@@ -1545,7 +1545,7 @@ test("GET /metrics counts guided calls apart and labels the new failure reasons"
 });
 
 /** sha256 of every served instructions text and tools/list below. 3.14.0 moved it: visitor sign-in settings and people in the Page data tools. */
-const CATALOG_DIGEST_3_14_0 = "835ef96cd4f47134174a8d4f1ed64edbb4bb534ea5d02014b5171afa37441442";
+const CATALOG_DIGEST_3_14_0 = "16cbc748f2953484841102d7fb5cf4be82fe84a0f1b4c87433b6d67ff64a3805";
 
 test("instructions and tools/list stay byte-identical to 3.14.0 for every catalog, address and caller", { timeout: 30_000 }, async (t) => {
   // GIVEN the hosted entry with Anthropic egress and a bridge that verifies one grant, plus the stdio server in process.

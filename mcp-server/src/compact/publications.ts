@@ -861,10 +861,13 @@ const SOURCE_HAS_NO_ENTRIES = "Saved visitor entries (Page data) are never in so
 function registerUpdates(ctx: CompactContext): void {
   ctx.register("update_publication", {
     title: "Replace BrewPage publication content", annotations: DESTRUCTIVE,
-    description: "Replace an existing publication named by its link, its kind and target, or its private manageUrl; needs owner proof (connected owning account, ownerToken or manageUrl). A site update fully replaces its file bundle. File updates fetch a public HTTP(S) URL. KV writes one key. lambda without content or files changes only the server code. A missing publication is never created.",
+    description: "Replace an existing publication named by its link, its kind and target, or its private manageUrl; needs owner proof (connected owning account, ownerToken or manageUrl). A site update fully replaces its file bundle. File updates fetch a public HTTP(S) URL. KV writes one key. lambda without content or files changes only the server code. A missing publication is never created. To change only the title, use `publication_settings`.",
     inputSchema: { ...targetFields, ...materialFields,
       entry: materialFields.entry.describe("Required for sites. Keep the existing entryFile unless changing it."),
-      format: materialFields.format.describe("Omit to keep the saved format. Send html when replacing with HTML.") },
+      format: materialFields.format.describe("Omit to keep the saved format. Send html when replacing with HTML."),
+      state: materialFields.state.describe("Page data settings for HTML-format pages and sites: {} enables with defaults; " +
+        "{\"collections\":{\"answers\":{\"mode\":\"private\"}}} names lists (mode private or shared); signIn sets visitor sign-in with roles; " +
+        "null disables on update. Read get_guide topic=page-data first") },
     oauthScopes: ["publications:write", "page-data:read", "page-data:write"],
   }, async (args, cachedCall) => {
     if (args.link === undefined && selectSecret(ctx, args)) {
