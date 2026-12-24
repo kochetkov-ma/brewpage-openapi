@@ -1662,8 +1662,12 @@ test("A guessed `ttl` is read with a notice, every other unknown field is refuse
   const invalid = (tool: string, text: string) => ({ calls: [], notice: `Input validation error: Invalid arguments for tool ${tool}: ${text}` });
   const HTML_FIELDS = `Fields of kind=html: kind, content, format, verbatim, tags, state, lambda, filename, template, title, domain, ${COMMON}`;
   const rows: Array<{ name: string; tool?: string; args: Record<string, unknown>; expected: { calls: unknown[]; notice: string } }> = [
-    { name: "ttl in days as text", args: { content: "# x", ttl: "7d" }, expected: { calls: [["POST /api/html?ttl=7d&verbatim=true", { content: "# x" }]],
+    { name: "ttl in days as text", args: { content: "# x", ttl: "7" }, expected: { calls: [["POST /api/html?ttl=7&verbatim=true", { content: "# x" }]],
       notice: "`ttl` was read as `ttlDays`. The field is `ttlDays`; `ttl` is for secrets." } },
+    { name: "ttl as a duration beside its kind", args: { kind: "html", content: "# x", ttl: "7d" }, expected: { calls: [["POST /api/html?ttl=7d&verbatim=true", { content: "# x" }]],
+      notice: "`ttl` was read as `ttlDays`. The field is `ttlDays`; `ttl` is for secrets." } },
+    { name: "ttl as a duration without a kind may be a secret", args: { title: "WiFi password", content: "hunter2", ttl: "1h" }, expected: { calls: [],
+      notice: 'Failed to publish (refused): `ttl` is only for kind=secret.\nNext: Use {"kind":"secret","title":"...","text":"..."} to share a password or key.' } },
     { name: "ttl as a number", args: { kind: "json", json: 1, ttl: 7 }, expected: { calls: [["POST /api/json?ttl=7", 1]],
       notice: "`ttl` was read as `ttlDays`. The field is `ttlDays`; `ttl` is for secrets." } },
     { name: "a secret sent without its kind never becomes a page", args: { title: "Wi-Fi", text: "x", ttl: "1d" }, expected: { calls: [],

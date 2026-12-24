@@ -69,9 +69,10 @@ export function settleTarget(args: Record<string, unknown>, manageTarget: (link:
   return { args: settled, notices };
 }
 
-/** `ttl` belongs to secrets; elsewhere it is read as `ttlDays`. Content is never read under another name: agents escape markup in an unlisted field. */
+/** `ttl` is read as `ttlDays` outside secrets; a duration text such as `1h` without `kind` may be a secret, so it stays. Content is never read under another name. */
 export function ttlAlias(args: Record<string, unknown>): { args: Record<string, unknown>; notices: string[] } {
   const { ttl, ...rest } = args;
-  if (ttl === undefined || rest.kind === "secret" || rest.ttlDays !== undefined) return { args, notices: [] };
+  const maybeSecret = rest.kind === "secret" || rest.kind === undefined && typeof ttl === "string" && !/^\s*\d+(?:\.\d+)?\s*$/.test(ttl);
+  if (ttl === undefined || maybeSecret || rest.ttlDays !== undefined) return { args, notices: [] };
   return { args: { ...rest, ttlDays: ttl }, notices: ["`ttl` was read as `ttlDays`. The field is `ttlDays`; `ttl` is for secrets."] };
 }
