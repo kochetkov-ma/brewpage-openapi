@@ -602,7 +602,7 @@ test("Settings, domains and Page data take a browser link as the target and stil
       answers: [Response.json({ code: "PUBLICATION_UNAVAILABLE" }, { status: 404 })],
       expected: { calls: [{ method: "GET", url: resolveUrl, body: undefined, proof: [], ifMatch: null }],
         done: false, text: `Failed to get custom domain: ${MISS}` } },
-    { name: "author entry by link", tool: "write_page_data", args: { link: pageLink, ownerToken, collection: "answers", docs: [{ key: "k1", value: "yes" }] },
+    { name: "author entry by link with its own kind", tool: "write_page_data", args: { link: pageLink, kind: "html", ownerToken, collection: "answers", docs: [{ key: "k1", value: "yes" }] },
       answers: [resolved(), Response.json({ version: 1 })],
       expected: { calls: [{ method: "GET", url: resolveUrl, body: undefined, proof: [], ifMatch: null },
         { method: "PUT", url: `${statePath}/answers/k1`, body: "yes", proof: owner, ifMatch: null }],
