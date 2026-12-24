@@ -29,6 +29,7 @@ The JSON is exported from the BrewPage backend together with the main contract a
 - Errors are `ErrorResponse` with a `STATE_*` code; an endpoint call also answers `LAMBDA_FAILED` or `LAMBDA_TIMEOUT`.
 - Each visitor reads and writes only their own entries unless a list is shared; the page's owner reads them all.
 - A visitor signed in to BrewPage on the page keeps their entries on every device; a list with `write: "accounts"` takes writes only from signed-in visitors (`STATE_ACCOUNT_REQUIRED` otherwise).
+- On a page with visitor sign-in (`signIn` in its settings) the ping also carries `signIn` and `user`, the signed-in person, and `role` is `owner`, the person's role, `user` (no role) or `visitor` (signed out). A list can name the roles that write it (`STATE_ROLE_REQUIRED` for anyone else) and the roles that read all of it; others get only their own entries. `STATE_SIGN_IN_REFUSED` means that the page's author has not let this person in.
 
 ## Operations
 
