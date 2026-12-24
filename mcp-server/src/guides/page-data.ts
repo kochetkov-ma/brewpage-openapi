@@ -30,10 +30,10 @@ export const PAGE_DATA_GUIDE = [
   "  (Brew Lambda, needs a profile; npx brewpage-data@0.4.0 dev): get_guide topic=lambda",
   "3) Sign-in and roles (publish with a profile token): state {\"signIn\":{\"roles\":[\"teacher\",\"student\"],\"newRole\":\"student\"},\"collections\":{",
   "  \"tasks\":{\"mode\":\"shared\",\"write\":[\"teacher\"],\"read\":[\"teacher\",\"student\"]},\"homework\":{\"mode\":\"shared\",\"write\":[\"student\"],\"read\":[\"teacher\"]}}}",
-  "  read needs \"mode\":\"shared\"; others get own entries only. newRole: all who join; teachers: add by email in Manage > Users; \"who\":\"list\" = only people there.",
-  "  Sign in shows by itself (own button: s.signIn()). s.user = {id, name}|null. s.onRole(role => redraw) runs now and on change; s.role =",
+  "  read needs \"mode\":\"shared\"; others get own entries. newRole: people you did not add; teachers: add by email in Manage > Users; \"who\":\"list\" = only people there.",
+  "  Sign in shows by itself (own button: s.signIn()). s.user = {id, name}|null. s.onRole(role => redraw) runs now, on change; s.role =",
   "  \"visitor\" (signed out), \"user\" (no role), a role or \"owner\" (owner gear; c.list({all: true}) = all entries, paged; c.removeById(d.id)).",
-  "  The HTML is public: private text goes in a list with read.",
+  "  HTML is public: private text goes in a list with read.",
   "4) Test locally: open from disk or http(s)://localhost, 127.0.0.1, [::1], *.localhost: bp.state() = local preview, s.local === true,",
   "  console \"[BrewPage] Local preview\"; clear: localStorage.removeItem(\"__bp_state_local\").",
   "  No list rules or sign-in there. ?bp-local=owner, ?bp-local=off.",
@@ -51,8 +51,8 @@ export const PAGE_DATA_GUIDE = [
 export const PAGE_DATA_CALLS = "bp.state() -> s|null (guard it); c=s.col(\"name\"); c.set(key,value) c.get(key) c.remove(key) c.add(value) c.list({order,limit}) c.stats({countBy})";
 /** Compact owner recipe from "### Manage Page data with MCP". */
 export const PAGE_DATA_MCP_GUIDE = [
-  "Send `state` with `publish` or `update_publication`. For settings alone use `publication_settings`",
-  "to merge `state`. Read entries, totals or files with `read_page_data`; write author entries",
+  "Send `state` with `publish` or `update_publication`. Settings alone: `publication_settings`",
+  "merges `state`. Read entries, totals or files with `read_page_data`; write author entries",
   "with `write_page_data`. Use `delete_page_data` with one explicit selector.",
   "People of a `signIn` page: `users:true`, `users:[{email, role}]`, `userId` on these three.",
 ].join("\n") + "\n";
@@ -60,13 +60,12 @@ export const PAGE_DATA_MCP_GUIDE = [
 export const PAGE_DATA_PACKAGES_GUIDE = [
   "### Framework packages",
   "",
-  "`npm i brewpage-data@0.4.0`: wrappers over state.js, same calls and rules. Put the state.js tag in the app's",
+  "`npm i brewpage-data@0.4.0`: wrappers over state.js, same rules. Put the state.js tag in the app's",
   "`index.html` before the bundle; `loadPageData()` adds it when missing.",
-  "Publish the build with `POST /api/sites` and `state`.",
   "`Stats` = `{count, scope, by}` (`by` only with `countBy`); hooks give null until ready.",
   "",
   "  brewpage-data/react      usePageData() -> {state, reason, ready}; useCollection(name) -> Collection|null;",
-  "                           useStats(name, {countBy}) -> Stats|null; useRole() -> \"owner\"|\"visitor\"",
+  "                           useStats(name, {countBy}) -> Stats|null; useRole() -> s.role",
   "  brewpage-data/vue        the same four names, values as refs",
   "  brewpage-data/svelte     stores pageData, stats(name, opts), role",
   "  brewpage-data/angular    injectPageData() -> {state, reason, ready, role} signals; stats(name, opts)",

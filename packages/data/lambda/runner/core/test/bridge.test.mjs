@@ -114,6 +114,30 @@ for (const [trigger, source, event, expected] of TRIGGERS) {
   });
 }
 
+// The host lets in on null and {} only: a return JSON cannot carry must not turn into one of them.
+const SIGN_IN_RETURNS = [
+  ["", null],
+  ["null", null],
+  ["{}", {}],
+  ["{ role: null }", { role: null }],
+  ["NaN", false],
+  ["() => {}", false],
+  ["Symbol('no')", false],
+  ["new Error('no')", false],
+  ["new Map([['refuse', 'no']])", false],
+  ["{ refuse: undefined }", { refuse: false }],
+  ["{ role: NaN }", { role: false }],
+];
+
+test("GIVEN a return of onSignIn WHEN the run ends THEN only nothing and an empty object read as allowed", async () => {
+  const seen = [];
+  for (const [value] of SIGN_IN_RETURNS) {
+    const { done } = await run(`export function onSignIn() { return ${value}; }`, { trigger: "sign_in", event: {} });
+    seen.push([value, done.outcome, done.result]);
+  }
+  assert.deepEqual(seen, SIGN_IN_RETURNS.map(([value, result]) => [value, "ok", result]), "value returned, outcome, result given to the host");
+});
+
 // Publish check (A1, A2, S-10): exports or the exact refusal with its position.
 const CHECKS = [
   ["export function onEntry() {}\nexport const beforeWrite = async () => {};\nexport const endpoints = { book() {}, cancel_2: async () => {} };", { exports: { handlers: ["onEntry", "beforeWrite"], endpoints: ["book", "cancel_2"] } }],
