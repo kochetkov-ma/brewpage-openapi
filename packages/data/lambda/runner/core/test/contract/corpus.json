@@ -1,9 +1,13 @@
 {
-  "about": "Brew Lambda contract corpus (spec 05 'one corpus, two runners', rows I0-I23, B1-B8, P1-P11 of spec 04): server LambdaContractIntegrationTest and brewpage-data test/lambda-contract.test.mjs run every row and must give the same normalized result.",
+  "about": "Brew Lambda contract corpus (spec 05 'one corpus, two runners', rows I0-I23, B1-B8, P1-P11 of spec 04, S1-S7 of visitor sign-in): server LambdaContractIntegrationTest and brewpage-data test/lambda-contract.test.mjs run every row and must give the same normalized result.",
   "rules": {
     "endpoint": "A row's `endpoint` is the body of `async go(req, bp)` in the `probe` template; `lambda` is the whole lambda.js; `repeat` expands {name} to `unit` x `times` in either.",
     "publish": "html page (site when `files` is set) with lambda.js and `state` (default {}), published by a profile; `publishError` = the refusal, then no steps.",
-    "steps": "`call` = POST /_bp/lambda/v1/{call} with `body` (absent = empty); `save` = visitor PUT of `value` under `key` in list `save`; one visitor for every step.",
+    "steps": "`call` = POST /_bp/lambda/v1/{call} with `body` (absent = empty); `save` = visitor PUT of `value` under `key` in list `save`; one visitor for every step without `as`.",
+    "users": "People who may sign in, as users.json holds them: `listed` (default true) = the author added them with `role`; false = a stranger to the page.",
+    "as": "The step runs in that person's own browser: a guest until its `signIn`.",
+    "signIn": "`signIn` = the person of that name signs in; {\"ok\": {\"role\", \"name\"}} as the page is told.",
+    "reads": "`list` = sorted keys the visitor sees; `get` with `key` = that entry's value; `count` with `by` = the counts body; `upload` = a text/plain file of `text`, \"ok\"; `file` = the text of the last file `from` uploaded to that list.",
     "answers": "{\"ok\": <endpoint JSON>} or \"ok\" for a save; {\"error\": {\"status\", \"code\", \"message\"}} with the server code.",
     "runs": "Every run of the page in order: `<trigger>/<handler> <outcome> <first error line or ->`; an outcome listed in the row's `cut` reads `cut -`: which cap comes first is machine time (spec 05 L6) or engine heap layout (I11 chain).",
     "data": "Every entry of the lists named, sorted by key: {key, value, by: visitor | lambda}.",
@@ -337,6 +341,120 @@
       "steps": [{ "save": "notes", "key": "k1", "value": { "n": 1 }, "answer": "ok" }],
       "runs": ["entry/onEntry threw Error: boom"],
       "data": { "notes": [{ "key": "k1", "value": { "n": 1 }, "by": "visitor" }] }
+    },
+    {
+      "id": "S1", "name": "a list only teachers read shows others their own entries, also by key and in counts", "class": "must-block",
+      "endpoint": "return 1;",
+      "state": { "signIn": { "roles": ["teacher", "student"], "newRole": "student" }, "collections": { "grades": { "mode": "shared", "read": ["teacher"], "choices": { "choice": ["a", "b"] } } } },
+      "users": [{ "name": "Ann", "role": "teacher" }, { "name": "Ben", "listed": false }],
+      "steps": [
+        { "as": "Ann", "signIn": "Ann", "answer": { "ok": { "role": "teacher", "name": "Ann" } } },
+        { "as": "Ben", "signIn": "Ben", "answer": { "ok": { "role": "student", "name": "Ben" } } },
+        { "as": "Ann", "save": "grades", "key": "a", "value": { "choice": "a" }, "answer": "ok" },
+        { "as": "Ben", "save": "grades", "key": "b", "value": { "choice": "b" }, "answer": "ok" },
+        { "save": "grades", "key": "g", "value": { "choice": "x" }, "answer": "ok" },
+        { "as": "Ann", "count": "grades", "by": "choice", "answer": { "ok": { "count": 3, "scope": "all", "countBy": { "field": "choice", "counts": { "a": 1, "b": 1, "other": 1 } } } } },
+        { "as": "Ben", "count": "grades", "by": "choice", "answer": { "ok": { "count": 1, "scope": "own", "countBy": { "field": "choice", "counts": { "a": 0, "b": 1, "other": 0 } } } } },
+        { "as": "Ann", "list": "grades", "answer": { "ok": ["a", "b", "g"] } },
+        { "as": "Ben", "list": "grades", "answer": { "ok": ["b"] } },
+        { "list": "grades", "answer": { "ok": ["g"] } },
+        { "as": "Ben", "get": "grades", "key": "a", "answer": { "error": { "status": 404, "code": "STATE_NOT_FOUND", "message": "Not found in this list." } } },
+        { "as": "Ben", "get": "grades", "key": "b", "answer": { "ok": { "choice": "b" } } }
+      ]
+    },
+    {
+      "id": "S2", "name": "a list only teachers write refuses a student by role and a guest by sign-in", "class": "must-block",
+      "endpoint": "return 1;",
+      "state": { "signIn": { "roles": ["teacher", "student"], "newRole": "student" }, "collections": { "news": { "mode": "shared", "write": ["teacher"] } } },
+      "users": [{ "name": "Ann", "role": "teacher" }, { "name": "Ben", "listed": false }],
+      "steps": [
+        { "as": "Ann", "signIn": "Ann", "answer": { "ok": { "role": "teacher", "name": "Ann" } } },
+        { "as": "Ben", "signIn": "Ben", "answer": { "ok": { "role": "student", "name": "Ben" } } },
+        { "as": "Ann", "save": "news", "key": "a", "value": { "n": 1 }, "answer": "ok" },
+        { "as": "Ben", "save": "news", "key": "b", "value": { "n": 2 }, "answer": { "error": { "status": 403, "code": "STATE_ROLE_REQUIRED", "message": "Your role can't change this list." } } },
+        { "save": "news", "key": "g", "value": { "n": 3 }, "answer": { "error": { "status": 403, "code": "STATE_ACCOUNT_REQUIRED", "message": "Sign in to BrewPage to save here." } } },
+        { "as": "Ben", "list": "news", "answer": { "ok": ["a"] } }
+      ],
+      "data": { "news": [{ "key": "a", "value": { "n": 1 }, "by": "visitor" }] }
+    },
+    {
+      "id": "S3", "name": "files of a list with a read rule open for its readers and their uploader only", "class": "must-block",
+      "endpoint": "return 1;",
+      "state": { "signIn": { "roles": ["teacher"] }, "collections": { "work": { "mode": "shared", "read": ["teacher"], "files": true } } },
+      "users": [{ "name": "Ann", "role": "teacher" }, { "name": "Ben", "listed": false }],
+      "steps": [
+        { "as": "Ann", "signIn": "Ann", "answer": { "ok": { "role": "teacher", "name": "Ann" } } },
+        { "as": "Ben", "signIn": "Ben", "answer": { "ok": { "role": "user", "name": "Ben" } } },
+        { "as": "Ann", "upload": "work", "text": "Notes of Ann\n", "answer": "ok" },
+        { "as": "Ben", "upload": "work", "text": "Notes of Ben\n", "answer": "ok" },
+        { "as": "Ann", "file": "work", "from": "Ben", "answer": { "ok": "Notes of Ben\n" } },
+        { "as": "Ben", "file": "work", "from": "Ben", "answer": { "ok": "Notes of Ben\n" } },
+        { "as": "Ben", "file": "work", "from": "Ann", "answer": { "error": { "status": 404, "code": "STATE_UNAVAILABLE", "message": "Saving is not available on this page right now." } } }
+      ]
+    },
+    {
+      "id": "S4", "name": "beforeWrite is told the user, role and name of a signed-in person and nulls for a guest", "class": "must-pass",
+      "lambda": "export function beforeWrite(event) { const v = event.visitor; return { value: [/^v_[0-9a-f]{16}$/.test(v.id), v.signedIn, /^u_[0-9a-f]{16}$/.test(v.user), v.role, v.name] }; }",
+      "state": { "signIn": { "roles": ["teacher"] } },
+      "users": [{ "name": "Ann", "role": "teacher" }],
+      "steps": [
+        { "as": "Ann", "signIn": "Ann", "answer": { "ok": { "role": "teacher", "name": "Ann" } } },
+        { "as": "Ann", "save": "notes", "key": "a", "value": 1, "answer": "ok" },
+        { "save": "notes", "key": "g", "value": 1, "answer": "ok" }
+      ],
+      "runs": ["before_write/beforeWrite ok -", "before_write/beforeWrite ok -"],
+      "data": { "notes": [{ "key": "a", "value": [true, true, true, "teacher", "Ann"], "by": "visitor" }, { "key": "g", "value": [true, false, false, null, null], "by": "visitor" }] }
+    },
+    {
+      "id": "S4", "name": "an endpoint and onEntry are told the same person", "class": "must-pass",
+      "lambda": "const who = (v) => [/^v_[0-9a-f]{16}$/.test(v.id), v.signedIn, /^u_[0-9a-f]{16}$/.test(v.user), v.role, v.name]; export async function onEntry(event, bp) { await bp.data.set('seen', event.entry.key, who(event.visitor)); } export const endpoints = { go(req) { return who(req.visitor); } };",
+      "state": { "signIn": { "roles": ["teacher"] } },
+      "users": [{ "name": "Ann", "role": "teacher" }],
+      "steps": [
+        { "as": "Ann", "signIn": "Ann", "answer": { "ok": { "role": "teacher", "name": "Ann" } } },
+        { "as": "Ann", "call": "go", "answer": { "ok": [true, true, true, "teacher", "Ann"] } },
+        { "call": "go", "answer": { "ok": [true, false, false, null, null] } },
+        { "as": "Ann", "save": "notes", "key": "a", "value": 1, "answer": "ok" }
+      ],
+      "runs": ["endpoint/go ok -", "endpoint/go ok -", "entry/onEntry ok -"],
+      "data": { "seen": [{ "key": "a", "value": [true, true, true, "teacher", "Ann"], "by": "lambda" }] }
+    },
+    {
+      "id": "S5", "name": "onSignIn refuses with the author's text, gives a role or lets in, and knows no id of a new person", "class": "must-pass",
+      "lambda": "export function onSignIn(event) { const v = event.visitor; if (v.name === 'Guest') return { refuse: 'Please use your real name.' }; if (v.name === 'Echo') return { refuse: JSON.stringify([event.type, event.page.type, v.id, v.signedIn, v.user, v.role]) }; if (v.name === 'Ben') return { role: 'teacher' }; }",
+      "state": { "signIn": { "roles": ["teacher", "student"], "newRole": "student" } },
+      "users": [{ "name": "Ann", "role": "teacher" }, { "name": "Ben", "listed": false }, { "name": "Guest", "listed": false }, { "name": "Echo", "listed": false }],
+      "steps": [
+        { "as": "Guest", "signIn": "Guest", "answer": { "error": { "status": 403, "code": "STATE_SIGN_IN_REFUSED", "message": "Please use your real name." } } },
+        { "as": "Echo", "signIn": "Echo", "answer": { "error": { "status": 403, "code": "STATE_SIGN_IN_REFUSED", "message": "[\"sign_in\",\"html\",null,true,null,\"student\"]" } } },
+        { "as": "Ben", "signIn": "Ben", "answer": { "ok": { "role": "teacher", "name": "Ben" } } },
+        { "as": "Ann", "signIn": "Ann", "answer": { "ok": { "role": "teacher", "name": "Ann" } } }
+      ],
+      "runs": ["sign_in/onSignIn ok Refused: Please use your real name.", "sign_in/onSignIn ok Refused: [\"sign_in\",\"html\",null,true,null,\"student\"]", "sign_in/onSignIn ok -", "sign_in/onSignIn ok -"]
+    },
+    {
+      "id": "S6", "name": "onSignIn that throws or names an unknown role closes the sign-in and the guest keeps the entry", "class": "error-shape",
+      "lambda": "export function onSignIn(event) { if (event.visitor.name === 'Cy') return { role: 'admin' }; throw new Error('boom'); }",
+      "state": { "signIn": { "roles": ["teacher"] } },
+      "users": [{ "name": "Ben", "listed": false }, { "name": "Cy", "listed": false }],
+      "steps": [
+        { "as": "Ben", "save": "notes", "key": "k1", "value": { "n": 1 }, "answer": "ok" },
+        { "as": "Ben", "signIn": "Ben", "answer": { "error": { "status": 503, "code": "STATE_UNAVAILABLE", "message": "Saving is not available on this page right now." } } },
+        { "as": "Cy", "signIn": "Cy", "answer": { "error": { "status": 503, "code": "STATE_UNAVAILABLE", "message": "Saving is not available on this page right now." } } },
+        { "as": "Ben", "list": "notes", "answer": { "ok": ["k1"] } }
+      ],
+      "runs": ["sign_in/onSignIn threw Error: boom", "sign_in/onSignIn threw TypeError: onSignIn must return nothing, { refuse: \"text\" } or { role: \"name\" } with a role from signIn.roles (null clears it); the sign-in was refused."]
+    },
+    {
+      "id": "S7", "name": "a page for listed people refuses a stranger before onSignIn runs", "class": "must-block",
+      "lambda": "export function onSignIn() {}",
+      "state": { "signIn": { "who": "list", "roles": ["teacher"] } },
+      "users": [{ "name": "Ann", "role": "teacher" }, { "name": "Ben", "listed": false }],
+      "steps": [
+        { "as": "Ben", "signIn": "Ben", "answer": { "error": { "status": 403, "code": "STATE_SIGN_IN_REFUSED", "message": "The author of this page has not given you access." } } },
+        { "as": "Ann", "signIn": "Ann", "answer": { "ok": { "role": "teacher", "name": "Ann" } } }
+      ],
+      "runs": ["sign_in/onSignIn ok -"]
     }
   ]
 }
