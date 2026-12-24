@@ -143,7 +143,7 @@ export interface PageUser {
   readonly name: string;
 }
 
-export type Identity ="anonymous" | "account";
+export type Identity = "anonymous" | "account";
 
 export interface AccountClaim {
   entries: number;
