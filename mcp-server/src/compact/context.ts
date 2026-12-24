@@ -31,6 +31,10 @@ export interface ToolSpec<Shape extends ToolShape> {
   description: string;
   inputSchema: Shape;
   hidden?: ReadonlyArray<keyof Shape & string>;
+  /** Reads guessed field names before validation; undocumented, each one answered by a notice. */
+  tolerate?: (args: Record<string, unknown>) => { args: Record<string, unknown>; notices: string[] };
+  /** Fields an unknown-field refusal lists for these arguments; default every listed field. */
+  fieldsFor?: (args: Record<string, unknown>) => { of: string; fields: readonly string[] } | undefined;
   oauthScopes?: readonly Scope[];
 }
 export interface ToolAnswer {
@@ -72,12 +76,20 @@ export class SourceTooSlow extends Error {
   }
 }
 
+/** The source answered with this HTTP status instead of the file. */
+export class SourceStatus extends Error {
+  constructor(readonly status: number, detail = "") {
+    super(`Failed to fetch file from URL: ${status}${detail}`);
+  }
+}
+
 /** A size or time refusal in plain words; a self-hosted copy has no account connection to offer. */
 export function sourceRefusal(error: SourceTooLarge | SourceTooSlow, selfHosted: boolean): Refusal {
-  if (error instanceof SourceTooSlow) return { why: error.message, next: "A faster public link or a smaller file can work; the same link can also work later." };
+  if (error instanceof SourceTooSlow) return { why: error.message, next: "A faster public link or a smaller file can work; the same link can also work later.",
+    code: "source_too_slow" };
   const { message, maxMib } = error;
   const video = maxMib < 50 && !selfHosted ? "With a connected BrewPage account and no ownerToken, one video can be up to 50 MiB" : `One video can be up to ${maxMib} MiB`;
-  return { why: message, next: `${video}; any other file up to 5 MiB.` };
+  return { why: message, next: `${video}; any other file up to 5 MiB.`, code: "source_too_large" };
 }
 
 export function isClientAbort(error: unknown): boolean {
@@ -184,7 +196,7 @@ export interface CompactContext {
   accountOrigin: string;
   accountActionUrl(input: string): string | undefined;
   resolveNamespace(namespace?: string): string | undefined;
-  siteForm(files: Array<{ path: string; content: string }>, stateText?: string, lambdaText?: string): FormData;
+  siteForm(files: Array<{ path: string; content: string | Uint8Array<ArrayBuffer> }>, stateText?: string, lambdaText?: string): FormData;
   readPart(value: string, offset?: number): { header: string[]; part: string } | { refusal: Refusal };
   api(method: string, path: string, body?: unknown, headers?: Record<string, string>, responseType?: "json" | "text"): Promise<ApiAnswer>;
   raw(path: string, options: RequestInit): Promise<Response>;

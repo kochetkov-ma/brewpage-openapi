@@ -48,12 +48,16 @@ export const TARGET_NEXT = `Send the browser address as link, or kind, namespace
 export interface ResolvedLink extends Target { link: string; passwordRequired: boolean; path?: string; linkPassword?: string }
 interface LinkArgs { link?: string; kind?: string; namespace?: string; id?: string; manageUrl?: string }
 
-/** Refusal when `link` comes with kind secret or another target field. */
+/** Refusal when `link` comes with kind secret or another target field; a `kind` is compared once the link is resolved. */
 export function linkConflict(args: LinkArgs): Refusal | undefined {
   if (args.link === undefined) return;
   if (args.kind === "secret") return SECRET_BY_LINK;
-  if ([args.kind, args.namespace, args.id, args.manageUrl].some((value) => value !== undefined)) return LINK_MIXED;
+  if ([args.namespace, args.id, args.manageUrl].some((value) => value !== undefined)) return LINK_MIXED;
 }
+
+/** Refusal when a `kind` beside `link` is not what the link opens. */
+export const linkKindConflict = (sent: string | undefined, { kind }: ResolvedLink): Refusal | undefined =>
+  sent === undefined || sent === kind ? undefined : LINK_MIXED;
 
 function record(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : {};

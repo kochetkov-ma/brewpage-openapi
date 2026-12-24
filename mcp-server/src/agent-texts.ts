@@ -54,7 +54,7 @@ const TEXTS: Partial<Record<CompactToolName, ToolTexts>> = {
   publish: {
     description: "Creates a page, site, file, JSON document or KV store and returns its link. Without a BrewPage account the page is always link-only: anyone with the link can open it, " +
       "and it is not in the gallery or search, even with public:true; a connected BrewPage account lists an eligible public page. " +
-      "HTML or Markdown: content. Site: {\"kind\":\"site\",\"files\":[{\"path\":\"index.html\",\"content\":\"<h1>Hi</h1>\"}]}. File: kind=file with url. JSON: kind=json with json. KV: kind=kv with key and value. " +
+      "HTML or Markdown: content. Site: {\"kind\":\"site\",\"files\":[{\"path\":\"index.html\",\"content\":\"<h1>Hi</h1>\"}]}; an image or font there is base64 with encoding base64. File: kind=file with url. JSON: kind=json with json. KV: kind=kv with key and value. " +
       "The title of an HTML page comes from its <title>. `state` saves what visitors enter. " +
       "One-time secret: {\"kind\":\"secret\",\"title\":\"...\",\"text\":\"...\"} gives a private link that stops working after maxViews openings. " +
       "A page made without an account also returns its private ownerToken and manageUrl.",

@@ -1,12 +1,13 @@
 import { z } from "zod";
 import { PUBLICATION_SEGMENTS as SEGMENTS, validatedAccountManagementUrl } from "./account-url.js";
 import { bridgeOutcomeUnknown } from "./auth.js";
-import { isClientAbort, sourceRefusal, SourceTooLarge, SourceTooSlow, type ApiAnswer, type BridgeInputs, type CompactContext, type PublicationKind, type Refusal, type Target } from "./context.js";
+import { isClientAbort, sourceRefusal, SourceStatus, SourceTooLarge, SourceTooSlow, type ApiAnswer, type BridgeInputs, type CompactContext, type PublicationKind, type Refusal, type Target } from "./context.js";
 import { fixableMiss, LAMBDA_NOTE, notDone, READ_NOTE, RECEIPT_NOTE, said, SAVE_ISSUED, TITLES_NOTE } from "./guidance.js";
 import { checkHtmlTitle, normalizeTitle } from "./html-title.js";
 import { publishSecret, secretItemAnswer, secretListPath, selectSecret, SECRET_MAX_VIEWS, SECRET_NOTE_MAX, SECRET_TTLS } from "./secret.js";
-import { KV_NAMESPACE_NEEDED } from "./target-tolerance.js";
-import { ID_OR_REF_TEXT, linkConflict, NAMESPACE_TEXT, OWNER_PROOF_NEEDED, ownerLink, PASSWORD_ASK, READ_MISS, readerLink, readMiss, resolveLink, statusReason, TARGET_NEXT,
+import { ACCOUNT_TEXT_ONLY, siteFiles, type SiteFile } from "./site-files.js";
+import { contentAliases, KV_NAMESPACE_NEEDED, ttlAlias } from "./target-tolerance.js";
+import { ID_OR_REF_TEXT, linkConflict, linkKindConflict, NAMESPACE_TEXT, OWNER_PROOF_NEEDED, ownerLink, PASSWORD_ASK, READ_MISS, readerLink, readMiss, resolveLink, statusReason, TARGET_NEXT,
   type ResolvedLink } from "./links.js";
 import { LINK_NAME_KINDS, linkNameNeedsProfile } from "./settings-domains.js";
 
@@ -40,7 +41,8 @@ const materialFields = {
   format: z.string().min(1).optional().describe("HTML only. html, markdown or a code language"),
   verbatim: z.boolean().optional().describe("Preserve inline source by default. False allows paste repair."),
   filename: z.string().max(200).optional().describe("Original name for HTML create or a replacement name for a file"),
-  files: z.array(z.object({ path: z.string().min(1), content: z.string() })).min(1).max(300).optional()
+  files: z.array(z.object({ path: z.string().min(1), content: z.string(),
+    encoding: z.string().optional().describe("base64 for images, fonts and other binary files") })).min(1).max(300).optional()
     .describe("Complete site bundle of {path, content} pairs for kind=site"),
   entry: z.string().min(1).optional().describe("Site entry path, default index.html"),
   url: z.string().optional().describe("Public HTTP(S) URL fetched directly by the tool. No local download needed."),
@@ -60,8 +62,10 @@ type MaterialFields = z.infer<z.ZodObject<typeof materialFields>>;
 type FileSource = { kind: "file"; url: string; filename?: string };
 /** Fields an update without content or files cannot take: it changes only `lambda` and `state`. */
 const CODE_ONLY_EXCLUDED = Object.keys(materialFields).filter((field) => !["lambda", "state"].includes(field));
-type Material = Exclude<BridgeInputs["publish"], { kind: "secret" }> | FileSource;
+type Material = Exclude<BridgeInputs["publish"], { kind: "secret" | "site" }> | { kind: "site"; files: SiteFile[]; entry?: string } | FileSource;
 type Operation = "publish" | "update";
+/** Material for the account connection: `materialFor` refused every site file that is not text. */
+const textMaterial = (material: Exclude<Material, FileSource>) => material as Exclude<BridgeInputs["publish"], { kind: "secret" }>;
 
 const TITLE_DIFFERS = { why: "`title` differs from the <title> in the HTML (case-sensitive).",
   next: "Publish again with `title` equal to that <title>, or omit `title`: the page keeps the <title> in its HTML." };
@@ -131,16 +135,32 @@ function checkTitle(kind: PublicationKind, { title, content, format, filename, v
   return { given: { text: title, own: html && check === "match" } };
 }
 
-function materialFor(kind: PublicationKind, args: MaterialFields & { template?: string }, operation: Operation): Material | Refusal {
+/** Content fields each kind takes. */
+const fieldsPerKind = (operation: Operation): Record<PublicationKind, readonly string[]> => ({
+  html: ["content", "format", "verbatim", "tags", "state", "lambda", ...(operation === "publish" ? ["filename", "template"] : [])],
+  site: ["files", "entry", "tags", "state", "lambda"],
+  file: ["url", "filename", ...(operation === "publish" ? ["tags"] : [])],
+  json: ["json", ...(operation === "publish" ? ["tags"] : [])],
+  kv: ["key", "value", ...(operation === "publish" ? ["tags"] : [])],
+});
+const isKind = (value: unknown): value is PublicationKind => KINDS.includes(value as PublicationKind);
+
+function publishFields({ kind = "html" }: Record<string, unknown>) {
+  if (kind === "secret") return { of: "kind=secret", fields: SECRET_FIELDS.filter((field) => field !== "url") };
+  if (!isKind(kind)) return;
+  return { of: `kind=${kind}`, fields: ["kind", ...fieldsPerKind("publish")[kind], ...(kind === "html" || kind === "site" ? ["title", "domain"] : []),
+    "public", "namespace", ...(LINK_NAME_KINDS.includes(kind) ? ["linkName"] : []), "password", "ttlDays", "deliveryMode", "ownerToken", "requireAccount"] };
+}
+
+function updateFields({ kind }: Record<string, unknown>) {
+  if (!isKind(kind)) return;
+  return { of: `kind=${kind}`, fields: [...Object.keys(targetFields), ...fieldsPerKind("update")[kind]] };
+}
+
+function materialFor(ctx: CompactContext, kind: PublicationKind, args: MaterialFields & { template?: string }, operation: Operation): Material | Refusal {
   const { content, format, filename, template, files, entry, url, json, key, value, tags, state, verbatim, lambda } = args;
   const otherFields = { content, format, filename, template, files, entry, url, json, key, value, tags, state, verbatim, lambda };
-  const perKind = {
-    html: ["content", "format", "verbatim", "tags", "state", "lambda", ...(operation === "publish" ? ["filename", "template"] : [])],
-    site: ["files", "entry", "tags", "state", "lambda"],
-    file: ["url", "filename", ...(operation === "publish" ? ["tags"] : [])],
-    json: ["json", ...(operation === "publish" ? ["tags"] : [])],
-    kv: ["key", "value", ...(operation === "publish" ? ["tags"] : [])],
-  };
+  const perKind = fieldsPerKind(operation);
   const next = `Use ${EXAMPLES[kind]}${operation === "update" ? " with the original target and owner proof" : ""}.`;
   const unexpected = Object.entries(otherFields).find(([field, value]) => value !== undefined && !perKind[kind].includes(field));
   if (unexpected) return { why: `\`${unexpected[0]}\` is unavailable for ${kind} ${operation}.`, next, code: "field_unavailable_for_kind" };
@@ -155,7 +175,9 @@ function materialFor(kind: PublicationKind, args: MaterialFields & { template?: 
     if (lambda === null && operation === "update") {
       return { why: "A site's server code is removed by an update without files.", next: 'Send {"lambda":null} with the site target alone.' };
     }
-    return { kind, files, entry };
+    const ready = siteFiles(files, ctx.publicOrigin);
+    if ("why" in ready) return ready;
+    return ctx.authority === "account" && ready.some(({ content }) => typeof content !== "string") ? ACCOUNT_TEXT_ONLY : { kind, files: ready, entry };
   }
   if (kind === "file" && url !== undefined) {
     if (!/^https?:\/\//i.test(url) || !URL.canParse(url) || new URL(url).username || new URL(url).password) {
@@ -188,7 +210,7 @@ function normalizedSitePath(path: string): string {
   return path.replaceAll("\\", "/").split("/").filter((part) => part && trimmedSitePart(part) !== ".").join("/");
 }
 
-function retainedEntryPath(entry: string, files: NonNullable<MaterialFields["files"]>): string | undefined {
+function retainedEntryPath(entry: string, files: SiteFile[]): string | undefined {
   const path = normalizedSitePath(entry);
   const parts = path.split("/");
   if (!/\.html?$/i.test(path) || /[\x00-\x1f]/.test(path) || AUXILIARY_ROOTS.includes(parts[0].toLowerCase())
@@ -196,7 +218,7 @@ function retainedEntryPath(entry: string, files: NonNullable<MaterialFields["fil
     || parts.some((part) => Buffer.byteLength(part) > 200 || trimmedSitePart(part).toLowerCase().replaceAll("%2e", ".") === "..")) return;
 
   // UTF-8 inline HTML can match only the ASCII signatures filtered by site intake.
-  const retained = files.some((file) => normalizedSitePath(file.path) === path && !file.content.startsWith("\x7fELF")
+  const retained = files.some((file) => normalizedSitePath(file.path) === path && typeof file.content === "string" && !file.content.startsWith("\x7fELF")
     && !(file.content.startsWith("MZ") && Buffer.from(file.content.slice(0, 64)).subarray(0, 64).includes(0)));
   if (retained) return path;
 }
@@ -246,6 +268,8 @@ async function selectLinkOrTarget(ctx: CompactContext, args: TargetFields, proof
   const result = await resolveLink(ctx, args.link);
   if ("miss" in result) return result;
   if ("refusal" in result) return result.refusal;
+  const kindConflict = linkKindConflict(args.kind, result.resolved);
+  if (kindConflict) return kindConflict;
   const { kind, namespace, id } = result.resolved;
   return { target: { kind, namespace, id }, headers: token ? { "X-Owner-Token": token } : {}, resolved: result.resolved };
 }
@@ -427,15 +451,36 @@ async function attemptWrite(send: () => Promise<ApiAnswer>): Promise<ApiAnswer> 
   }
 }
 
+const DIRECT_FILE = /\.(?:pdf|docx?|xlsx?|pptx?|od[tsp]|epub|csv|json|txt|md|png|jpe?g|gif|webp|avif|svg|mp[34]|webm|wav|zip|gz|7z)$/i;
+const NOT_THE_FILE: Refusal = { why: "The link opens a web page, not the file itself: a preview, share or sign-in page.",
+  next: "Send the direct download link of the file as `url`.", code: "source_not_direct" };
+
+/** An HTML document served under the name of another file type. */
+async function isWebPageInstead(file: Blob, filename: string): Promise<boolean> {
+  return DIRECT_FILE.test(filename) && /^text\/html\b/i.test(file.type) && /^\s*<(?:!doctype html|html)\b/i.test(await file.slice(0, 1024).text());
+}
+
+/** Why a source did not arrive; an address that is refused or does not answer keeps one text, so no host is probed through it. */
+function sourceFailed(status: number | undefined, origin: string): Refusal {
+  const other = `For a file on the user's disk: POST ${origin}/api/files, multipart field \`file\`.`;
+  if (status === 404 || status === 410) return { why: `The source answered ${status}: there is no file at this link.`,
+    next: `Check the address, then send the correct direct link as \`url\`. ${other}`, code: "source_not_found" };
+  if (status === 401 || status === 403) return { why: `The source answered ${status}: the file needs sign-in, or its host refuses downloads.`,
+    next: `Send a public link that opens without sign-in as \`url\`. ${other}`, code: "source_needs_sign_in" };
+  if (status !== undefined) return { why: `The source answered ${status} instead of the file.`,
+    next: `Repeat the same call once later, or send another public link as \`url\`. ${other}`, code: "source_status" };
+  return { why: "The source download failed.", next: `Supply a public HTTP(S) file link that opens without sign-in. ${other}`, code: "source_download_failed" };
+}
+
 async function downloadSource(ctx: CompactContext, source: FileSource): Promise<{ file: Blob; filename: string } | Refusal> {
   try {
     const file = await ctx.fetchSource(source.url);
     const filename = source.filename || new URL(source.url).pathname.split("/").at(-1) || "file";
-    return { file, filename };
+    return await isWebPageInstead(file, filename) ? NOT_THE_FILE : { file, filename };
   } catch (error) {
     if (isClientAbort(error)) throw error;
     if (error instanceof SourceTooLarge || error instanceof SourceTooSlow) return sourceRefusal(error, ctx.selfHosted !== undefined);
-    return { why: "The source download failed.", next: "Supply a public HTTP(S) file link that opens without sign-in." };
+    return sourceFailed(error instanceof SourceStatus ? error.status : undefined, ctx.publicOrigin);
   }
 }
 
@@ -502,7 +547,7 @@ function isTextType(contentType: string | null) {
 export function registerPublications(ctx: CompactContext): void {
   ctx.register("publish", {
     title: "Publish on BrewPage", annotations: DESTRUCTIVE,
-    description: "Shared public namespace: public:true (or namespace:\"public\"); ordinary link-only: omit both. HTML: content; kind=site: files; kind=file: url; kind=json: json; kind=kv: key,value. Site: {\"kind\":\"site\",\"public\":true,\"files\":[{\"path\":\"index.html\",\"content\":\"<h1>Hi</h1>\"}]}. A public input URL does not request listing. New HTML titles go in <title>; preserve supplied HTML. For visitor input read get_guide topic page-data first; publish HTML and state together. Use domain for an owned hostname, linkName for a readable public link. To share a password or key: {\"kind\":\"secret\",\"title\":\"...\",\"text\":\"...\"}, a private link that stops working after maxViews openings; returns its owner token and manage link.",
+    description: "Shared public namespace: public:true (or namespace:\"public\"); ordinary link-only: omit both. HTML: content; kind=site: files, images with encoding base64; kind=file: url; kind=json: json; kind=kv: key,value. Site: {\"kind\":\"site\",\"public\":true,\"files\":[{\"path\":\"index.html\",\"content\":\"<h1>Hi</h1>\"}]}. A public input URL does not request listing. New HTML titles go in <title>; preserve supplied HTML. For visitor input read get_guide topic page-data first; publish HTML and state together. Use domain for an owned hostname, linkName for a readable public link, ttlDays for how long it stays. To share a password or key: {\"kind\":\"secret\",\"title\":\"...\",\"text\":\"...\"}, a private link that stops working after maxViews openings; returns its owner token and manage link.",
     inputSchema: {
       kind: z.enum([...KINDS, "secret"]).optional().describe("Default html. secret: one-time secret link from title and text (optional filename, note, tags, ttl, maxViews, ownerToken)"),
       ...materialFields,
@@ -519,7 +564,7 @@ export function registerPublications(ctx: CompactContext): void {
       namespace: z.string().refine((value) => value === "" || NAMESPACES.test(value), "Use an empty string or a valid namespace")
         .optional().describe("Use public for the shared public namespace, or a custom namespace. Omit for existing defaults."),
       password: z.string().optional().describe("New reader password. Omit for no password. Send only the exact password requested, never a placeholder."),
-      ttlDays: z.union([z.number().positive(), z.string().min(1).max(32)]).optional(),
+      ttlDays: z.union([z.number().positive(), z.string().min(1).max(32)]).optional().describe("Days the publication stays. Omitted: the default."),
       ownerToken,
       requireAccount: z.boolean().optional().describe("True requires an authorized BrewPage account before publishing"),
       deliveryMode: z.enum(["path", "subdomain"]).optional(),
@@ -529,6 +574,8 @@ export function registerPublications(ctx: CompactContext): void {
       template: z.string().min(1).optional().describe("Template slug for an HTML copy"),
     },
     oauthScopes: ["publications:write", "page-data:read", "page-data:write", "domains:write"],
+    tolerate: (args) => ttlAlias(contentAliases(args)),
+    fieldsFor: publishFields,
   }, async (args) => {
     if (args.kind === "secret") {
       const extra = Object.entries(args).find(([field, value]) => value !== undefined && !SECRET_FIELDS.includes(field));
@@ -552,7 +599,7 @@ export function registerPublications(ctx: CompactContext): void {
     const selectedKind = args.kind ?? "html";
     const titled = checkTitle(selectedKind, args);
     if ("why" in titled) return ctx.refuse("publish", titled);
-    const material = materialFor(selectedKind, args, "publish");
+    const material = materialFor(ctx, selectedKind, args, "publish");
     if ("why" in material) return ctx.refuse("publish", material);
     const { ttlDays, password, deliveryMode, tags, state, domain, linkName, ownerToken } = args;
     const lambda = args.lambda ?? undefined;
@@ -587,7 +634,7 @@ export function registerPublications(ctx: CompactContext): void {
         ? ctx.bridge("publish_file", { ...options, kind: "file", filename: source.filename }, { file: source.file })
         : ctx.raw(ctx.withQuery(path, query), { method: "POST", headers, body: fileForm(source.file, source.filename) }).then(responseRecord));
     } else {
-      answer = await attemptWrite(() => ctx.authority === "account" ? ctx.bridge("publish", { ...material, ...options })
+      answer = await attemptWrite(() => ctx.authority === "account" ? ctx.bridge("publish", { ...textMaterial(material), ...options })
         : writeMaterial(ctx, "POST", material, path, headers, state, query, lambda));
     }
     return receipt(ctx, "publish", selectedKind, answer, headers, state, domain, linkName, selectedToken?.fromEnv ?? false, lambda, titled.given);
@@ -705,7 +752,7 @@ function registerRead(ctx: CompactContext): void {
         : await ctx.api("GET", ctx.apiPath("secrets", "owner", secret.ref), undefined, secret.headers);
       return secretItemAnswer(ctx, "read secret", answer);
     }
-    const manifest = view === "content" && args.path === undefined && (args.kind === "site" || manageUrl !== undefined);
+    const manifest = view === "content" && args.path === undefined && (!byLink && args.kind === "site" || manageUrl !== undefined);
     const selected = await selectLinkOrTarget(ctx, args, view !== "content" || manifest || manageUrl !== undefined ? "owner" : "reader", OWNER_VIEW_NEEDED);
     if ("miss" in selected) return readMiss(ctx, "read publication");
     if ("why" in selected) return ctx.refuse("read publication", selected);
@@ -869,6 +916,8 @@ function registerUpdates(ctx: CompactContext): void {
         "{\"collections\":{\"answers\":{\"mode\":\"private\"}}} names lists (mode private or shared); signIn sets visitor sign-in with roles; " +
         "null disables on update. Read get_guide topic=page-data first") },
     oauthScopes: ["publications:write", "page-data:read", "page-data:write"],
+    tolerate: contentAliases,
+    fieldsFor: updateFields,
   }, async (args, cachedCall) => {
     if (args.link === undefined && selectSecret(ctx, args)) {
       return ctx.refuse("update publication", { why: "A secret's content can't be replaced.", next: "Change title, note or tags with publication_settings, or create a new secret." });
@@ -887,7 +936,7 @@ function registerUpdates(ctx: CompactContext): void {
         : ctx.api("PUT", ctx.apiPath(SEGMENTS[kind], namespace, id), { lambda, state }, headers));
       return receipt(ctx, "update", kind, answer, headers, state, undefined, undefined, false, lambda);
     }
-    const material = materialFor(kind, args, "update");
+    const material = materialFor(ctx, kind, args, "update");
     if ("why" in material) return ctx.refuse("update publication", material);
     if (material.kind === "site" && !cachedCall) {
       const { entry, files } = material;
@@ -922,7 +971,7 @@ function registerUpdates(ctx: CompactContext): void {
         ? ctx.bridge("update_file", { ...target, kind: "file", filename: source.filename }, { file: source.file })
         : ctx.raw(path, { method: "PUT", headers, body: fileForm(source.file, source.filename) }).then(responseRecord));
     } else {
-      answer = await attemptWrite(() => ctx.authority === "account" ? ctx.bridge("update_publication", { ...material, namespace, id, state, tags, lambda })
+      answer = await attemptWrite(() => ctx.authority === "account" ? ctx.bridge("update_publication", { ...textMaterial(material), namespace, id, state, tags, lambda })
         : writeMaterial(ctx, "PUT", material, path, headers, state, [["tags", tags?.join(",")]], lambda));
     }
     return receipt(ctx, "update", kind, answer, headers, state, undefined, undefined, false, lambda);

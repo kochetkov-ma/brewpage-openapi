@@ -8,7 +8,7 @@ import { linkOnlyPlan, type LinkOnlyAgent } from "./agents.js";
 import { RETIRED_ARGUMENT, RETIRED_TOOLS, retiredNote } from "./compat.js";
 import { connectionRequired, localSignIn, toolAuthority, type Bridge } from "./compact/auth.js";
 import { fixableMiss, notDone, notDoneOrFailed } from "./compact/guidance.js";
-import { bridgeOutcomeUnknown, COMPACT_TOOL_NAMES, isClientAbort, isTimeout, sourceRefusal, SourceTooLarge, SourceTooSlow, type CompactContext, type CompactToolName, type FailureDetail, type FailureReason, type Refusal as CompactRefusal, type Scope, type SelfHostedAccount, type Target, type ToolAnswer, type ToolShape, type ToolSpec } from "./compact/context.js";
+import { bridgeOutcomeUnknown, COMPACT_TOOL_NAMES, isClientAbort, isTimeout, sourceRefusal, SourceStatus, SourceTooLarge, SourceTooSlow, type CompactContext, type CompactToolName, type FailureDetail, type FailureReason, type Refusal as CompactRefusal, type Scope, type SelfHostedAccount, type Target, type ToolAnswer, type ToolShape, type ToolSpec } from "./compact/context.js";
 import { registerAccountGuides, selfHostedSignInHint } from "./compact/account-guides.js";
 import { ACCOUNT_LINK_NEEDS_ACCOUNT, DEFAULT_ACCOUNT_ORIGIN, fromAccountLink } from "./compact/account-url.js";
 import { legacyAccountScopes, signedLegacyCall, type CompactDispatch } from "./compact/legacy-account.js";
@@ -809,7 +809,7 @@ const OFFSET_SCHEMA = z.number().int().min(0).optional().describe("Character off
 /** Stdio source download: plain fetch with the client User-Agent; a non-2xx answer becomes the tool error. */
 async function plainFetchSource(url: string, userAgent: string, signal?: AbortSignal): Promise<Blob> {
   const res = await fetch(url, { headers: { "User-Agent": userAgent }, signal });
-  if (!res.ok) throw new Error(`Failed to fetch file from URL: ${res.status} ${res.statusText}`);
+  if (!res.ok) throw new SourceStatus(res.status, ` ${res.statusText}`);
   return res.blob();
 }
 
@@ -824,7 +824,6 @@ const COMPACT_FIELD_HINTS: Record<string, string> = {
   files: "Full site bundle.",
   json: "Pass objects/arrays directly: {\"x\":1}. Strings are stored as strings.",
   key: "KV key. Excludes hosting.",
-  ttlDays: "Storage duration in days.",
   requireAccount: "Require account ownership.",
 };
 
@@ -1010,14 +1009,26 @@ export function createServer(options: ServerOptions = {}): McpServer {
   function registerCompact<Shape extends ToolShape>(name: CompactToolName, spec: ToolSpec<Shape>,
     handler: (args: z.infer<z.ZodObject<Shape>>, cachedCall: boolean) => ToolAnswer | Promise<ToolAnswer>): void {
     if (compactCatalog.has(name)) throw new Error(`Duplicate compact tool ${name}`);
-    const { inputSchema, hidden = [], oauthScopes, ...listing } = spec;
+    const { inputSchema, hidden = [], oauthScopes, tolerate, fieldsFor, ...listing } = spec;
     const declared = Object.keys(inputSchema);
     const lean = advertised(z.strictObject(inputSchema), hidden, false, (value, issues) => schemaRefused(value, issues, declared));
     // Target tools take a misplaced URL or host label as `link`; the advertised schema stays as cached clients know it.
     const tolerant = Object.hasOwn(inputSchema, "link");
-    const schema: StandardSchemaWithJSON = tolerant ? { "~standard": { ...lean["~standard"],
-      validate: (args) => lean["~standard"].validate(linkFromTargetFields(args, contentHost)),
-    } } : lean;
+    const readAs = new WeakMap<object, string[]>();
+    const schema: StandardSchemaWithJSON = { "~standard": { ...lean["~standard"], validate: async (asked) => {
+      const placed = tolerant ? linkFromTargetFields(asked, contentHost) : asked;
+      const { args, notices } = tolerate && isPlainObject(placed) ? tolerate(placed) : { args: placed, notices: [] };
+      const outcome = await lean["~standard"].validate(args);
+      if (outcome.issues) return { issues: outcome.issues.map((issue) => unknownFieldNamed(issue, args)) };
+      if (notices.length) readAs.set(outcome.value, notices);
+      return outcome;
+    } } };
+    /** An unknown field of the tool itself: the refusal lists the fields it takes. */
+    const unknownFieldNamed = <Issue extends { message: string }>(issue: Issue, args: unknown): Issue => {
+      if (!isPlainObject(args) || (issue as { code?: unknown }).code !== "unrecognized_keys" || (issue as SchemaIssue).path?.length) return issue;
+      const { of, fields } = fieldsFor?.(args) ?? { of: name, fields: declared.filter((field) => !(hidden as readonly string[]).includes(field)) };
+      return { ...issue, message: `${issue.message}. Fields of ${of}: ${fields.join(", ")}` };
+    };
     const scopes = oauthScopes ?? toolAuthority(name, {}).scopes;
     const meta = { securitySchemes: [{ type: "noauth" }, { type: "oauth2", scopes }] };
     compactCatalog.set(name, descriptor(name, listing, schema, meta));
@@ -1042,7 +1053,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
       }
       const answer = facts(name, await answered(name, () => handler(args as z.infer<z.ZodObject<Shape>>, cachedCall)));
       // The ignored-token notice goes only with an answer that succeeded by manageUrl.
-      const notices = [...noted(settled.notices.filter((notice) => !notDoneOrFailed(answer) || notice !== MANAGE_URL_WINS)), ...linkOnlyNotes(plan.notes, answer)];
+      const notices = [...noted(notDoneOrFailed(answer) ? [] : readAs.get(asked) ?? []), ...noted(settled.notices.filter((notice) => !notDoneOrFailed(answer) || notice !== MANAGE_URL_WINS)), ...linkOnlyNotes(plan.notes, answer)];
       if (!notices.length || answer.content[0]?.type !== "text") return answer;
       return guided({ ...answer, content: [{ ...answer.content[0], text: [answer.content[0].text, ...notices].join("\n") }, ...answer.content.slice(1)] }, notices);
     };
@@ -1307,7 +1318,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
     return lines.join("\n");
   }
 
-  type SiteFile = { path: string; content: string };
+  type SiteFile = { path: string; content: string | Uint8Array<ArrayBuffer> };
   /** Multipart body of a site upload: `state` as JSON text and `lambda` as the lambda.js file part when sent, then every file under its path. */
   function siteForm(files: SiteFile[], stateText?: string, lambdaText?: string): FormData {
     const form = new FormData();
@@ -1315,7 +1326,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
     // A file part keeps the code byte-exact: FormData turns every line break of a text field into CRLF.
     if (lambdaText !== undefined) form.append("lambda", new Blob([lambdaText], { type: "text/javascript" }), "lambda.js");
     for (const file of files) {
-      form.append("files", new Blob([file.content], { type: "text/html" }), file.path);
+      form.append("files", new Blob([file.content], { type: typeof file.content === "string" ? "text/html" : "application/octet-stream" }), file.path);
       form.append("paths", file.path);
     }
     return form;

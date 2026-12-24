@@ -3,7 +3,7 @@ import { bridgeOutcomeUnknown, isClientAbort, type ApiAnswer, type BridgeInputs,
 // Functions only: secret.js imports this module too, so no value of it may run at load time here.
 import { secretItemAnswer, selectSecret } from "./secret.js";
 import { KV_NAMESPACE_NEEDED } from "./target-tolerance.js";
-import { ID_OR_REF_TEXT, ID_TEXT, LINK_MIXED, linkConflict, NAMESPACE_TEXT, OWNER_PROOF_NEEDED, ownerLink, readMiss, resolveLink } from "./links.js";
+import { ID_OR_REF_TEXT, ID_TEXT, linkConflict, linkKindConflict, NAMESPACE_TEXT, OWNER_PROOF_NEEDED, ownerLink, readMiss, resolveLink } from "./links.js";
 
 const PUBLICATION_KINDS = ["html", "site", "file", "json", "kv"] as const;
 const PAGE_KINDS = ["html", "site"] as const;
@@ -88,6 +88,8 @@ export async function linkedOwnerAddress(context: CompactContext, args: OwnerAdd
   }
   const result = await resolveLink(context, args.link ?? "");
   if (!("resolved" in result)) return result;
+  const kindConflict = linkKindConflict(args.kind, result.resolved);
+  if (kindConflict) return { refusal: kindConflict };
   const { kind, namespace, id } = result.resolved;
   if (!kinds.includes(kind)) return { refusal: { why: `This link opens a ${kind} publication.`, next: `Send the link of ${kinds.length > 2 ? "a publication of a supported kind" : "an HTML page or site"}.`,
     code: "link_kind_unsupported" } };
@@ -349,7 +351,7 @@ function registerSettings(context: CompactContext) {
       return refuse("expectedVersion requires deliveryMode.", 'Send both, for example {"deliveryMode":"subdomain","expectedVersion":2}.');
     }
     if (!action && !steps.length) return refuse("No change was supplied.", 'Send a change such as {"listed":false} with the target and proof.');
-    const address = link !== undefined ? await linkedOwnerAddress(context, { link, ownerToken }, PUBLICATION_KINDS)
+    const address = link !== undefined ? await linkedOwnerAddress(context, { link, kind, ownerToken }, PUBLICATION_KINDS)
       : resolveOwnerAddress(context, { kind, namespace, id, manageUrl, ownerToken }, PUBLICATION_KINDS, true);
     if ("miss" in address) return readMiss(context, operation);
     if ("refusal" in address) return context.refuse(operation, address.refusal);
@@ -456,8 +458,9 @@ function registerDomains(context: CompactContext) {
       why: "A management link does not identify the profile that holds the hostname.",
       next: "Connect the owning account or supply an ownerToken held by its profile.",
     });
-    const fields = [kind, namespace, id].filter((value) => value !== undefined).length;
-    if (link !== undefined && fields > 0) return context.refuse(`${action} custom domain`, LINK_MIXED);
+    const conflict = linkConflict({ link, kind, namespace, id });
+    if (conflict) return context.refuse(`${action} custom domain`, conflict);
+    const fields = link === undefined ? [kind, namespace, id].filter((value) => value !== undefined).length : 0;
     const invalidTarget = fields > 0 && fields !== 3;
     const refuse = (next: string) => context.refuse(`${action} custom domain`, { why: "The address does not match the action.", next });
     if (link !== undefined && !["attach", "get", "check", "remove"].includes(action)) {
@@ -469,7 +472,7 @@ function registerDomains(context: CompactContext) {
         return refuse(action === "attach" ? 'Use {"action":"attach","hostname":"schedule.example.org","link":"<the page link>"}.'
           : `Use {"action":"${action}","link":"<the page link>"} or the hostname alone.`);
       }
-      const linked = await linkedOwnerAddress(context, { link, ownerToken }, PAGE_KINDS, {
+      const linked = await linkedOwnerAddress(context, { link, kind, ownerToken }, PAGE_KINDS, {
         why: "A profile credential is required.", next: "Connect the owning account or send its ownerToken. A link by itself never grants management.",
         reason: "owner_proof", code: "domain_proof_needed" });
       if ("miss" in linked) return readMiss(context, `${action} custom domain`);

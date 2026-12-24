@@ -1435,7 +1435,8 @@ const REFUSAL_CLASSES = [
   { label: "1a schema error: an undeclared key and a value never reach the log", auth: undefined,
     body: toolCall("read_publication", { kind: "bogus", namespace: "public", id: "DEMO123456", "sk-live-undeclared": "sk-live-SECRETVALUE" }),
     wire: { status: 200, challenge: null, shape: "result", isError: true, text: "Input validation error: Invalid arguments for tool read_publication: kind: Invalid option: " +
-      'expected one of "html"|"site"|"file"|"json"|"kv"|"secret", Unrecognized key: "sk-live-undeclared"' },
+      'expected one of "html"|"site"|"file"|"json"|"kv"|"secret", Unrecognized key: "sk-live-undeclared". ' +
+      "Fields of read_publication: link, kind, namespace, id, manageUrl, ownerToken, view, key, path, password, offset, range, tz" },
     log: { outcome: "tool_error", reason: "input", args: "id,kind,namespace", argsOther: 1, bad: "(root),kind" } },
   { label: "1a coded refusal before the API", auth: undefined, body: toolCall("publish", { content: "<p>x</p>", public: true, namespace: "team-a" }),
     wire: { status: 200, challenge: null, shape: "result", isError: true, text: "Failed to publish (refused): `public` conflicts with `namespace`.\n" +

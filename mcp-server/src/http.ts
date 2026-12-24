@@ -13,7 +13,7 @@ import { currentCall, HTML_ONLY_FAILURE, permitsHtmlOnly, RETIRED_TOOLS, TOOL_SE
 import { pageDataCommitted } from "./compact/page-data.js";
 import { bridgeChallenge, canUseBearerWithoutExplicitProof, challengeHeader, connectionRequired, createBridge,
   insufficientScope, invalidToken, MCP_PATH, SIGN_IN_PATH, signInHeader, toolAuthority, type AuthChallenge, type Bridge } from "./compact/auth.js";
-import { COMPACT_TOOL_NAMES, LEGACY_TOOL_NAMES, SourceTooLarge, SourceTooSlow, type Scope } from "./compact/context.js";
+import { COMPACT_TOOL_NAMES, LEGACY_TOOL_NAMES, SourceStatus, SourceTooLarge, SourceTooSlow, type Scope } from "./compact/context.js";
 import { createServer, OWNER_TOKEN_ENV, REMOTE, USER_AGENT, userAgentFor, type FailureDetail, type FailureReason } from "./tools.js";
 import { factAnswer, factText } from "./agent-answers.js";
 import { AGENT_HEADER, agentOf, linkOnlyAgent } from "./agents.js";
@@ -307,7 +307,7 @@ function sourceHop(url: URL, signal: AbortSignal, isBlocked: (address: string) =
       }
       if (status < 200 || status > 299) {
         res.destroy();
-        return settle(() => reject(new Error(`Failed to fetch file from URL: ${status}`)));
+        return settle(() => reject(new SourceStatus(status)));
       }
       const tooLarge = () => {
         res.destroy();
