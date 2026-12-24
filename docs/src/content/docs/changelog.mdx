@@ -12,7 +12,7 @@ order: 5
 
 ## Page data packages 0.4.0 — visitor sign-in on your machine
 
-`npx brewpage-data dev` runs `signIn` pages with made-up people from `users.json` (`name`, `role`, `listed`; three samples without the file), a local sign-in picker, `s.user`, role names in `s.role`, the `read` and `write` rules and `onSignIn`. `dev.as({ user: "Ann" })` signs a person in from code. Publishing sends `signIn` as written and never the made-up people.
+`npx brewpage-data dev` runs `signIn` pages with made-up people from `users.json` (`name`, `role`, `listed`; three samples without the file), a local sign-in picker, `s.user`, role names in `s.role`, the `read` and `write` rules and `onSignIn`. In `createDev()`, `dev.signIn("Ann")` signs a person in with the `who` check and `onSignIn`; `dev.as({ user: "Ann" })` acts as that person without them. Publishing sends `signIn` as written and never the made-up people. The owner's own saves now run `beforeWrite` and `onEntry` in `dev`, as on BrewPage; 0.3.0 skipped both.
 
 ## MCP 3.13.0 — messages from server code in Telegram and by email
 

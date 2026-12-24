@@ -13,7 +13,8 @@
 - `npx brewpage-data dev` runs a page with visitor sign-in: switch between made-up people with roles, or sign in as one of them, and see what each can read and save. Your own set goes into `users.json`; without it you get three samples.
 - `onSignIn` in `lambda.js` runs before each local sign-in, as on BrewPage: let the person in, refuse with your own text or set a role.
 - Made-up people stay on your machine: publishing sends only your `signIn` settings.
-- Pages without `signIn` work as before.
+- Saves you make as the page's owner now run `beforeWrite` and `onEntry` in `dev` too, as on BrewPage. Before, `dev` skipped both.
+- Everything else on pages without `signIn` works as before.
 
 ## MCP 3.13.0 — Your page's server code can message you
 
