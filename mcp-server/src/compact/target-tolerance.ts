@@ -69,20 +69,9 @@ export function settleTarget(args: Record<string, unknown>, manageTarget: (link:
   return { args: settled, notices };
 }
 
-/** `html`, `body` or `markdown` sent for `content` of a page; two contents, a non-text one or another kind stay as sent and are refused. */
-export function contentAliases(args: Record<string, unknown>): { args: Record<string, unknown>; notices: string[] } {
-  const sent = ["html", "body", "markdown"].filter((name) => args[name] !== undefined);
-  const [name] = sent;
-  if (sent.length !== 1 || typeof args[name] !== "string" || args.content !== undefined || (args.kind ?? "html") !== "html") return { args, notices: [] };
-  const { [name]: content, ...rest } = args;
-  const format = name === "body" || rest.format !== undefined ? undefined : name;
-  return { args: { ...rest, content, ...(format ? { format } : {}) },
-    notices: [`\`${name}\` was read as \`content\`${format ? ` with format ${format}` : ""}. The field is \`content\`.`] };
-}
-
-/** `ttl` belongs to secrets; elsewhere it is read as `ttlDays`, a number or text such as 7d. */
-export function ttlAlias(read: ReturnType<typeof contentAliases>): ReturnType<typeof contentAliases> {
-  const { ttl, ...rest } = read.args;
-  if (ttl === undefined || rest.kind === "secret" || rest.ttlDays !== undefined) return read;
-  return { args: { ...rest, ttlDays: ttl }, notices: [...read.notices, "`ttl` was read as `ttlDays`. The field is `ttlDays`; `ttl` is for secrets."] };
+/** `ttl` belongs to secrets; elsewhere it is read as `ttlDays`. Content is never read under another name: agents escape markup in an unlisted field. */
+export function ttlAlias(args: Record<string, unknown>): { args: Record<string, unknown>; notices: string[] } {
+  const { ttl, ...rest } = args;
+  if (ttl === undefined || rest.kind === "secret" || rest.ttlDays !== undefined) return { args, notices: [] };
+  return { args: { ...rest, ttlDays: ttl }, notices: ["`ttl` was read as `ttlDays`. The field is `ttlDays`; `ttl` is for secrets."] };
 }

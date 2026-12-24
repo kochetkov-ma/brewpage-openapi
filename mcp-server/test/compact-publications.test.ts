@@ -1302,6 +1302,8 @@ test("A link names the target of an owner change but never proves ownership", as
       expected: { calls: [], done: false, text: "Failed to update publication (refused): Reading needs only the link; this change needs owner proof.\n" +
         "Next: Ask the user for the owner token or the manage link (or to connect the owning account), then send it; do not retry without one. " +
         "Unsure? get_guide topic=links." } },
+    { name: "a management link sent as link is named as manageUrl", tool: "update_publication", args: { link: manageUrl, content: "<h1>New</h1>" }, routes: {},
+      expected: { calls: [], isError: true, text: "Failed to update publication (refused): This is a private management link.\nNext: Send it as manageUrl alone." } },
     { name: "owner token after anonymous resolution, with the link's own kind", tool: "update_publication", args: { link: pageLink, kind: "html", content: "<h1>New</h1>", ownerToken: owner },
       routes: { [resolvePath(pageLink)]: resolvedAs(), [`PUT /api/html/public/${id}?verbatim=true`]: () => Response.json({ namespace: "public", id, link: pageLink }) },
       expected: { calls: [[resolvePath(pageLink), null, null, null, null], [`PUT /api/html/public/${id}?verbatim=true`, owner, null, null, null]],
@@ -1629,21 +1631,22 @@ test("Site files arrive as the bytes they are, and a broken image publishes noth
   });
 });
 
-test("Guessed field names are read with a notice, other unknown ones are refused with the fields of the kind", async (t) => {
+test("A guessed `ttl` is read with a notice, every other unknown field is refused with the fields of the kind", async (t) => {
   const COMMON = "public, namespace, linkName, password, ttlDays, deliveryMode, ownerToken, requireAccount";
   const invalid = (tool: string, text: string) => ({ calls: [], notice: `Input validation error: Invalid arguments for tool ${tool}: ${text}` });
   const HTML_FIELDS = `Fields of kind=html: kind, content, format, verbatim, tags, state, lambda, filename, template, title, domain, ${COMMON}`;
   const rows: Array<{ name: string; tool?: string; args: Record<string, unknown>; expected: { calls: unknown[]; notice: string } }> = [
-    { name: "html", args: { html: "<p>x</p>" }, expected: { calls: [["POST /api/html?format=html&verbatim=true", { content: "<p>x</p>" }]],
-      notice: "`html` was read as `content` with format html. The field is `content`." } },
-    { name: "body", args: { body: "<p>x</p>" }, expected: { calls: [["POST /api/html?verbatim=true", { content: "<p>x</p>" }]], notice: "`body` was read as `content`. The field is `content`." } },
-    { name: "markdown with ttl in days as text", args: { markdown: "# x", ttl: "7d" }, expected: { calls: [["POST /api/html?ttl=7d&format=markdown&verbatim=true", { content: "# x" }]],
-      notice: "`markdown` was read as `content` with format markdown. The field is `content`.\n`ttl` was read as `ttlDays`. The field is `ttlDays`; `ttl` is for secrets." } },
+    { name: "ttl in days as text", args: { content: "# x", ttl: "7d" }, expected: { calls: [["POST /api/html?ttl=7d&verbatim=true", { content: "# x" }]],
+      notice: "`ttl` was read as `ttlDays`. The field is `ttlDays`; `ttl` is for secrets." } },
     { name: "ttl as a number", args: { kind: "json", json: 1, ttl: 7 }, expected: { calls: [["POST /api/json?ttl=7", 1]],
       notice: "`ttl` was read as `ttlDays`. The field is `ttlDays`; `ttl` is for secrets." } },
-    { name: "update reads html too", tool: "update_publication", args: { kind: "html", namespace: "public", id, ownerToken: owner, html: "<p>x</p>" },
-      expected: { calls: [[`PUT /api/html/public/${id}?verbatim=true`, { content: "<p>x</p>", format: "html" }]], notice: "`html` was read as `content` with format html. The field is `content`." } },
-    { name: "html beside content", args: { html: "<p>x</p>", content: "<p>y</p>" }, expected: invalid("publish", `Unrecognized key: "html". ${HTML_FIELDS}`) },
+    { name: "a secret sent without its kind never becomes a page", args: { title: "Wi-Fi", text: "x", ttl: "1d" }, expected: { calls: [],
+      notice: 'Failed to publish (refused): `text` is only for kind=secret.\nNext: Use {"kind":"secret","title":"...","text":"..."} to share a password or key.' } },
+    { name: "html publishes nothing", args: { html: "&lt;p>x&lt;/p>", ttl: 7 }, expected: invalid("publish", `Unrecognized key: "html". ${HTML_FIELDS}`) },
+    { name: "body publishes nothing", args: { body: "<p>x</p>" }, expected: invalid("publish", `Unrecognized key: "body". ${HTML_FIELDS}`) },
+    { name: "markdown publishes nothing", args: { markdown: "# x" }, expected: invalid("publish", `Unrecognized key: "markdown". ${HTML_FIELDS}`) },
+    { name: "html changes nothing on update", tool: "update_publication", args: { kind: "html", namespace: "public", id, ownerToken: owner, html: "<p>x</p>" },
+      expected: invalid("update_publication", 'Unrecognized key: "html". Fields of kind=html: link, kind, namespace, id, manageUrl, ownerToken, content, format, verbatim, tags, state, lambda') },
     { name: "an unknown field of a file", args: { kind: "file", path: "a.pdf" }, expected: invalid("publish",
       `Unrecognized key: "path". Fields of kind=file: kind, url, filename, tags, ${COMMON}`) },
     { name: "an unknown field of a secret", args: { kind: "secret", title: "a", secret: "b" }, expected: invalid("publish",
@@ -1668,7 +1671,7 @@ test("Guessed field names are read with a notice, other unknown ones are refused
     // THEN the write goes out under the right name and the answer ends with that name, or the refusal lists what fits
     const text = result.content[0].text;
     assert.deepEqual({ calls: json(calls), notice: result.isError ? text : text.split("\n").slice(-row.expected.notice.split("\n").length).join("\n") }, row.expected,
-      "A guessed name costs no failed call, and a refused one names the right fields");
+      "Content under a guessed name must never be stored, and a refusal names the right fields");
   });
 });
 

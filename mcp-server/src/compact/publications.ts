@@ -6,8 +6,8 @@ import { fixableMiss, LAMBDA_NOTE, notDone, noticeInTools, READ_NOTE, RECEIPT_NO
 import { checkHtmlTitle, normalizeTitle } from "./html-title.js";
 import { publishSecret, secretItemAnswer, secretListPath, selectSecret, SECRET_MAX_VIEWS, SECRET_NOTE_MAX, SECRET_TTLS } from "./secret.js";
 import { bridgeFile, siteFiles, type SiteFile } from "./site-files.js";
-import { contentAliases, KV_NAMESPACE_NEEDED, ttlAlias } from "./target-tolerance.js";
-import { ID_OR_REF_TEXT, linkConflict, linkKindConflict, NAMESPACE_TEXT, OWNER_PROOF_NEEDED, ownerLink, PASSWORD_ASK, READ_MISS, readerLink, readMiss, resolveLink, statusReason, TARGET_NEXT,
+import { KV_NAMESPACE_NEEDED, ttlAlias } from "./target-tolerance.js";
+import { ID_OR_REF_TEXT, linkConflict, linkKindConflict, NAMESPACE_TEXT, OWNER_PROOF_NEEDED, ownerLink, PASSWORD_ASK, READ_MISS, readerLink, readMiss, resolveLink, statusReason, TARGET_NEXT, unprovedLink,
   type ResolvedLink } from "./links.js";
 import { LINK_NAME_KINDS, linkNameNeedsProfile } from "./settings-domains.js";
 
@@ -263,7 +263,7 @@ async function selectLinkOrTarget(ctx: CompactContext, args: TargetFields, proof
   if (conflict) return conflict;
   // A link read goes as a browser would: only a token the caller sent, never a default or stored one.
   const token = ctx.authority !== "unsigned" ? undefined : proof === "reader" ? args.ownerToken : ctx.ownerToken(args.ownerToken).token;
-  if (proof === "owner" && ctx.authority === "unsigned" && !token) return ownerRefusal;
+  if (proof === "owner" && ctx.authority === "unsigned" && !token) return unprovedLink(ctx, args.link, ownerRefusal);
   const result = await resolveLink(ctx, args.link);
   if ("miss" in result) return result;
   if ("refusal" in result) return result.refusal;
@@ -575,7 +575,7 @@ export function registerPublications(ctx: CompactContext): void {
       template: z.string().min(1).optional().describe("Template slug for an HTML copy"),
     },
     oauthScopes: ["publications:write", "page-data:read", "page-data:write", "domains:write"],
-    tolerate: (args) => ttlAlias(contentAliases(args)),
+    tolerate: ttlAlias,
     fieldsFor: publishFields,
   }, async (args) => {
     if (args.kind === "secret") {
@@ -917,7 +917,6 @@ function registerUpdates(ctx: CompactContext): void {
         "{\"collections\":{\"answers\":{\"mode\":\"private\"}}} names lists (mode private or shared); signIn sets visitor sign-in with roles; " +
         "null disables on update. Read get_guide topic=page-data first") },
     oauthScopes: ["publications:write", "page-data:read", "page-data:write"],
-    tolerate: contentAliases,
     fieldsFor: updateFields,
   }, async (args, cachedCall) => {
     if (args.link === undefined && selectSecret(ctx, args)) {

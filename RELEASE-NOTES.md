@@ -6,7 +6,8 @@
 - An image that would not open now stops the call: nothing is published, and the answer says how to send it.
 - With a connected BrewPage account such a site lands in your profile, no token needed.
 - When a file cannot be fetched from a link, your AI app learns why: nothing is there, the link needs sign-in, it opens a web page, the file is too large or the source is too slow.
-- Fewer failed first tries: common other names of a field are understood, and an unknown one is answered with the list of fields that fit.
+- Fewer repeated calls: when your AI app uses a wrong field name, the answer lists the fields that fit.
+- When your AI app sends a management link in the wrong field, the answer names the right one instead of asking you for the link again.
 - A page link sent together with its kind works.
 - When a list of saved visitor entries is empty because Page data is off or the page has no such list, your AI app now sees that reason.
 - The 13 tools keep their names, and existing calls work as before.

@@ -8,7 +8,7 @@ order: 5
 
 ## MCP 3.15.0 — sites with images, and answers that name the way on
 
-A site file of `publish` and `update_publication` takes `encoding: "base64"` for images, fonts and other binary files. A file under an image path whose content is not an image refuses the whole call. A connected BrewPage account publishes and updates such a site directly, without `ownerToken`. A failed download from `url` names its cause, an unknown field is answered with the fields that fit, and `link` can come with the matching `kind`. `read_page_data` with `collection` passes on why a list is empty (`state-off`, `state-list-not-declared`). The 13 tools keep their names, and existing calls work as before.
+A site file of `publish` and `update_publication` takes `encoding: "base64"` for images, fonts and other binary files. A file under an image path whose content is not an image refuses the whole call. A connected BrewPage account publishes and updates such a site directly, without `ownerToken`. A failed download from `url` names its cause, an unknown field is answered with the fields that fit, a management link sent as `link` for a change is answered with `manageUrl`, and `link` can come with the matching `kind`. `read_page_data` with `collection` passes on why a list is empty (`state-off`, `state-list-not-declared`). The 13 tools keep their names, and existing calls work as before.
 
 ## MCP 3.14.0 — pages with visitor sign-in, users and roles
 

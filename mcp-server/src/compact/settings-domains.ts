@@ -3,7 +3,7 @@ import { bridgeOutcomeUnknown, isClientAbort, type ApiAnswer, type BridgeInputs,
 // Functions only: secret.js imports this module too, so no value of it may run at load time here.
 import { secretItemAnswer, selectSecret } from "./secret.js";
 import { KV_NAMESPACE_NEEDED } from "./target-tolerance.js";
-import { ID_OR_REF_TEXT, ID_TEXT, linkConflict, linkKindConflict, NAMESPACE_TEXT, OWNER_PROOF_NEEDED, ownerLink, readMiss, resolveLink } from "./links.js";
+import { ID_OR_REF_TEXT, ID_TEXT, linkConflict, linkKindConflict, NAMESPACE_TEXT, OWNER_PROOF_NEEDED, ownerLink, readMiss, resolveLink, unprovedLink } from "./links.js";
 
 const PUBLICATION_KINDS = ["html", "site", "file", "json", "kv"] as const;
 const PAGE_KINDS = ["html", "site"] as const;
@@ -83,7 +83,7 @@ export async function linkedOwnerAddress(context: CompactContext, args: OwnerAdd
   let proof: OwnerProof | undefined;
   if (args.ownerToken !== undefined || context.authority !== "account") {
     const { token } = context.ownerToken(args.ownerToken);
-    if (!token) return { refusal: ownerRefusal };
+    if (!token) return { refusal: unprovedLink(context, args.link ?? "", ownerRefusal) };
     proof = { ownerToken: token };
   }
   const result = await resolveLink(context, args.link ?? "");

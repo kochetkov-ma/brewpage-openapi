@@ -90,6 +90,11 @@ export function statusReason(status: number): FailureReason {
   return status >= 500 ? "api_5xx" : "api_4xx";
 }
 
+/** Refusal of a `link` sent without owner proof: a management link is that proof under the wrong name. */
+export function unprovedLink(ctx: CompactContext, link: string, ownerRefusal: Refusal): Refusal {
+  return parsedLink(ctx, link) === LINK_IS_MANAGE ? LINK_IS_MANAGE : ownerRefusal;
+}
+
 /** Resolves a browser address with the anonymous resolver (no owner proof); `miss` = it does not open. */
 export async function resolveLink(ctx: CompactContext, input: string): Promise<{ resolved: ResolvedLink } | { refusal: Refusal } | { miss: true }> {
   const url = parsedLink(ctx, input);
