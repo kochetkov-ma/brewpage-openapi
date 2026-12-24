@@ -45,6 +45,7 @@ const SIGN_INS = [
   ['a blank refusal', { source: on('return { refuse: " " };') }, 'Ann', REFUSED, [`sign_in/onSignIn ok Refused: ${REFUSED.message}`]],
   ['an unknown role', { source: on('return { role: "boss" };') }, 'Ann', CLOSED, [`sign_in/onSignIn threw ${BAD_RETURN}`]],
   ['two answers at once', { source: on('return { role: "student", refuse: "No" };') }, 'Ann', CLOSED, [`sign_in/onSignIn threw ${BAD_RETURN}`]],
+  ['an answer JSON cannot carry', { source: on('return NaN;') }, 'Ann', CLOSED, [`sign_in/onSignIn threw ${BAD_RETURN}`]],
   ['a thrown error', { source: on('throw new Error("boom");') }, 'Ann', CLOSED, ['sign_in/onSignIn threw Error: boom']],
   ['a write call', { source: on('await bp.data.set("log", "k", 1);') }, 'Ann', CLOSED, ['sign_in/onSignIn threw LambdaError: bp.data.set is not available in onSignIn: it may only read with bp.data.get, bp.data.list and bp.data.count. Do it in an endpoint your page calls after the sign-in.']],
   ['a name that is not in users.json', {}, 'Nobody', { code: 'invalid_argument', status: 400, server: 'STATE_INVALID', message: 'No user Nobody in users.json. Users: Ann, Ben, Zoé K, Dan.' }, []],
@@ -246,7 +247,9 @@ const NOTICES = [
     'write of list grades needs signIn; kept as sent, it lets nobody in until then.', 'read of list grades needs signIn; kept as sent, it lets nobody in until then.',
   ]],
   ['read on a private list', { signIn: true, collections: { diary: { read: 'accounts' } } }, ['read of list diary needs mode "shared"; dropped, the list stays private.']],
-  ['a role missing from signIn.roles', { signIn: SIGN_IN, collections: { grades: { mode: 'shared', read: ['boss'] } } }, ['read of list grades names a role that is not in signIn.roles; kept as sent, it lets nobody in until then.']],
+  ['read everyone on a private list', { collections: { diary: { read: 'everyone' } } }, ['read of list diary needs mode "shared"; dropped, the list stays private.']],
+  ['read everyone on a shared list and none on a private one', { collections: { news: { mode: 'shared', read: 'everyone' }, diary: { read: null } } }, []],
+  ['a role missing from signIn.roles', { signIn: SIGN_IN, collections: { grades: { mode: 'shared', read: ['boss'] } } }, ['read of list grades names a role that is not in signIn.roles; kept as sent, that role lets nobody in until then.']],
 ];
 for (const [name, state, expected] of NOTICES) {
   test(`GIVEN state.json with ${name} WHEN it is read THEN the publish notices are BrewPage's`, async (t) => {

@@ -57,10 +57,11 @@ const UNDECLARED: CollectionRule = { mode: "private", write: "visitors", read: "
 
 export const ruleOf = (state: StateConfig, list: string): CollectionRule => state.rules.get(list) ?? UNDECLARED;
 
-// What one parse collects: unknown keys, closed sign-in values, and the first unknown `write` word (a 400 without `signIn`).
+// What one parse collects: unknown keys, closed sign-in values, lists that send read "everyone", the first unknown `write` word (a 400 without `signIn`).
 interface Findings {
   ignored: string[];
   closed: string[];
+  everyone: Set<string>;
   writeRefusal: SettingsError | null;
 }
 
@@ -133,6 +134,7 @@ function rule(list: string, raw: Json, found: Findings): CollectionRule {
   }
   if (raw.read !== undefined && raw.read !== null) {
     r.read = pick(raw.read, ["everyone", "accounts"] as const) ?? roleNames(raw.read) ?? closed(`read of list ${list} must be "everyone", "accounts" or a list of ${ROLE_SHAPE}`);
+    if (r.read === "everyone") found.everyone.add(list);
   }
   if (raw.files !== undefined) r.files = flag(raw.files, list, "files");
   if (raw.choices !== undefined && raw.choices !== null) r.choices = choices(raw.choices, list);
@@ -177,14 +179,14 @@ function signInOf(raw: Json | undefined, found: Findings): SignIn | null {
 }
 
 /** Server `peopleRule` on publish: role rules without `signIn` or with an unknown role stay as sent and match nobody. */
-function peopleRule(name: string, r: CollectionRule, signIn: SignIn | null, closed: string[]): void {
+function peopleRule(name: string, r: CollectionRule, signIn: SignIn | null, { closed, everyone }: Findings): void {
   const gap = (key: "read" | "write", roles: string[]): void => {
     if (signIn !== null && roles.every((role) => signIn.roles.includes(role))) return;
-    const what = signIn === null ? `${key} of list ${name} needs signIn` : `${key} of list ${name} names a role that is not in signIn.roles`;
-    closed.push(`Setting ${what}; kept as sent, it lets nobody in until then.`);
+    const [what, who] = signIn === null ? [`${key} of list ${name} needs signIn`, "it"] : [`${key} of list ${name} names a role that is not in signIn.roles`, "that role"];
+    closed.push(`Setting ${what}; kept as sent, ${who} lets nobody in until then.`);
   };
   if (Array.isArray(r.write)) gap("write", r.write);
-  if (r.read === "everyone") return;
+  if (r.read === "everyone" && (r.mode === "shared" || !everyone.has(name))) return;
   if (r.mode !== "shared") {
     closed.push(`Setting read of list ${name} needs mode "shared"; dropped, the list stays private.`);
     r.read = "everyone";
@@ -200,7 +202,7 @@ export function parseStateConfig(value: Json): StateConfig {
   if (cfg === null) cfg = {};
   if (!isObject(cfg)) throw invalid("they must be a JSON object");
   const rules = new Map<string, CollectionRule>();
-  const found: Findings = { ignored: Object.keys(cfg).filter((key) => !TOP_KEYS.has(key)), closed: [], writeRefusal: null };
+  const found: Findings = { ignored: Object.keys(cfg).filter((key) => !TOP_KEYS.has(key)), closed: [], everyone: new Set(), writeRefusal: null };
   const cols = cfg.collections;
   if (Array.isArray(cols)) {
     for (const n of cols) {
@@ -218,7 +220,7 @@ export function parseStateConfig(value: Json): StateConfig {
   if (rules.size > MAX_COLLECTIONS) throw invalid(`they declare more than ${MAX_COLLECTIONS} lists`);
   for (const [name, r] of rules) {
     if (r.write === "author" && r.mode !== "shared") throw invalid(`write "author" of list ${name} needs mode "shared"`);
-    peopleRule(name, r, signIn, found.closed);
+    peopleRule(name, r, signIn, found);
     if (r.write === "author") r.files = false;
   }
   const max = typeof cfg.maxDocBytes === "number" ? Math.min(65536, Math.max(1024, Math.trunc(cfg.maxDocBytes))) : DEFAULT_DOC_BYTES;
