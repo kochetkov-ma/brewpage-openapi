@@ -8,6 +8,14 @@
 - Your AI app now knows that a published page, site page or document (PDF, Word, Excel, PowerPoint, OpenDocument) can be read as Markdown: add `?as=markdown` to its BrewPage link. It does not work on your own domain.
 - The 13 tools keep their names, and existing calls work as before.
 
+## API contract 2.137.0 — 2026-12-24
+
+- Synced from the integration-tested contract of brewpage-app release v2.137.0 (source `35f10c62f1f4ddbfb952a7d1db5799c71bcbfb7a`, the tag), clean tree. 87 paths and 118 operations, one new; Page data host 17 operations, unchanged.
+- New `POST /api/convert`: send a document (PDF, Word, Excel, PowerPoint, OpenDocument, EPUB, email, HTML) or a public web address and get its text as Markdown. No account needed, and nothing is published.
+- Add `?as=markdown` to a BrewPage link to read a published page, site page or document as Markdown; `dl=1` downloads it. It does not work on your own domain.
+- `GET /api/limits` adds `convert`: whether conversion works now, whether it takes web addresses, the largest document and the accepted extensions.
+- Notification settings have a new group `telegram` for the messages your page's server code sends, and `telegramState` says whether they can reach you. Each run of the server code lists its messages in `notices` with their delivery.
+
 ## Page data packages 0.3.0 — Messages in Telegram and by email
 
 - `bp.notify.owner` in `lambda.js` takes `channels`: `["telegram", "email"]` or one of them. On BrewPage your text then reaches you there too, besides the notice on the site.

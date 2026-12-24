@@ -144,9 +144,10 @@ function publicContract(spec) {
   assert.equal(limits?.operationId, 'getLimits', 'Upload limits are published as GET /api/limits');
   assert.equal(limits.responses['200'].content['application/json'].schema.$ref, '#/components/schemas/LimitsResponse',
     'Limits answer with the LimitsResponse DTO');
-  assert.deepEqual(Object.keys(schemas.LimitsResponse.properties).sort(), ['customDomains', 'files', 'html', 'json', 'kv',
+  assert.deepEqual(Object.keys(schemas.LimitsResponse.properties).sort(), ['convert', 'customDomains', 'files', 'html', 'json', 'kv',
     'linkNames', 'ownerMaxTtlDays', 'profileMaxTtlDays', 'reach', 'requestMaxBytes', 'sites'],
-    'Limits expose the request size, per-type limits, profile TTL cap, optional owner reach and TTL cap, optional custom domains, link names');
+    'Limits expose the request size, per-type limits, profile TTL cap, optional owner reach and TTL cap, optional custom domains, link names, conversion');
+  convertContract(spec);
   linkNameContract(spec);
   assert.deepEqual(taggedIds(spec, 'Custom Domains'), ['addDomain', 'attachDomain', 'checkDomain', 'checkPublicationDomain', 'detachDomain',
     'getDomain', 'getPublicationDomain', 'listDomains', 'removeDomain', 'removePublicationDomain', 'setPublicationDomain'],
@@ -234,6 +235,28 @@ function publicContract(spec) {
   assert.equal(schemas.BadgeRequest.properties.hidden.type, 'boolean', 'A badge request takes the optional boolean hidden');
   assert.deepEqual(spec.paths['/api/json'].post.requestBody.content['application/json'].schema, {},
     'JSON creation admits arbitrary JSON values');
+}
+
+/** Markdown conversion: one anonymous operation for a document or an address, `as` on both short links, `convert` in the limits. */
+function convertContract(spec) {
+  const schemas = spec.components.schemas;
+  const convert = spec.paths['/api/convert']?.post;
+  assert.deepEqual([convert?.operationId, convert?.security, Object.keys(convert?.requestBody.content ?? {}).sort(), Object.keys(convert?.responses ?? {}).sort()],
+    ['convert', [{}], ['application/json', 'multipart/form-data'], ['200', '400', '413', '415', '422', '429', '502', '503']],
+    'POST /api/convert takes a document or an address without an account and declares its answers');
+  assert.deepEqual([Object.keys(schemas.ConvertResponse.properties).sort(), schemas.ConvertAddressRequest.required],
+    [['format', 'markdown', 'notIncluded'], ['url']], 'A conversion answers its text, the kind of document and what was left out');
+  for (const [status, codes] of [['400', ['INPUT_INVALID', 'ADDRESS_REFUSED']], ['413', ['TOO_LARGE']], ['415', ['FORMAT_UNSUPPORTED']],
+    ['422', ['EMPTY', 'PROTECTED', 'DAMAGED', 'TOO_COMPLEX', 'SITE_BLOCKS']], ['502', ['SITE_FAILED']], ['503', ['BUSY', 'UNAVAILABLE']]]) {
+    for (const code of codes) assert.ok(convert.responses[status].description.includes(`CONVERT_${code}`), `convert ${status} names CONVERT_${code}`);
+  }
+  for (const path of ['/{ns}/{id}', '/{ns}/{id}/{sub}']) assert.deepEqual(
+    spec.paths[path]?.get.parameters.find((parameter) => parameter.name === 'as')?.schema.enum, ['markdown'], `GET ${path} takes as=markdown`);
+  assert.deepEqual(Object.keys(dereference(spec, schemas.LimitsResponse.properties.convert.$ref).properties).sort(),
+    ['enabled', 'extensions', 'maxFileBytes', 'urls'], 'Limits tell what conversion takes now');
+  assert.deepEqual([schemas.NotificationSettingsResponse.properties.telegramState?.enum, Object.keys(schemas.LambdaRunNoticeView?.properties ?? {}).sort()],
+    [['ready', 'not_linked', 'bot_not_started', 'unavailable'], ['channel', 'reason', 'state']],
+    'Notification settings tell whether Telegram messages can arrive; a run lists its messages by channel');
 }
 
 /** Link names: create parameter, owner route with its coded refusals, optional answer fields; the availability check stays hidden. */

@@ -181,6 +181,66 @@
         },
         "type": "object"
       },
+      "ConvertAddressRequest": {
+        "properties": {
+          "url": {
+            "description": "Full public web address, http or https",
+            "example": "https://example.com/post",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "type": "object"
+      },
+      "ConvertBlock": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "extensions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "maxFileBytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "urls": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "ConvertResponse": {
+        "properties": {
+          "format": {
+            "description": "Kind of document found: pdf, doc, odt, presentation, odp, sheet, html, epub or eml",
+            "example": "pdf",
+            "type": "string"
+          },
+          "markdown": {
+            "description": "The text as Markdown",
+            "type": "string"
+          },
+          "notIncluded": {
+            "description": "What was left out, at most 20 lines; empty = nothing",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "format",
+          "markdown",
+          "notIncluded"
+        ],
+        "type": "object"
+      },
       "CustomDomainsBlock": {
         "description": "Custom domains for this caller; present only when custom domains are available",
         "properties": {
@@ -2783,6 +2843,37 @@
         ],
         "type": "object"
       },
+      "LambdaRunNoticeView": {
+        "description": "One message of a run on one channel",
+        "properties": {
+          "channel": {
+            "enum": [
+              "telegram",
+              "email"
+            ],
+            "type": "string"
+          },
+          "reason": {
+            "description": "Only with failed: turned_off, not_linked, bot_not_started, bot_blocked, no_address, daily_limit, expired, unavailable or send_failed",
+            "type": "string"
+          },
+          "state": {
+            "description": "queued = waiting, sent = delivered, folded = part of a summary message, failed = not sent",
+            "enum": [
+              "queued",
+              "sent",
+              "folded",
+              "failed"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "channel",
+          "state"
+        ],
+        "type": "object"
+      },
       "LambdaRunView": {
         "description": "One finished run with its log lines",
         "properties": {
@@ -2810,6 +2901,13 @@
           "log": {
             "description": "console lines of the run, at most 16 KB",
             "type": "string"
+          },
+          "notices": {
+            "description": "Messages the run sent to the page's owner, in call order; absent = none",
+            "items": {
+              "$ref": "#/components/schemas/LambdaRunNoticeView"
+            },
+            "type": "array"
           },
           "outcome": {
             "description": "ok, threw, cpu, wall, memory, stack, host_calls, output, crash, busy, unavailable, quota, off, lost or gone",
@@ -3019,6 +3117,10 @@
       },
       "LimitsResponse": {
         "properties": {
+          "convert": {
+            "$ref": "#/components/schemas/ConvertBlock",
+            "description": "Conversion to Markdown (`POST /api/convert`): `enabled` = works now, `urls` = web addresses too, `maxFileBytes` = largest document, `extensions` = accepted documents, lowercase without a dot"
+          },
           "customDomains": {
             "description": "Custom domains: `limit` of the token's profile when `reach` is `profile`, else the default; absent when custom domains are not available",
             "oneOf": [
@@ -3070,6 +3172,7 @@
           }
         },
         "required": [
+          "convert",
           "files",
           "html",
           "json",
@@ -3713,7 +3816,7 @@
             "additionalProperties": {
               "type": "boolean"
             },
-            "description": "Groups to turn on or off: pages, entries, comments; absent keeps them",
+            "description": "Groups to turn on or off: pages, entries, comments, telegram; absent keeps them",
             "type": [
               "object",
               "null"
@@ -3748,8 +3851,18 @@
             "additionalProperties": {
               "type": "boolean"
             },
-            "description": "Notice groups on or off: pages (expiring, removed, full), entries (new entries) and comments (new comments)",
+            "description": "Notice groups on or off: pages (expiring, removed, full), entries (new entries), comments (new comments) and telegram (messages your server code sends to Telegram)",
             "type": "object"
+          },
+          "telegramState": {
+            "description": "Telegram delivery: ready; not_linked: no Telegram sign-in on the profile; bot_not_started: the BrewPage bot is not started; unavailable: Telegram messages are off now",
+            "enum": [
+              "ready",
+              "not_linked",
+              "bot_not_started",
+              "unavailable"
+            ],
+            "type": "string"
           }
         },
         "required": [
@@ -3757,7 +3870,8 @@
           "channel",
           "emailAddress",
           "enabled",
-          "groups"
+          "groups",
+          "telegramState"
         ],
         "type": "object"
       },
@@ -6762,10 +6876,126 @@
     },
     "termsOfService": "https://brewpage.app/terms",
     "title": "BrewPage API",
-    "version": "2.134.4"
+    "version": "2.137.0"
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/convert": {
+      "post": {
+        "description": "Send one document as the multipart field `file`, or a public web address as JSON `url`: the answer is its text as Markdown. Publishes nothing, needs no account. GET /api/limits, field `convert`, tells what works now, the largest document and the accepted extensions. Publish the text with POST /api/html?format=markdown.",
+        "operationId": "convert",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConvertAddressRequest"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "file": {
+                    "description": "The document",
+                    "format": "binary",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConvertResponse"
+                }
+              }
+            },
+            "description": "The text as Markdown"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No document or full web address (code: CONVERT_INPUT_INVALID), or an address that can't be converted (code: CONVERT_ADDRESS_REFUSED); for a BrewPage page add ?as=markdown to its address"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The document is too large (code: CONVERT_TOO_LARGE)"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "This type can't be converted (code: CONVERT_FORMAT_UNSUPPORTED)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Nothing to convert; code: CONVERT_EMPTY (no text), CONVERT_PROTECTED (the document has a password), CONVERT_DAMAGED, CONVERT_TOO_COMPLEX, or CONVERT_SITE_BLOCKS (the page can't be read from here)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Rate limited: wait Retry-After (= retryAfterSeconds)"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The site didn't answer or the page doesn't exist (code: CONVERT_SITE_FAILED)"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Retry after Retry-After seconds; code: CONVERT_BUSY (other documents are being converted) or CONVERT_UNAVAILABLE"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Convert a document or a web page to Markdown",
+        "tags": [
+          "Convert"
+        ]
+      }
+    },
     "/api/domains": {
       "get": {
         "description": "Lists every custom domain of the profile with `limit` and `used`.",
@@ -18531,6 +18761,17 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "`markdown`: the page or document as Markdown text; `dl=1` downloads it. 415 for JSON, KV, code, images, media and archives. A custom domain ignores it",
+            "in": "query",
+            "name": "as",
+            "schema": {
+              "enum": [
+                "markdown"
+              ],
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -18540,9 +18781,55 @@
                 "schema": {
                   "type": "object"
                 }
+              },
+              "text/markdown": {
+                "schema": {
+                  "description": "Answer to `as=markdown`",
+                  "type": "string"
+                }
               }
             },
             "description": "OK"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "With `as=markdown`: the document is too large (code: CONVERT_TOO_LARGE)"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "With `as=markdown`: this type can't be converted (code: CONVERT_FORMAT_UNSUPPORTED)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "With `as=markdown`: nothing to convert; code: CONVERT_EMPTY (no text), CONVERT_PROTECTED (the document has a password), CONVERT_DAMAGED or CONVERT_TOO_COMPLEX"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "With `as=markdown`: too many conversions, retry after Retry-After seconds"
           },
           "503": {
             "content": {
@@ -18552,7 +18839,7 @@
                 }
               }
             },
-            "description": "PUBLICATION_OPENS_SOON: the page or site opens in about a minute; send the same request again after `Retry-After` seconds"
+            "description": "PUBLICATION_OPENS_SOON: the page or site opens in about a minute; send the same request again after `Retry-After` seconds. With `as=markdown` also CONVERT_BUSY (other documents are being converted) or CONVERT_UNAVAILABLE"
           }
         },
         "security": [
@@ -18657,6 +18944,17 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "`markdown`: the page or document as Markdown text; `dl=1` downloads it. 415 for JSON, KV, code, images, media and archives. A custom domain ignores it",
+            "in": "query",
+            "name": "as",
+            "schema": {
+              "enum": [
+                "markdown"
+              ],
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -18666,9 +18964,55 @@
                 "schema": {
                   "type": "object"
                 }
+              },
+              "text/markdown": {
+                "schema": {
+                  "description": "Answer to `as=markdown`",
+                  "type": "string"
+                }
               }
             },
             "description": "OK"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "With `as=markdown`: the document is too large (code: CONVERT_TOO_LARGE)"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "With `as=markdown`: this type can't be converted (code: CONVERT_FORMAT_UNSUPPORTED)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "With `as=markdown`: nothing to convert; code: CONVERT_EMPTY (no text), CONVERT_PROTECTED (the document has a password), CONVERT_DAMAGED or CONVERT_TOO_COMPLEX"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "With `as=markdown`: too many conversions, retry after Retry-After seconds"
           },
           "503": {
             "content": {
@@ -18678,7 +19022,7 @@
                 }
               }
             },
-            "description": "PUBLICATION_OPENS_SOON: the page or site opens in about a minute; send the same request again after `Retry-After` seconds"
+            "description": "PUBLICATION_OPENS_SOON: the page or site opens in about a minute; send the same request again after `Retry-After` seconds. With `as=markdown` also CONVERT_BUSY (other documents are being converted) or CONVERT_UNAVAILABLE"
           }
         },
         "security": [
@@ -18782,6 +19126,10 @@
     {
       "description": "Serve an HTML page or a site on your own domain, free with a BrewPage profile. Set the hostname, create the DNS records the answer lists, call check once, then read the domain until the status is active.",
       "name": "Custom Domains"
+    },
+    {
+      "description": "A document or a web page as Markdown; publishes nothing",
+      "name": "Convert"
     },
     {
       "description": "Search engine optimization endpoints",
