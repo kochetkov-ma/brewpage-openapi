@@ -1245,7 +1245,11 @@ export function createServer(options: ServerOptions = {}): McpServer {
       body: (compact ? body !== undefined : !!body) ? JSON.stringify(body) : undefined,
       ...(compact ? { redirect: "error" } : {}),
     });
-    const data = responseType === "text" ? await res.text() : await res.json().catch(() => null);
+    const data = responseType === "text" ? await res.text() : await res.json().catch((error: unknown) => {
+      // Not JSON = null, as ever; a read that was cut or timed out midway is no answer.
+      if (method === "GET" && res.ok && !(error instanceof SyntaxError)) throw error;
+      return null;
+    });
     return { ok: res.ok, status: res.status, data, headers: res.headers };
   }
 

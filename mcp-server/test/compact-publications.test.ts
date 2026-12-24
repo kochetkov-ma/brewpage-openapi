@@ -1006,6 +1006,22 @@ test("Compact publication reads preserve continuation and rejected proof never t
   });
 });
 
+test("A read whose answer stops midway is a failure, never an empty success", async () => {
+  // GIVEN a backend that sends its 200 headers and half of the body, then nothing until the time limit
+  const body = new ReadableStream({
+    start: (controller) => controller.enqueue(new TextEncoder().encode('{"keys":["a"')),
+    pull: (controller) => controller.error(new DOMException("Fixture timed out", "TimeoutError")),
+  }, { highWaterMark: 0 });
+  const fetch: typeof globalThis.fetch = async () => new Response(body, { headers: { "Content-Type": "application/json" } });
+
+  // WHEN an unsigned caller reads the publication
+  const result = await call("read_publication", { kind: "kv", namespace: "public", id }, { fetch });
+
+  // THEN the answer is an error that names the time limit
+  assert.deepEqual({ error: result.isError, said: result.content[0].text.split("\n")[0] },
+    { error: true, said: "Failed to run read_publication (timeout): BrewPage did not answer in time." }, "half an answer is no answer");
+});
+
 test("An HTML source answer names where visitor entries are, before the content", async (t) => {
   const note = "Saved visitor entries (Page data) are never in source: read_page_data lists them.";
   const long = `<h1>Hi</h1>${"x".repeat(44_989)}`;
