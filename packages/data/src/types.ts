@@ -13,12 +13,15 @@ export type StateErrorCode =
   | "error"
   | "file_type"
   | "invalid_argument"
+  | "lambda_failed"
   | "mode_forbidden"
   | "network"
   | "not_found"
   | "not_owner"
   | "quota"
   | "rate_limited"
+  | "refused"
+  | "timeout"
   | "too_large"
   | "unavailable"
   | "value_refused";
@@ -196,6 +199,8 @@ export interface Brewpage {
   readonly __brewpage: number;
   readonly version: string;
   state: StateFn;
+  /** Calls `endpoints.<name>` of the page's lambda.js; resolves with its answer. */
+  lambda<T = unknown>(name: string, body?: unknown): Promise<T>;
   /** A text node of the value: safe way to show visitor input. */
   text(value: unknown): Text;
   readonly storage: PageStorage;

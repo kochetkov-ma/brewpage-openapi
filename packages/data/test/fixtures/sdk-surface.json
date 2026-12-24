@@ -48,6 +48,15 @@
             "retryAfter",
             "serverCode"
           ]
+        },
+        {
+          "name": "lambda",
+          "kind": "method",
+          "type": "function",
+          "params": [
+            "name",
+            "body"
+          ]
         }
       ]
     },
@@ -580,12 +589,15 @@
     "error",
     "file_type",
     "invalid_argument",
+    "lambda_failed",
     "mode_forbidden",
     "network",
     "not_found",
     "not_owner",
     "quota",
     "rate_limited",
+    "refused",
+    "timeout",
     "too_large",
     "unavailable",
     "value_refused"

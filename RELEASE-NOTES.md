@@ -13,6 +13,7 @@
 - `bp.notify.owner` in `lambda.js` takes `channels`: `["telegram", "email"]` or one of them. On BrewPage your text then reaches you there too, besides the notice on the site.
 - `npx brewpage-data dev` checks `channels` as BrewPage does and shows them with each notice in the terminal and in the viewer. Nothing is sent from your machine.
 - On BrewPage many messages in an hour arrive as one summary; `dev` shows each one on its own.
+- The TypeScript types now include `bp.lambda(name, body)`, the page's call to its server code, and the error codes it can answer.
 - Version 0.2.1 refuses `channels`, so update before you use it. Code without `channels` works as before.
 
 ## MCP 3.12.3 — Security updates
