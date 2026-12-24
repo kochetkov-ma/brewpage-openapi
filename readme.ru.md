@@ -108,6 +108,7 @@ claude mcp add --transport http brewpage --scope user https://brewpage.app/mcp
 | Интерактивная документация | https://kochetkov-ma.github.io/brewpage-openapi/ |
 | GitHub Action | https://github.com/kochetkov-ma/brewpage-action |
 | Плагины и навык публикации | https://github.com/kochetkov-ma/brewpage-publish-plugins |
+| Код 27 официальных шаблонов, каждый в одном HTML-файле: например, игры, формы, опросы и планировщики, которые сохраняют то, что вводят посетители | https://github.com/kochetkov-ma/brewpage-templates |
 | Релизы | https://github.com/kochetkov-ma/brewpage-openapi/releases |
 
 Зеркала репозитория: [GitFlic](https://gitflic.ru/project/brewcode/brewpage-openapi), [SourceCraft](https://sourcecraft.dev/kochetkov-ma/brewpage-openapi), [GitVerse](https://gitverse.ru/brewpage/brewpage-openapi).
