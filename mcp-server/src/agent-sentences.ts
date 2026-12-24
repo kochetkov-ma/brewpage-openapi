@@ -281,7 +281,7 @@ export const SENTENCES: Sentences = [
   ["BrewPage did not confirm the publication. Check your account's publication list before requesting another publish.", "BrewPage did not confirm the publication; the account's publication list shows whether it exists."],
   ["Submit the site without format, filename or showTopBar.", "Accepted: the site without format, filename or showTopBar."],
   // Wording of the BrewPage API that these answers pass on.
-  ["Published privately (no ns): unlisted, not indexed. Meant to be found? Send ns=public: gallery + Google, Bing & AI search; anyone can read it.", "Published privately: unlisted, not indexed; anyone with the link can open it."],
+  ["Published privately (no ns): unlisted, not indexed. Meant to be found? Send ns=public: gallery + Google, Bing & AI search; anyone can read it.", "Published privately: unlisted, not indexed."],
   ["Then call POST %1 once and read GET %2 until status is active, usually within 30 minutes; BrewPage also checks on its own.", "BrewPage checks on its own; the domain is usually active within 30 minutes."],
   ["Then call POST %1 once and read GET %2 until %3.", "BrewPage checks on its own."],
   ["Create %1 at the DNS provider of %2 (host is the name DNS panels ask for; keep MX records; replace an A, AAAA or CNAME record at the same name; at Cloudflare set Proxy status to DNS only).",
@@ -341,6 +341,6 @@ export const SENTENCES: Sentences = [
   ["turn it on with %1 state {}, or send `state` with the next %2.", "`state` {} turns it on."],
   ['turn it on with %1 lambda {"enabled":true}', '{"lambda":{"enabled":true}} turns it on'],
   ["to store JSON data use %1 (or publish to your own namespace).", "JSON data itself fits kind json."],
-  ["Published privately (no namespace): unlisted, not indexed. Meant to be found? Send namespace public: gallery + Google, Bing & AI search; anyone can read it.", "Published privately: unlisted, not indexed; anyone with the link can open it."],
+  ["Published privately (no namespace): unlisted, not indexed. Meant to be found? Send namespace public: gallery + Google, Bing & AI search; anyone can read it.", "Published privately: unlisted, not indexed."],
   ["Declared lists: %1.", "The page declares %1."],
 ];
