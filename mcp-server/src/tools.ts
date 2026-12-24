@@ -7,7 +7,7 @@ import { AGENT_INSTRUCTIONS, agentTool } from "./agent-texts.js";
 import { linkOnlyPlan, type LinkOnlyAgent } from "./agents.js";
 import { RETIRED_ARGUMENT, RETIRED_TOOLS, retiredNote } from "./compat.js";
 import { connectionRequired, localSignIn, toolAuthority, type Bridge } from "./compact/auth.js";
-import { fixableMiss, notDone, notDoneOrFailed, refusalInFields } from "./compact/guidance.js";
+import { fixableMiss, listNoticeLines, notDone, notDoneOrFailed, noticeInTools, refusalInFields } from "./compact/guidance.js";
 import { bridgeOutcomeUnknown, COMPACT_TOOL_NAMES, isClientAbort, isTimeout, sourceRefusal, SourceStatus, SourceTooLarge, SourceTooSlow, type CompactContext, type CompactToolName, type FailureDetail, type FailureReason, type Refusal as CompactRefusal, type Scope, type SelfHostedAccount, type Target, type ToolAnswer, type ToolShape, type ToolSpec } from "./compact/context.js";
 import { registerAccountGuides, selfHostedSignInHint } from "./compact/account-guides.js";
 import { ACCOUNT_LINK_NEEDS_ACCOUNT, DEFAULT_ACCOUNT_ORIGIN, fromAccountLink } from "./compact/account-url.js";
@@ -716,7 +716,8 @@ function hostingResponseLines(data: Record<string, unknown>): string[] {
 function notices(data: Record<string, unknown>): Array<{ code: string; message: string }> {
   if (!Array.isArray(data.notices)) return [];
   return data.notices.filter((n): n is { code: string; message: string } =>
-    typeof n === "object" && n !== null && typeof n.code === "string" && typeof n.message === "string");
+    typeof n === "object" && n !== null && typeof n.code === "string" && typeof n.message === "string")
+    .map(({ code, message }) => ({ code, message: noticeInTools(message, "configure_page_data") }));
 }
 
 /** Each tolerated-input adjustment, verbatim; the credential alert prints separately, first.
@@ -2310,7 +2311,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
       const header = `${collection} - ${files ? filesText(rows.length) : entriesText(rows.length)} - ${typeof page.next === "string" && page.next ? `next: ${page.next}` : "end"}`;
       const tail = files && rows.length
         ? [`Download a file: GET ${publicOrigin}${listPath}/_files/<id> with ${credentialHeaderText(target)}.`] : [];
-      return textResult([header, ...(rows.length ? [UNTRUSTED_ENTRIES_LINE, ...rows] : []), ...tail].join("\n"));
+      return textResult([header, ...listNoticeLines((page.data as { notices?: unknown } | null)?.notices, "configure_page_data"), ...(rows.length ? [UNTRUSTED_ENTRIES_LINE, ...rows] : []), ...tail].join("\n"));
     }
   );
 

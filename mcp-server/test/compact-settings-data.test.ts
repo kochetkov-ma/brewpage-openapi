@@ -406,6 +406,29 @@ test("Compact Page data keeps versions and partial moderation while protecting d
       ], "Both read paths should verify the account's authorization through the private seam");
       assert.deepEqual(calls, [], "No signed read should fall back to a token or anonymous API");
     }),
+    t.test("list notices", async (row) => {
+      // GIVEN lists that BrewPage explains, one of an older BrewPage without notices, and more notices than an answer takes
+      const off = { code: "state-off", message: `Page data is off on this page, so visitors cannot save entries. Turn it on with PATCH ${statePath}.` };
+      const undeclared = { code: "state-list-not-declared", message: "List 'agenda' is not declared on this page. Declared lists: answers, votes." };
+      const long = { code: "x-long", message: "a".repeat(2_001) };
+      const offLine = "Notice (state-off): Page data is off on this page, so visitors cannot save entries. Turn it on with publication_settings state {}.";
+      const entry = { id: "d1", key: "opening", version: 7, value: "09:30" };
+      const cases = [
+        { data: { items: [], next: null, notices: [off] }, text: `0 entry/entries · end\n${offLine}\n${untrusted}\n` },
+        { data: { items: [], next: null, notices: [undeclared] }, text: `0 entry/entries · end\nNotice (state-list-not-declared): ${undeclared.message}\n${untrusted}\n` },
+        { data: { items: [entry], next: null, notices: [off] }, text: `1 entry/entries · end\n${offLine}\n${untrusted}\n${JSON.stringify(entry)}` },
+        { data: { items: [], next: null }, text: `0 entry/entries · end\n${untrusted}\n` },
+        { data: { items: [], next: null, notices: [null, { code: 7 }, ...Array(6).fill(long)] },
+          text: `0 entry/entries · end\n${Array(5).fill(`Notice (x-long): ${"a".repeat(2_000)}`).join("\n")}\n${untrusted}\n` },
+      ];
+      // WHEN the owner lists entries with the owner token and with a connected account
+      const shown = await Promise.all(cases.map(async ({ data }) => [
+        await call(row, "read_page_data", { ...target, collection: "agenda" }, fixture(Response.json(data))),
+        await call(row, "read_page_data", { ...signedTarget, collection: "agenda" }, { authority: "account", bridge: async () => bridgeAnswer(data) }),
+      ]));
+      // THEN both answers hold the reason in tool names, before the visitor-written rows
+      assert.deepEqual(shown, cases.map(({ text }) => Array(2).fill({ content: [{ type: "text", text }] })), "The list notices or their place differ");
+    }),
     t.test("refused account download links", async (row) => {
       // GIVEN a download response with a different origin, target or proof-bearing suffix.
       const { fetch, calls } = fixture();

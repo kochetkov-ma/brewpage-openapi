@@ -2,7 +2,7 @@ import { z } from "zod";
 import { PUBLICATION_SEGMENTS as SEGMENTS, validatedAccountManagementUrl } from "./account-url.js";
 import { bridgeOutcomeUnknown } from "./auth.js";
 import { isClientAbort, sourceRefusal, SourceStatus, SourceTooLarge, SourceTooSlow, type ApiAnswer, type BridgeInputs, type CompactContext, type PublicationKind, type Refusal, type Target } from "./context.js";
-import { fixableMiss, LAMBDA_NOTE, notDone, READ_NOTE, RECEIPT_NOTE, said, SAVE_ISSUED, TITLES_NOTE } from "./guidance.js";
+import { fixableMiss, LAMBDA_NOTE, notDone, noticeInTools, READ_NOTE, RECEIPT_NOTE, said, SAVE_ISSUED, TITLES_NOTE } from "./guidance.js";
 import { checkHtmlTitle, normalizeTitle } from "./html-title.js";
 import { publishSecret, secretItemAnswer, secretListPath, selectSecret, SECRET_MAX_VIEWS, SECRET_NOTE_MAX, SECRET_TTLS } from "./secret.js";
 import { bridgeFile, siteFiles, type SiteFile } from "./site-files.js";
@@ -362,7 +362,7 @@ function receipt(ctx: CompactContext, operation: Operation, kind: PublicationKin
   }
   const reportedNotices = Array.isArray(data.notices) ? data.notices.map(record) : [];
   const notices = reportedNotices.filter(({ code, message }) => typeof code === "string" && typeof message === "string")
-    .map(({ code, message }) => ({ code, message }));
+    .map(({ code, message }) => ({ code, message: noticeInTools(message as string, "publication_settings") }));
   const publishedPage = kind === "file" && (notices.some(({ code }) =>
     ["html-file-as-page", "markdown-file-as-page", "file-format-applied"].includes(String(code))) ||
     typeof data.ownerLink === "string" && /\/api\/html\//.test(data.ownerLink));

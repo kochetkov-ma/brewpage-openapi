@@ -23,6 +23,16 @@ export const inFields = (text: string): string => HEADER_FIELDS.reduce((line, [h
 export const refusalInFields = (answer: ToolAnswer): ToolAnswer => notDoneOrFailed(answer)
   ? { ...answer, content: answer.content.map((item) => item.type === "text" ? { ...item, text: inFields(item.text) } : item) } : answer;
 
+/** Backend notices name a REST path and a ZIP; a tool caller has `files` and [settingsTool], which turns Page data on. */
+export const noticeInTools = (text: string, settingsTool: "publication_settings" | "configure_page_data"): string => text
+  .replace(/Send the site again with every file and its path, or as a ZIP\.$/, "Send the site again with every file and its path in `files`.")
+  .replace(/Turn it on with PATCH \/api\/\S+\/state\.$/, `Turn it on with ${settingsTool} state {}.`);
+/** `Notice` lines of a Page data list: why it is empty. At most 5 of 2,000 characters; an older BrewPage sends none. */
+export const listNoticeLines = (notices: unknown, settingsTool: Parameters<typeof noticeInTools>[1]): string[] =>
+  (Array.isArray(notices) ? notices as Array<{ code?: unknown; message?: unknown } | null> : [])
+    .flatMap((notice) => typeof notice?.code === "string" && typeof notice.message === "string"
+      ? [`Notice (${notice.code}): ${noticeInTools(notice.message, settingsTool).slice(0, 2_000)}`] : []).slice(0, 5);
+
 /** Safety sentence: text form says where the data sits, guidance form does not. */
 export const placed = (subject: string, rest: string) => ({ text: `${subject} below ${rest}`, guide: `${subject} ${rest}` });
 const save = (where: string) => "Save the issued private values in verified private storage. If storage is unavailable and the conversation is " +

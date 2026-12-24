@@ -335,4 +335,9 @@ export const SENTENCES: Sentences = [
   ["Too many updates of this page in the last hour. Retry after %1 s.", "Too many updates of this page in the last hour; possible again in %1 s."],
   ["Send the site again with every file and its path, or as a ZIP.", "A site holds only the files sent with it."],
   ["visitors cannot save entries. Turn it on with PATCH %1.", "visitors cannot save entries; `state` turns it on."],
+  // The same notices in tool fields; names stand in no clause of their own, so one like delete.svg is no instruction.
+  ["this site does not hold: %1. Send the site again with every file and its path in `files`.", "this site does not hold (%1). A site holds only the `files` sent with it."],
+  ["Send the site again with every file and its path in `files`.", "A site holds only the `files` sent with it."],
+  ["Turn it on with %1 state {}.", "`state` {} turns it on."],
+  ["Declared lists: %1.", "The page declares %1."],
 ];

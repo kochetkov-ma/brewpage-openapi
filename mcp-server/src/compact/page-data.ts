@@ -2,6 +2,7 @@ import { z } from "zod";
 import { validatedAccountManagementUrl } from "./account-url.js";
 import { bridgeOutcomeUnknown } from "./auth.js";
 import { isClientAbort, type ApiAnswer, type BridgeInputs, type CompactContext, type OwnerProof, type PageUserChange, type Refusal, type ToolAnswer } from "./context.js";
+import { listNoticeLines } from "./guidance.js";
 import { OWNER_PROOF_NEEDED, READ_MISS } from "./links.js";
 import { apiError, linkedOwnerAddress, ownerAddress, ownerHeaders, record, resolveOwnerAddress } from "./settings-domains.js";
 
@@ -133,13 +134,13 @@ async function boundedRows(context: CompactContext, read: (limit: number) => Pro
   for (;;) {
     const answer = await read(limit);
     if (!answer.ok) return outcome(context, answer);
-    const { items, next } = record(answer.data);
+    const { items, next, notices } = record(answer.data);
     const rows = Array.isArray(items) ? items.map((item) => rowText(item, files)) : [];
     const text = rows.join("\n");
     if (text.length <= READ_BOUND || limit === 1) {
       const more = typeof next === "string" && next ? `next: ${next}` : "end";
       const displayed = text.length <= READ_BOUND ? text : `${text.slice(0, READ_BOUND)}\n[Entry truncated]`;
-      return context.text([`${rows.length} ${files ? "file(s)" : "entry/entries"} · ${more}`, UNTRUSTED, displayed].join("\n"));
+      return context.text([`${rows.length} ${files ? "file(s)" : "entry/entries"} · ${more}`, ...listNoticeLines(notices, "publication_settings"), UNTRUSTED, displayed].join("\n"));
     }
     // Re-read a smaller page so the cursor still follows the last returned row.
     limit = Math.floor(limit / 2);
