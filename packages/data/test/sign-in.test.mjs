@@ -46,7 +46,7 @@ const SIGN_INS = [
   ['an unknown role', { source: on('return { role: "boss" };') }, 'Ann', CLOSED, [`sign_in/onSignIn threw ${BAD_RETURN}`]],
   ['two answers at once', { source: on('return { role: "student", refuse: "No" };') }, 'Ann', CLOSED, [`sign_in/onSignIn threw ${BAD_RETURN}`]],
   ['a thrown error', { source: on('throw new Error("boom");') }, 'Ann', CLOSED, ['sign_in/onSignIn threw Error: boom']],
-  ['a write call', { source: on('await bp.data.set("log", "k", 1);') }, 'Ann', CLOSED, ['sign_in/onSignIn threw LambdaError: bp.data.set is not available in beforeWrite: it may only read with bp.data.get, bp.data.list and bp.data.count. Do it in onEntry, which runs after the save.']],
+  ['a write call', { source: on('await bp.data.set("log", "k", 1);') }, 'Ann', CLOSED, ['sign_in/onSignIn threw LambdaError: bp.data.set is not available in onSignIn: it may only read with bp.data.get, bp.data.list and bp.data.count. Do it in an endpoint your page calls after the sign-in.']],
   ['a name that is not in users.json', {}, 'Nobody', { code: 'invalid_argument', status: 400, server: 'STATE_INVALID', message: 'No user Nobody in users.json. Users: Ann, Ben, Zoé K, Dan.' }, []],
   ['a page without signIn', { state: {} }, 'Ann', { code: 'invalid_argument', status: 400, server: 'STATE_INVALID', message: 'This page has no visitor sign-in: add signIn to state.json.' }, []],
 ];

@@ -9,7 +9,7 @@ const CORE_LIMITS = core("limits.json") as { opCaps: Record<string, Record<OpCap
 
 export type OpCapKey = "fetch" | "data" | "notify" | "site";
 type OpTextKey =
-  | "beforeWrite" | "perRun" | "fetchRefused" | "fetchOwnHost" | "fetchNoStub" | "fetchNetwork" | "fetchTimeout" | "fetchRedirects"
+  | "beforeWrite" | "onSignIn" | "perRun" | "fetchRefused" | "fetchOwnHost" | "fetchNoStub" | "fetchNetwork" | "fetchTimeout" | "fetchRedirects"
   | "answerTooLarge" | "argsTooLarge" | "listName" | "key" | "option" | "notJson" | "siteOnly" | "sitePath" | "siteText" | "commentText"
   | "commentParent" | "commentThread" | "commentsFull" | "commentId" | "notifyFields" | "notifyLink" | "notifyChannels" | "accountGrant"
   | "accountRef";

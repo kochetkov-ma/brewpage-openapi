@@ -460,7 +460,7 @@ export function createOps(ctx: OpContext, trigger: Trigger, handler: string, cal
   };
 
   const run = async (op: string, a: Record<string, Json>): Promise<Json> => {
-    if ((trigger === "before_write" || trigger === "sign_in") && !READER_OPS.has(op)) throw new OpError("not_allowed", fill(OP_TEXTS.beforeWrite, { op: callName(op) }));
+    if ((trigger === "before_write" || trigger === "sign_in") && !READER_OPS.has(op)) throw new OpError("not_allowed", fill(trigger === "sign_in" ? OP_TEXTS.onSignIn : OP_TEXTS.beforeWrite, { op: callName(op) }));
     const call = callName(op);
     switch (op) {
       case "data.get": {
