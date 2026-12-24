@@ -243,7 +243,7 @@ await bp.notify.owner({ title: "New booking", text: "Ada, mon-10", channels: ["t
 |---|---|
 | left out or `null` | the notice on the site and the usual notification email |
 | `[]` | the notice on the site only |
-| `["telegram"]`, `["email"]` or both | the notice on the site and this text in each named channel |
+| `["telegram"]`, `["email"]` or both | the notice on the site and this text in each named channel; the email shows a general line instead of a message that names another site |
 
 Anything else (an address, a chat id, a bare string) is refused with `invalid_argument`: messages go only to the page's own owner. `{ sent: true }` means accepted.
 
