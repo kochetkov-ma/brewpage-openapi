@@ -3,7 +3,7 @@ import { bridgeOutcomeUnknown, isClientAbort, type ApiAnswer, type BridgeInputs,
 // Functions only: secret.js imports this module too, so no value of it may run at load time here.
 import { secretItemAnswer, selectSecret } from "./secret.js";
 import { KV_NAMESPACE_NEEDED } from "./target-tolerance.js";
-import { ID_OR_REF_TEXT, ID_TEXT, linkConflict, linkKindConflict, NAMESPACE_TEXT, OWNER_PROOF_NEEDED, ownerLink, readMiss, resolveLink, unprovedLink } from "./links.js";
+import { ID_OR_REF_TEXT, ID_TEXT, LINK_IS_MANAGE, linkConflict, linkKindConflict, NAMESPACE_TEXT, OWNER_PROOF_NEEDED, ownerLink, readMiss, resolveLink, unprovedLink } from "./links.js";
 
 const PUBLICATION_KINDS = ["html", "site", "file", "json", "kv"] as const;
 const PAGE_KINDS = ["html", "site"] as const;
@@ -444,6 +444,10 @@ const domainSchema = {
   manageUrl: ownerAddress.manageUrl,
 };
 
+/** A management link, as `manageUrl` or `link`: domains needs a profile, so neither field helps. */
+const MANAGE_LINK_NO_PROFILE: Refusal = { why: "A management link does not identify the profile that holds the hostname.",
+  next: "Connect the owning account or supply an ownerToken held by its profile." };
+
 function registerDomains(context: CompactContext) {
   context.register("domains", {
     title: "Manage custom domains",
@@ -454,10 +458,7 @@ function registerDomains(context: CompactContext) {
     hidden: ["manageUrl"],
     oauthScopes: ["domains:read", "domains:write"],
   }, async ({ action, link, kind, namespace, id, hostname, ownerToken, manageUrl }) => {
-    if (manageUrl !== undefined) return context.refuse(`${action} custom domain`, {
-      why: "A management link does not identify the profile that holds the hostname.",
-      next: "Connect the owning account or supply an ownerToken held by its profile.",
-    });
+    if (manageUrl !== undefined) return context.refuse(`${action} custom domain`, MANAGE_LINK_NO_PROFILE);
     const conflict = linkConflict({ link, kind, namespace, id });
     if (conflict) return context.refuse(`${action} custom domain`, conflict);
     const fields = link === undefined ? [kind, namespace, id].filter((value) => value !== undefined).length : 0;
@@ -476,7 +477,7 @@ function registerDomains(context: CompactContext) {
         why: "A profile credential is required.", next: "Connect the owning account or send its ownerToken. A link by itself never grants management.",
         reason: "owner_proof", code: "domain_proof_needed" });
       if ("miss" in linked) return readMiss(context, `${action} custom domain`);
-      if ("refusal" in linked) return context.refuse(`${action} custom domain`, linked.refusal);
+      if ("refusal" in linked) return context.refuse(`${action} custom domain`, linked.refusal === LINK_IS_MANAGE ? MANAGE_LINK_NO_PROFILE : linked.refusal);
       target = { ...linked.target, kind: linked.target.kind as typeof PAGE_KINDS[number] };
     }
     if (invalidTarget) return refuse('Supply all of kind, namespace and id, for example {"kind":"site","namespace":"public","id":"DEMO123458"}.');

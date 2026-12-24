@@ -636,6 +636,9 @@ test("Settings, domains and Page data take a browser link as the target and stil
         "Unsure? get_guide topic=links." } },
     { name: "a management link sent as link is named as manageUrl", tool: "read_page_data", args: { link: manageUrl }, answers: [],
       expected: { calls: [], isError: true, text: "Failed to read page data (refused): This is a private management link.\nNext: Send it as manageUrl alone." } },
+    { name: "a management link is never asked for as manageUrl by domains, which takes none", tool: "domains", args: { action: "get", link: manageUrl }, answers: [],
+      expected: { calls: [], isError: true, text: "Failed to get custom domain (refused): A management link does not identify the profile that holds the hostname.\n" +
+        "Next: Connect the owning account or supply an ownerToken held by its profile." } },
     { name: "link mixed with an id", tool: "publication_settings", args: { link: pageLink, id, ownerToken, listed: false }, answers: [],
       expected: { calls: [], isError: true, text: "Failed to change publication settings (refused): `link` names the publication by itself.\n" +
         "Next: Send link alone (add password or owner proof when needed), or kind, namespace and id without link. Unsure? get_guide topic=links." } },
