@@ -43,8 +43,8 @@ const STATE = "Page data settings of an HTML page or site, sent with its content
 const LAMBDA = "Server code of an HTML page or site: the text of lambda.js, at most 32 KiB; takes a BrewPage profile. One ES module with named exports: " +
   "beforeWrite(event, bp) sees {collection, key, value} before a visitor's save and may return {refuse: \"text\"}; onEntry(event, bp) runs after a save; " +
   "endpoints = { async name(req, bp) { return {...}; } } (at most 2) answers `await bp.lambda(\"name\", body)` on the page. " +
-  "bp.data.count(list) -> {count}, bp.data.list(list) -> {items}, bp.data.set(list, key, value), bp.notify.owner({title, text, channels}) shows the owner a notice; " +
-  "channels, optional: [\"telegram\", \"email\"] or one of them sends the text there too. null removes the code on update.";
+  "bp.data.count(list) -> {count}, bp.data.list(list) -> {items}, bp.data.set(list, key, value), bp.notify.owner({title, text, channels}) shows the owner a notice " +
+  "(title up to 80 characters, text up to 500; longer is refused); channels, optional: [\"telegram\", \"email\"] or one of them sends the text there too. null removes the code on update.";
 const MATERIAL_FIELDS = { state: STATE + PAGE_SCRIPT.trim(), lambda: LAMBDA, json: "Any JSON value, such as {\"x\":1}. A string is stored as a string." };
 
 const TEXTS: Partial<Record<CompactToolName, ToolTexts>> = {

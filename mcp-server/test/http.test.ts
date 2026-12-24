@@ -1545,7 +1545,7 @@ test("GET /metrics counts guided calls apart and labels the new failure reasons"
 });
 
 /** sha256 of every served instructions text and tools/list below. 3.13.0 moved it: owner messages, `telegram` settings, Markdown reads. */
-const CATALOG_DIGEST_3_13_0 = "ebc50c9445c80e4ddcab01dd69dd177c573509f51ffa6ea395900fbc62de5c5e";
+const CATALOG_DIGEST_3_13_0 = "1294636d5a1059f728b0639c4306eb8ef9add408ce37afed49ab21d217a0eeac";
 
 test("instructions and tools/list stay byte-identical to 3.13.0 for every catalog, address and caller", { timeout: 30_000 }, async (t) => {
   // GIVEN the hosted entry with Anthropic egress and a bridge that verifies one grant, plus the stdio server in process.
