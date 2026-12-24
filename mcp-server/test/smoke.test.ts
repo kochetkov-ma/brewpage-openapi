@@ -1590,6 +1590,8 @@ const NOT_REGISTERED_NEXT = "The domain is not registered yet: ask the user to b
   "or check its spelling;";
 const RESTRICTED_NOTICE = { code: "domain-account-restricted", message: "Custom domain not set: this profile cannot add domains now." };
 const UNAVAILABLE_NOTICE = { code: "domain-unavailable", message: "Custom domain not set: try again later with PUT /api/publications/html/public/aBcDeFgHiJ/domain." };
+/** REST step of the notices above; the tool prints its own name for it. */
+const SET_DOMAIN_PATH = "PUT /api/publications/html/public/aBcDeFgHiJ/domain";
 const PUBLISH_DOMAIN_TOOLS = [
   { tool: "publish_html", args: { content: "<h1>Fixture</h1>" }, path: "/api/html" },
   { tool: "publish_site", args: { entryContent: "<h1>Fixture</h1>" }, path: "/api/sites" },
@@ -1599,7 +1601,7 @@ const PUBLISH_DOMAIN_TOOLS = [
 for (const scenario of PUBLISH_DOMAIN_TOOLS.flatMap((target) => [
   { ...target, label: "returned customDomain", domain: "www.example.com", extra: { customDomain: DOMAIN_ITEM }, relayed: ["CUSTOM DOMAIN", ...DOMAIN_PENDING_LINES] },
   { ...target, label: "domain-needs-account notice", domain: "www.example.com", extra: { notices: [NEEDS_ACCOUNT_NOTICE] },
-    relayed: [`Notice (${NEEDS_ACCOUNT_NOTICE.code}): ${NEEDS_ACCOUNT_NOTICE.message}`,
+    relayed: [`Notice (${NEEDS_ACCOUNT_NOTICE.code}): ${NEEDS_ACCOUNT_NOTICE.message.replace(SET_DOMAIN_PATH, "set_domain")}`,
       `${DOMAIN_NOT_SET} ${NEEDS_PROFILE_HEAD}${NEEDS_PROFILE_STEP}call set_domain for this publication${NEEDS_PROFILE_TAIL}`] },
   { ...target, label: "domain-limit-reached notice", domain: "www.example.com", extra: { notices: [LIMIT_NOTICE] },
     relayed: [`Notice (${LIMIT_NOTICE.code}): ${LIMIT_NOTICE.message}`,
@@ -1610,11 +1612,11 @@ for (const scenario of PUBLISH_DOMAIN_TOOLS.flatMap((target) => [
   { ...target, label: "domain-not-eligible notice", domain: "www.example.com", extra: { notices: [NOT_ELIGIBLE_NOTICE] },
     relayed: [`Notice (${NOT_ELIGIBLE_NOTICE.code}): ${NOT_ELIGIBLE_NOTICE.message}`, `${DOMAIN_NOT_SET} The domain notice above says what to fix; then set_domain connects it.`] },
   { ...target, label: "domain-not-registered notice", domain: "www.example.com", extra: { notices: [NOT_REGISTERED_NOTICE] },
-    relayed: [`Notice (${NOT_REGISTERED_NOTICE.code}): ${NOT_REGISTERED_NOTICE.message}`, `${DOMAIN_NOT_SET} ${NOT_REGISTERED_NEXT} then set_domain connects it.`] },
+    relayed: [`Notice (${NOT_REGISTERED_NOTICE.code}): ${NOT_REGISTERED_NOTICE.message.replace(SET_DOMAIN_PATH, "set_domain")}`, `${DOMAIN_NOT_SET} ${NOT_REGISTERED_NEXT} then set_domain connects it.`] },
   { ...target, label: "domain-account-restricted notice", domain: "www.example.com", extra: { notices: [RESTRICTED_NOTICE] },
     relayed: [`Notice (${RESTRICTED_NOTICE.code}): ${RESTRICTED_NOTICE.message}`, `${DOMAIN_NOT_SET} The domain notice above says why.`] },
   { ...target, label: "domain-unavailable notice", domain: "www.example.com", extra: { notices: [UNAVAILABLE_NOTICE] },
-    relayed: [`Notice (${UNAVAILABLE_NOTICE.code}): ${UNAVAILABLE_NOTICE.message}`, `${DOMAIN_NOT_SET} The domain notice above says why. set_domain connects it later.`] },
+    relayed: [`Notice (${UNAVAILABLE_NOTICE.code}): ${UNAVAILABLE_NOTICE.message.replace(SET_DOMAIN_PATH, "set_domain")}`, `${DOMAIN_NOT_SET} The domain notice above says why. set_domain connects it later.`] },
   { ...target, label: "answer without domain fields", domain: "www.example.com", extra: {}, relayed: [`${DOMAIN_NOT_SET} set_domain connects it later.`] },
   { ...target, label: "no domain argument", domain: undefined, extra: {}, relayed: [] },
 ])) {
@@ -2228,7 +2230,8 @@ const NOT_DECLARED = { code: "state-not-declared", message: "This page wants to 
   "send `state` in the JSON publish body, or PATCH /api/{ns}/{id}/state with {}." };
 const NO_SDK = { code: "state-no-sdk", message: "Page data is on, but this page never loads the saving script: " +
   "add <script src=\"https://brewpage.app/js/state.js\"></script> before your own code." };
-const NEXT_NOT_DECLARED = "Next: configure_page_data with state {} turns Page data on, or send `state` with the next update_html";
+const NOT_DECLARED_LINE = "Notice (state-not-declared): This page wants to save data, but it doesn't say what to save yet: " +
+  "turn it on with configure_page_data state {}, or send `state` with the next update_html.";
 const NEXT_NO_SDK = "Next: add <script src=\"https://brewpage.app/js/state.js\"></script> before the page's own code, then update_html with that content";
 const withNotice = (notice: { code: string; message: string }) => answer(200, { ...NEW_RESPONSE, ...OVERVIEW, notices: [notice] });
 
@@ -2243,16 +2246,16 @@ for (const scenario of [
   { tool: "get_page_data", label: "state-needs-subdomain on the overview by management link", args: { manageUrl: MANAGE_LINK }, notice: NEEDS_OWN_ADDRESS,
     lines: [NEEDS_OWN_ADDRESS_LINE, NEXT_OWN_ADDRESS_BY_LINK] },
   { tool: "publish_html", label: "state-not-declared on publish", args: NEW_HTML, notice: NOT_DECLARED,
-    lines: [`Notice (${NOT_DECLARED.code}): ${NOT_DECLARED.message}`, NEXT_NOT_DECLARED] },
+    lines: [NOT_DECLARED_LINE] },
   { tool: "update_html", label: "state-not-declared on update", args: HTML_UPDATE, notice: NOT_DECLARED,
-    lines: [`Notice (${NOT_DECLARED.code}): ${NOT_DECLARED.message}`, NEXT_NOT_DECLARED] },
+    lines: [NOT_DECLARED_LINE] },
   { tool: "publish_html", label: "state-no-sdk on publish", args: { ...NEW_HTML, state: {} }, notice: NO_SDK, lines: [`Notice (${NO_SDK.code}): ${NO_SDK.message}`, NEXT_NO_SDK] },
   { tool: "update_html", label: "state-no-sdk on update", args: { ...HTML_UPDATE, state: {} }, notice: NO_SDK, lines: [`Notice (${NO_SDK.code}): ${NO_SDK.message}`, NEXT_NO_SDK] },
   { tool: "update_html", label: "state-mode-kept on update", args: { ...HTML_UPDATE, state: POLL_STATE }, notice: MODE_KEPT, lines: [`Notice (${MODE_KEPT.code}): ${MODE_KEPT.message}`] },
   { tool: "republish_site", label: "state-mode-kept on republish", args: { ...SITE_UPDATE, state: POLL_STATE }, notice: MODE_KEPT,
     lines: [`Notice (${MODE_KEPT.code}): ${MODE_KEPT.message}`] },
 ]) {
-  test(`${scenario.tool} prints ${scenario.label} verbatim with its next step`, { timeout: 10_000 }, async (t) => {
+  test(`${scenario.tool} prints ${scenario.label} in tool names with its next step once`, { timeout: 10_000 }, async (t) => {
     // GIVEN a server answer that carries a page-data notice.
     const f = await fixture(t);
     f.routeWith(withNotice(scenario.notice));

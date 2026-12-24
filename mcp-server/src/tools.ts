@@ -191,7 +191,6 @@ const NEEDS_SUBDOMAIN_KEY_TAIL = " (needs the owner token; without it the user o
 /** `Next:` line per page-data notice code that has a fix the agent can make itself. */
 const PAGE_DATA_NOTICE_NEXT = new Map([
   [NEEDS_SUBDOMAIN_CODE, NEEDS_SUBDOMAIN_NEXT],
-  ["state-not-declared", "Next: configure_page_data with state {} turns Page data on, or send `state` with the next update_html"],
   ["state-no-sdk", "Next: add <script src=\"https://brewpage.app/js/state.js\"></script> before the page's own code, then update_html with that content"],
 ]);
 const PAGE_DATA_TAB_LINE = "Page data entries: the user reads them in the Data tab of the management link (MANAGE LINK below); get_page_data reads them too.";
@@ -717,7 +716,7 @@ function notices(data: Record<string, unknown>): Array<{ code: string; message: 
   if (!Array.isArray(data.notices)) return [];
   return data.notices.filter((n): n is { code: string; message: string } =>
     typeof n === "object" && n !== null && typeof n.code === "string" && typeof n.message === "string")
-    .map(({ code, message }) => ({ code, message: noticeInTools(message, "configure_page_data") }));
+    .map(({ code, message }) => ({ code, message: noticeInTools(message, "legacy") }));
 }
 
 /** Each tolerated-input adjustment, verbatim; the credential alert prints separately, first.
@@ -2311,7 +2310,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
       const header = `${collection} - ${files ? filesText(rows.length) : entriesText(rows.length)} - ${typeof page.next === "string" && page.next ? `next: ${page.next}` : "end"}`;
       const tail = files && rows.length
         ? [`Download a file: GET ${publicOrigin}${listPath}/_files/<id> with ${credentialHeaderText(target)}.`] : [];
-      return textResult([header, ...listNoticeLines((page.data as { notices?: unknown } | null)?.notices, "configure_page_data"), ...(rows.length ? [UNTRUSTED_ENTRIES_LINE, ...rows] : []), ...tail].join("\n"));
+      return textResult([header, ...listNoticeLines((page.data as { notices?: unknown } | null)?.notices, "legacy"), ...(rows.length ? [UNTRUSTED_ENTRIES_LINE, ...rows] : []), ...tail].join("\n"));
     }
   );
 

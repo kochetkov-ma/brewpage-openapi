@@ -346,8 +346,8 @@ test("every answer states facts for Claude and Meta and stays as it was for ever
   assert.deepEqual({ wrong, guided: guidedByOutcome }, { wrong: [], guided: { none: 1752, not_found: 81, owner_proof_needed: 136 } },
     "an answer instructs the model, is empty or differs between the two agents");
   // THEN every other client gets its pinned bytes; a text changed for all clients on purpose moves this digest.
-  // 3.15.0: moved by header names that became tool fields in refusals, the longer list of backend messages and the notices of a Page data list.
-  assert.equal(others.digest("hex"), "92c3c93ff45a9167bbd4e4c770f60659b0a22939ef029b71494ba2e3fc7ccce3", "answers of other clients are unchanged");
+  // 3.15.0: moved by header names that became tool fields in refusals, the longer list of backend messages, the notices of a Page data list and tool names in notices.
+  assert.equal(others.digest("hex"), "c6690555c1bf9dcce2f48684efe11cf25b24a023061ae3e639adbc7d1565fc41", "answers of other clients are unchanged");
 });
 
 test("a refusal names tool fields, never HTTP headers, for every client", { timeout: 60_000 }, async (t) => {
@@ -384,7 +384,34 @@ const TOOL_NOTICES = [
   { code: "state-list-not-declared", message: `${UNDECLARED}Declared lists: send, votes.`,
     calls: [["read_page_data", { ...page, collection: "agenda" }], ["get_page_data", { ...proof, collection: "agenda" }]],
     others: () => `${UNDECLARED}Declared lists: send, votes.`, agents: `${UNDECLARED}The page declares send, votes.` },
-] as const;
+  ...([
+    ["state-not-declared", "This page wants to save data, but it doesn't say what to save yet: ", "send `state` in the JSON publish body, or PATCH /api/{ns}/{id}/state with {}.",
+      "turn it on with publication_settings state {}, or send `state` with the next update_publication.", "turn it on with configure_page_data state {}, or send `state` with the next update_html.", "`state` {} turns it on."],
+    ["lambda-off", "Server code is saved but switched off, so it does not run: ", 'turn it on with PATCH /api/{ns}/{id}/lambda {"enabled": true}.',
+      'turn it on with publication_settings lambda {"enabled":true}.', 'turn it on with publication_settings lambda {"enabled":true}.', '{"lambda":{"enabled":true}} turns it on.'],
+    ["published-as-new", "Published as a new site.", " To update an existing site in place, use PUT /api/sites/{ns}/{id} with its owner token.",
+      " To update an existing site in place, use update_publication with its owner token.", " To update an existing site in place, use update_html with its owner token.", ""],
+    ["content-not-published", "Not published as a new page; a closely matching publication was returned.", ` To update your own page, use PUT /api/html/public/${ID} with its owner token.`,
+      " To update your own page, use update_publication with its owner token.", " To update your own page, use update_html with its owner token.", ""],
+    ["state-users-kept", "This page keeps its user list: it has people and other pages share it.", ' To start a new one, send your whole state with signIn.users "own" to PATCH /api/{ns}/{id}/state.',
+      ' To start a new one, send your whole state with signIn.users "own" to publication_settings.', ' To start a new one, send your whole state with signIn.users "own" to configure_page_data.', ""],
+    ["lambda-needs-profile", "Server code needs ", "your free BrewPage profile: send X-Owner-Token with a token of the profile that publishes this page (or publish signed in), so `lambda` was not saved.",
+      "your free BrewPage profile: send ownerToken with a token of the profile that publishes this page (or publish signed in), so `lambda` was not saved.",
+      "your free BrewPage profile: send ownerToken with a token of the profile that publishes this page (or publish signed in), so `lambda` was not saved.",
+      "a token of the free BrewPage profile that publishes this page, so `lambda` was not saved."],
+    ["link-name-unavailable", "Link name not set: this name is not available.", ` Choose another with POST /api/html/public/${ID}/link-name.`,
+      " Choose another with publication_settings linkName.", " Choose another with publication_settings linkName.", ""],
+    ["expires-soon", "Expires at 2026-12-26T10:00:00Z; updates keep this expiry, then the link stops working.", ` To keep it longer, POST /api/html/public/${ID}/extend.`,
+      " To keep it longer, use publication_settings with extend true.", " To keep it longer, use set_publication with extend true.", ""],
+    ["domain-unavailable","Custom domain not set", `: try again later with PUT /api/publications/html/public/${ID}/domain.`,
+      ": try again later with domains(action=attach).", ": try again later with set_domain.", "."],
+    ["html-file-as-source", "This publication is a file, so the HTML is shown as source.", " To publish a page, use POST /api/html.",
+      " To publish a page, use publish with kind html.", " To publish a page, use publish_html.", ""],
+    ["json-file-not-listed", "JSON files are not listed in the public gallery; ", "to store JSON data use /api/json (or publish to your own namespace).",
+      "to store JSON data use publish with kind json (or publish to your own namespace).", "to store JSON data use publish_json (or publish to your own namespace).", "JSON data itself fits kind json."],
+  ] as const).map(([code, lead, rest, now, older, fact]) => ({ code, message: lead + rest, calls: [["publish", PAGE], ["publish_html", PAGE]] as const,
+    others: (tool: string) => lead + (tool === "publish" ? now : older), agents: lead + fact })),
+];
 
 test("a notice names tools and fields, never a REST path or a ZIP, and keeps its names for every client", { timeout: 20_000 }, async (t) => {
   // GIVEN a backend that accepts with the row's notice.

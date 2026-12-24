@@ -362,7 +362,7 @@ function receipt(ctx: CompactContext, operation: Operation, kind: PublicationKin
   }
   const reportedNotices = Array.isArray(data.notices) ? data.notices.map(record) : [];
   const notices = reportedNotices.filter(({ code, message }) => typeof code === "string" && typeof message === "string")
-    .map(({ code, message }) => ({ code, message: noticeInTools(message as string, "publication_settings") }));
+    .map(({ code, message }) => ({ code, message: noticeInTools(message as string, "compact") }));
   const publishedPage = kind === "file" && (notices.some(({ code }) =>
     ["html-file-as-page", "markdown-file-as-page", "file-format-applied"].includes(String(code))) ||
     typeof data.ownerLink === "string" && /\/api\/html\//.test(data.ownerLink));
@@ -375,6 +375,8 @@ function receipt(ctx: CompactContext, operation: Operation, kind: PublicationKin
   const lead = operation === "update" || provenOwner && data.updated === true ? "Updated" : existing ? "Existing publication returned" : "Published";
   const { ownerToken, manageUrl, managementLink } = data;
   const publicInfo = Object.fromEntries(RECEIPT_FIELDS.filter((field) => field in data).map((field) => [field, data[field]]));
+  const domainFailure = record(data.domainFailure);
+  if (typeof domainFailure.message === "string") publicInfo.domainFailure = { ...domainFailure, message: noticeInTools(domainFailure.message, "compact") };
   const result = code === undefined && action === undefined ? undefined : { code, action, reason, isOwner };
   const alerts = notices.filter(({ code }) => code === "credential-published");
   const pageDataRequested = isOwner && state !== undefined && (operation === "update" || state !== null);

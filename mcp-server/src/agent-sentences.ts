@@ -210,7 +210,6 @@ export const SENTENCES: Sentences = [
   ["send `state` as an object such as %1; {} is enough.", "Accepted: `state` as an object such as %1; {} is enough."],
   ["set_publication type=html deliveryMode=subdomain (needs the owner token; without it the user opens the management link and gives the page its own address there)", "Page data works on the page's own subdomain (deliveryMode subdomain), set with the owner token or in the management link."],
   ["set_publication type=html deliveryMode=subdomain", "Page data works on the page's own subdomain (deliveryMode subdomain)."],
-  ["configure_page_data with state {} turns Page data on, or send `state` with the next update_html", "`state` {} turns Page data on."],
   ["add <script src=\"https://brewpage.app/js/state.js\"></script> before the page's own code, then update_html with that content", "Saving needs <script src=\"https://brewpage.app/js/state.js\"></script> before the page's own code."],
   ["Page data entries: the user reads them in the Data tab of the management link (MANAGE LINK below); get_page_data reads them too.", "Page data entries are in the Data tab of the management link (MANAGE LINK below)."],
   ["pass manageUrl (the page's management link), or namespace and id with ownerToken.", "Accepted: manageUrl (the page's management link), or namespace and id with ownerToken."],
@@ -339,5 +338,9 @@ export const SENTENCES: Sentences = [
   ["this site does not hold: %1. Send the site again with every file and its path in `files`.", "this site does not hold (%1). A site holds only the `files` sent with it."],
   ["Send the site again with every file and its path in `files`.", "A site holds only the `files` sent with it."],
   ["Turn it on with %1 state {}.", "`state` {} turns it on."],
+  ["turn it on with %1 state {}, or send `state` with the next %2.", "`state` {} turns it on."],
+  ['turn it on with %1 lambda {"enabled":true}', '{"lambda":{"enabled":true}} turns it on'],
+  ["to store JSON data use %1 (or publish to your own namespace).", "JSON data itself fits kind json."],
+  ["Published privately (no namespace): unlisted, not indexed. Meant to be found? Send namespace public: gallery + Google, Bing & AI search; anyone can read it.", "Published privately: unlisted, not indexed; anyone with the link can open it."],
   ["Declared lists: %1.", "The page declares %1."],
 ];

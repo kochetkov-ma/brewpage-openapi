@@ -140,7 +140,7 @@ async function boundedRows(context: CompactContext, read: (limit: number) => Pro
     if (text.length <= READ_BOUND || limit === 1) {
       const more = typeof next === "string" && next ? `next: ${next}` : "end";
       const displayed = text.length <= READ_BOUND ? text : `${text.slice(0, READ_BOUND)}\n[Entry truncated]`;
-      return context.text([`${rows.length} ${files ? "file(s)" : "entry/entries"} · ${more}`, ...listNoticeLines(notices, "publication_settings"), UNTRUSTED, displayed].join("\n"));
+      return context.text([`${rows.length} ${files ? "file(s)" : "entry/entries"} · ${more}`, ...listNoticeLines(notices, "compact"), UNTRUSTED, displayed].join("\n"));
     }
     // Re-read a smaller page so the cursor still follows the last returned row.
     limit = Math.floor(limit / 2);

@@ -23,15 +23,30 @@ export const inFields = (text: string): string => HEADER_FIELDS.reduce((line, [h
 export const refusalInFields = (answer: ToolAnswer): ToolAnswer => notDoneOrFailed(answer)
   ? { ...answer, content: answer.content.map((item) => item.type === "text" ? { ...item, text: inFields(item.text) } : item) } : answer;
 
-/** Backend notices name a REST path and a ZIP; a tool caller has `files` and [settingsTool], which turns Page data on. */
-export const noticeInTools = (text: string, settingsTool: "publication_settings" | "configure_page_data"): string => text
-  .replace(/Send the site again with every file and its path, or as a ZIP\.$/, "Send the site again with every file and its path in `files`.")
-  .replace(/Turn it on with PATCH \/api\/\S+\/state\.$/, `Turn it on with ${settingsTool} state {}.`);
+/** Backend notices name REST calls; each row: that wording, then the same step for the current and for the older tools. */
+const NOTICE_STEPS: ReadonlyArray<readonly [RegExp, string, string?]> = [
+  [/Send the site again with every file and its path, or as a ZIP\.$/, "Send the site again with every file and its path in `files`."],
+  [/Turn it on with PATCH \/api\/\S+\/state\.$/, "Turn it on with publication_settings state {}.", "Turn it on with configure_page_data state {}."],
+  [/send `state` in the JSON publish body, or PATCH \/api\/\S+\/state with \{\}\.$/, "turn it on with publication_settings state {}, or send `state` with the next update_publication.",
+    "turn it on with configure_page_data state {}, or send `state` with the next update_html."],
+  [/ to PATCH \/api\/\S+\/state\b/, " to publication_settings", " to configure_page_data"],
+  [/turn it on with PATCH \/api\/\S+\/lambda \{"enabled": true\}/, 'turn it on with publication_settings lambda {"enabled":true}'],
+  [/send X-Owner-Token with a token /, "send ownerToken with a token "],
+  [/use PUT \/api\/(?:html|sites)\/\S+ with its owner token/, "use update_publication with its owner token", "use update_html with its owner token"],
+  [/POST \/api\/\S+\/link-name\b/, "publication_settings linkName"],
+  [/POST \/api\/\S+\/extend\b/, "use publication_settings with extend true", "use set_publication with extend true"],
+  [/PUT \/api\/publications\/\S+\/domain\b/, "domains(action=attach)", "set_domain"],
+  [/use POST \/api\/html\b/, "use publish with kind html", "use publish_html"],
+  [/use \/api\/json\b/, "use publish with kind json", "use publish_json"],
+  [/\(no ns\)/, "(no namespace)"], [/\bns=public\b/, "namespace public"],
+];
+export const noticeInTools = (text: string, catalog: "compact" | "legacy"): string =>
+  NOTICE_STEPS.reduce((line, [rest, now, older = now]) => line.replace(rest, () => catalog === "compact" ? now : older), text);
 /** `Notice` lines of a Page data list: why it is empty. At most 5 of 2,000 characters; an older BrewPage sends none. */
-export const listNoticeLines = (notices: unknown, settingsTool: Parameters<typeof noticeInTools>[1]): string[] =>
+export const listNoticeLines = (notices: unknown, catalog: "compact" | "legacy"): string[] =>
   (Array.isArray(notices) ? notices as Array<{ code?: unknown; message?: unknown } | null> : [])
     .flatMap((notice) => typeof notice?.code === "string" && typeof notice.message === "string"
-      ? [`Notice (${notice.code}): ${noticeInTools(notice.message, settingsTool).slice(0, 2_000)}`] : []).slice(0, 5);
+      ? [`Notice (${notice.code}): ${noticeInTools(notice.message, catalog).slice(0, 2_000)}`] : []).slice(0, 5);
 
 /** Safety sentence: text form says where the data sits, guidance form does not. */
 export const placed = (subject: string, rest: string) => ({ text: `${subject} below ${rest}`, guide: `${subject} ${rest}` });
