@@ -4,7 +4,7 @@
 
 - Your AI app can publish a site with images and fonts in one call. Before, the call said "Published" and the images were broken.
 - An image that would not open now stops the call: nothing is published, and the answer says how to send it.
-- With a connected BrewPage account your AI app sends such a site with a token of your profile, and the site lands in the same profile.
+- With a connected BrewPage account such a site lands in your profile, no token needed.
 - When a file cannot be fetched from a link, your AI app learns why: nothing is there, the link needs sign-in, it opens a web page, the file is too large or the source is too slow.
 - Fewer failed first tries: common other names of a field are understood, and an unknown one is answered with the list of fields that fit.
 - A page link sent together with its kind works.

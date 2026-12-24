@@ -179,7 +179,7 @@ Send the smallest input that carries the material.
 | HTML | `{"content":"<h1>Project update</h1>"}` |
 | Markdown | `{"content":"# Project update","format":"markdown"}` |
 | Static site | `{"kind":"site","files":[{"path":"index.html","content":"<h1>Project update</h1>"}]}` |
-| Site with an image | `{"kind":"site","files":[{"path":"index.html","content":"<img src=\"a.png\">"},{"path":"a.png","content":"<base64>","encoding":"base64"}]}`; with a connected account also send `ownerToken`, a token of your profile |
+| Site with an image | `{"kind":"site","files":[{"path":"index.html","content":"<img src=\"a.png\">"},{"path":"a.png","content":"<base64>","encoding":"base64"}]}` |
 | File at a public HTTP(S) URL | `{"kind":"file","url":"https://example.org/report.pdf"}` |
 | JSON document | `{"kind":"json","json":{"ready":true}}` |
 | KV store | `{"kind":"kv","key":"status","value":"ready"}` |

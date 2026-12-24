@@ -1604,11 +1604,10 @@ test("Site files arrive as the bytes they are, and a broken image publishes noth
     { name: "declared base64 that is none", file: file("f.woff2", "not base64!", "base64"), expected: refusedAs("f.woff2", "not valid base64") },
     { name: "unknown encoding", file: file("a.txt", "x", "hex"), expected: { sent: [],
       text: 'Failed to publish (refused): `encoding` of the site file "a.txt" is unknown.\nNext: Send "encoding":"base64", or no `encoding` for text.' } },
-    { name: "signed in, an image", file: file("img/a.png", PNG64, "base64"), signed: true, expected: { sent: [],
-      text: "Failed to publish (refused): The BrewPage account connection takes only text files in a site, so nothing was published or changed.\n" +
-        "Next: Send the same call with ownerToken, a token of the user's BrewPage profile (account action=mint_token gives one), and without requireAccount: the site stays in that profile." } },
+    { name: "signed in, an image goes as base64 with its encoding", file: file("img/a.png", `data:image/png;base64,${PNG64}`), signed: true,
+      expected: { sent: [{ path: "img/a.png", content: PNG64, encoding: "base64" }] } },
     { name: "signed in, base64 text goes as text without its encoding", file: file("a.css", Buffer.from("p{}").toString("base64"), "base64"), signed: true,
-      expected: { sent: [["a.css", Buffer.from("p{}").toString("base64")]] } },
+      expected: { sent: [{ path: "a.css", content: "p{}" }] } },
   ];
   for (const row of rows) await t.test(row.name, async () => {
     // GIVEN a BrewPage that records every uploaded file, by REST or by the account connection
@@ -1618,7 +1617,7 @@ test("Site files arrive as the bytes they are, and a broken image publishes noth
       return Response.json(receipt);
     };
     const bridge: ServerOptions["bridge"] = async (_operation, args) => {
-      for (const { path, content, ...rest } of (args as { files: Array<{ path: string; content: string }> }).files) sent.push([path, Buffer.from(content).toString("base64"), ...Object.keys(rest)]);
+      sent.push(...(args as { files: unknown[] }).files);
       return { ok: true, status: 200, headers: new Headers(), data: receipt };
     };
 

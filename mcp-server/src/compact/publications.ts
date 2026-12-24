@@ -5,7 +5,7 @@ import { isClientAbort, sourceRefusal, SourceStatus, SourceTooLarge, SourceTooSl
 import { fixableMiss, LAMBDA_NOTE, notDone, READ_NOTE, RECEIPT_NOTE, said, SAVE_ISSUED, TITLES_NOTE } from "./guidance.js";
 import { checkHtmlTitle, normalizeTitle } from "./html-title.js";
 import { publishSecret, secretItemAnswer, secretListPath, selectSecret, SECRET_MAX_VIEWS, SECRET_NOTE_MAX, SECRET_TTLS } from "./secret.js";
-import { ACCOUNT_TEXT_ONLY, siteFiles, type SiteFile } from "./site-files.js";
+import { bridgeFile, siteFiles, type SiteFile } from "./site-files.js";
 import { contentAliases, KV_NAMESPACE_NEEDED, ttlAlias } from "./target-tolerance.js";
 import { ID_OR_REF_TEXT, linkConflict, linkKindConflict, NAMESPACE_TEXT, OWNER_PROOF_NEEDED, ownerLink, PASSWORD_ASK, READ_MISS, readerLink, readMiss, resolveLink, statusReason, TARGET_NEXT,
   type ResolvedLink } from "./links.js";
@@ -64,8 +64,8 @@ type FileSource = { kind: "file"; url: string; filename?: string };
 const CODE_ONLY_EXCLUDED = Object.keys(materialFields).filter((field) => !["lambda", "state"].includes(field));
 type Material = Exclude<BridgeInputs["publish"], { kind: "secret" | "site" }> | { kind: "site"; files: SiteFile[]; entry?: string } | FileSource;
 type Operation = "publish" | "update";
-/** Material for the account connection: `materialFor` refused every site file that is not text. */
-const textMaterial = (material: Exclude<Material, FileSource>) => material as Exclude<BridgeInputs["publish"], { kind: "secret" }>;
+/** Material as the account connection carries it. */
+const bridgeMaterial = (material: Exclude<Material, FileSource>) => material.kind === "site" ? { ...material, files: material.files.map(bridgeFile) } : material;
 
 const TITLE_DIFFERS = { why: "`title` differs from the <title> in the HTML (case-sensitive).",
   next: "Publish again with `title` equal to that <title>, or omit `title`: the page keeps the <title> in its HTML." };
@@ -176,8 +176,7 @@ function materialFor(ctx: CompactContext, kind: PublicationKind, args: MaterialF
       return { why: "A site's server code is removed by an update without files.", next: 'Send {"lambda":null} with the site target alone.' };
     }
     const ready = siteFiles(files, ctx.publicOrigin);
-    if ("why" in ready) return ready;
-    return ctx.authority === "account" && ready.some(({ content }) => typeof content !== "string") ? ACCOUNT_TEXT_ONLY : { kind, files: ready, entry };
+    return "why" in ready ? ready : { kind, files: ready, entry };
   }
   if (kind === "file" && url !== undefined) {
     if (!/^https?:\/\//i.test(url) || !URL.canParse(url) || new URL(url).username || new URL(url).password) {
@@ -634,7 +633,7 @@ export function registerPublications(ctx: CompactContext): void {
         ? ctx.bridge("publish_file", { ...options, kind: "file", filename: source.filename }, { file: source.file })
         : ctx.raw(ctx.withQuery(path, query), { method: "POST", headers, body: fileForm(source.file, source.filename) }).then(responseRecord));
     } else {
-      answer = await attemptWrite(() => ctx.authority === "account" ? ctx.bridge("publish", { ...textMaterial(material), ...options })
+      answer = await attemptWrite(() => ctx.authority === "account" ? ctx.bridge("publish", { ...bridgeMaterial(material), ...options })
         : writeMaterial(ctx, "POST", material, path, headers, state, query, lambda));
     }
     return receipt(ctx, "publish", selectedKind, answer, headers, state, domain, linkName, selectedToken?.fromEnv ?? false, lambda, titled.given);
@@ -971,7 +970,7 @@ function registerUpdates(ctx: CompactContext): void {
         ? ctx.bridge("update_file", { ...target, kind: "file", filename: source.filename }, { file: source.file })
         : ctx.raw(path, { method: "PUT", headers, body: fileForm(source.file, source.filename) }).then(responseRecord));
     } else {
-      answer = await attemptWrite(() => ctx.authority === "account" ? ctx.bridge("update_publication", { ...textMaterial(material), namespace, id, state, tags, lambda })
+      answer = await attemptWrite(() => ctx.authority === "account" ? ctx.bridge("update_publication", { ...bridgeMaterial(material), namespace, id, state, tags, lambda })
         : writeMaterial(ctx, "PUT", material, path, headers, state, [["tags", tags?.join(",")]], lambda));
     }
     return receipt(ctx, "update", kind, answer, headers, state, undefined, undefined, false, lambda);

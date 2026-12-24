@@ -114,9 +114,11 @@ interface CreateOptions {
 export interface LambdaSwitches { enabled?: boolean; accountRead?: boolean }
 /** Update holding only server code (and optionally Page data settings): the page or site content stays. */
 interface CodeOnlyUpdate { kind: "html" | "site"; namespace: string; id: string; lambda: string | null; state?: StateConfig }
+/** `encoding` marks bytes; a text file goes without it. */
+export interface BridgeSiteFile { path: string; content: string; encoding?: "base64" }
 type Artifact =
   | { kind: "html"; content: string; format?: string; template?: string; filename?: string; showTopBar?: boolean; verbatim?: boolean }
-  | { kind: "site"; files: Array<{ path: string; content: string }>; entry?: string }
+  | { kind: "site"; files: BridgeSiteFile[]; entry?: string }
   | { kind: "json"; json: unknown }
   | { kind: "kv"; key: string; value: string };
 interface PublicationChanges {

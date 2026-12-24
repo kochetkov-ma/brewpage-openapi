@@ -1,5 +1,5 @@
 import { isUtf8 } from "node:buffer";
-import type { Refusal } from "./context.js";
+import type { BridgeSiteFile, Refusal } from "./context.js";
 
 export interface SentSiteFile { path: string; content: string; encoding?: string }
 /** A site file ready to upload: text stays text, bytes that are no UTF-8 stay bytes. */
@@ -54,7 +54,6 @@ export function siteFiles(sent: readonly SentSiteFile[], apiOrigin: string): Sit
   return files;
 }
 
-/** The account connection carries text only: a decoded image would arrive broken. */
-export const ACCOUNT_TEXT_ONLY: Refusal = { why: "The BrewPage account connection takes only text files in a site, so nothing was published or changed.",
-  next: "Send the same call with ownerToken, a token of the user's BrewPage profile (account action=mint_token gives one), and without requireAccount: " +
-    "the site stays in that profile.", code: "site_binary_account" };
+/** A site file as the account connection carries it: JSON holds text as is and bytes as base64. */
+export const bridgeFile = ({ path, content }: SiteFile): BridgeSiteFile =>
+  typeof content === "string" ? { path, content } : { path, content: Buffer.from(content).toString("base64"), encoding: "base64" };
