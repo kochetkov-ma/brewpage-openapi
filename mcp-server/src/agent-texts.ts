@@ -40,7 +40,7 @@ const PAGE_FIELDS = { ...OWNER_FIELDS, id: "Publication id as printed in a recei
 
 const STATE = "Page data settings of an HTML page or site, sent with its content: {} gives private lists; {\"collections\":{\"answers\":{\"mode\":\"private\"}}} names them. " +
   `${LISTS}; "choices":{"choice":["a","b"]} gives totals per value; "files":true takes uploads: f = await s.col("photos").upload(file) returns {id, url}, kept in an entry as f.url. ` +
-  "Visitor sign-in, on a page in a BrewPage profile: {\"signIn\":{\"roles\":[\"teacher\",\"student\"],\"newRole\":\"student\"}}; newRole goes to people who join on their own, \"who\":\"list\" lets in only people the owner added. " +
+  "Visitor sign-in, on a page in a BrewPage profile: {\"signIn\":{\"roles\":[\"teacher\",\"student\"],\"newRole\":\"student\"}}; newRole goes to people who join on their own, \"who\":\"list\" lets in only people already on the list. " +
   "A list with mode shared then takes role names in \"write\" and \"read\" (who sees all entries), such as [\"teacher\"]. " +
   "null turns Page data off on update. ";
 const LAMBDA = "Server code of an HTML page or site: the text of lambda.js, at most 32 KiB; takes a BrewPage profile. One ES module with named exports: " +
