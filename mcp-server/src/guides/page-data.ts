@@ -29,7 +29,7 @@ export const PAGE_DATA_GUIDE = [
   "\"menu\":{\"mode\":\"shared\",\"write\":\"author\"} = only you",
   "Change rules (rest stays): same curl (or X-Manage-Key), -X PUT /api/html/<ns>/<id>, body {\"state\":{\"collections\":{\"menu\":{\"write\":\"accounts\"}}}} = signed-in only",
   "\"photos\":{\"files\":true} -> f=await c.upload(file); img.src=f.url; save f.url; shared needs a profile",
-  "Check saves, sign-ins, Telegram/email you, unique slots: lambda.js (Brew Lambda, profile; npx brewpage-data@0.4.0 dev): get_guide topic=lambda",
+  "Check saves, sign-ins, Telegram/email you, unique slots: lambda.js (Brew Lambda, profile; npx brewpage-data@0.5.0 dev): get_guide topic=lambda",
   "3) Sign-in: same person each time, roles. Needs a profile token, else dropped.",
   "state {\"signIn\":{\"ask\":{\"email\":\"optional\"},\"newRole\":\"student\"},\"collections\":{\"homework\":{\"mode\":\"shared\",\"write\":[\"student\"],\"read\":[\"teacher\"]}}}",
   "Invitees only: signIn \"who\":\"list\" (else anyone, as newRole); guests still read a shared list without \"read\". Invite:",
@@ -61,7 +61,7 @@ export const PAGE_DATA_MCP_GUIDE = [
 export const PAGE_DATA_PACKAGES_GUIDE = [
   "### Framework packages",
   "",
-  "`npm i brewpage-data@0.4.0`: wrappers over state.js, same rules. Put the state.js tag in `index.html` before the",
+  "`npm i brewpage-data@0.5.0`: wrappers over state.js, same rules. Put the state.js tag in `index.html` before the",
   "bundle; `loadPageData()` adds it when missing. `Stats` = `{count, scope, by}` (`by` only with `countBy`); hooks give null until ready.",
   "",
   "  brewpage-data/react  usePageData() -> {state, reason, ready}; useCollection(name) -> Collection|null;",
