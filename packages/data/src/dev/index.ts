@@ -4,7 +4,8 @@ import { randomBytes } from "node:crypto";
 import type { Json, LogLine } from "./core.js";
 import type { AccountPublication, FetchStubs, LiveSource } from "./ops.js";
 import type { Person } from "./access.js";
-import { createProject, DevError, parseBody, type Run, type Visitor } from "./project.js";
+import { DevError } from "./errors.js";
+import { createProject, parseBody, type Run, type Visitor } from "./project.js";
 import { startServer, type DevServer } from "./server.js";
 import { item, type Comment, type Item, type Notice } from "./store.js";
 import { SIGN_IN_TEXTS } from "./texts.js";
@@ -16,7 +17,8 @@ export type { Comment, Item, Notice, NoticeChannel } from "./store.js";
 export type { DevServer } from "./server.js";
 export type { Person } from "./access.js";
 export type { FakeUser } from "./users.js";
-export { DevError, type Run, type Visitor } from "./project.js";
+export { DevError } from "./errors.js";
+export type { Run, Visitor } from "./project.js";
 
 export interface DevOptions {
   /** Project folder: lambda.js, state.json and the page files (default "."). */

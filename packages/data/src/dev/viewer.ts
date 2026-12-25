@@ -63,8 +63,8 @@ async function render() {
   if (tab === "Entries") {
     const lists = Object.entries(data);
     view.innerHTML = lists.length === 0 ? '<p class="muted">No lists yet.</p>' : lists.map(([name, items]) => "<h2>" + esc(name) + ' <span class="muted">' + items.length + "</span></h2>" +
-      "<table><tr><th>visitor</th><th>key</th><th>value</th><th>v</th><th>updated</th></tr>" +
-      items.map((e) => "<tr><td><code>" + esc(e.visitor ?? "author") + "</code></td><td><code>" + esc(e.key) + "</code></td><td>" + json(e.value) + "</td><td>" + e.version + "</td><td>" + esc(e.updatedAt) + "</td></tr>").join("") + "</table>").join("");
+      "<table><tr><th>visitor</th>" + (state.signIn ? "<th>user</th>" : "") + "<th>key</th><th>value</th><th>v</th><th>updated</th></tr>" +
+      items.map((e) => "<tr><td><code>" + esc(e.visitor ?? "author") + "</code></td>" + (state.signIn ? "<td><code>" + esc(e.user ?? "") + "</code></td>" : "") + "<td><code>" + esc(e.key) + "</code></td><td>" + json(e.value) + "</td><td>" + e.version + "</td><td>" + esc(e.updatedAt) + "</td></tr>").join("") + "</table>").join("");
   } else if (tab === "Comments") {
     view.innerHTML = data.length === 0 ? '<p class="muted">No comments.</p>' : "<table><tr><th>id</th><th>reply to</th><th>author</th><th>text</th><th>at</th></tr>" +
       data.map((c) => "<tr><td><code>" + esc(c.id) + "</code></td><td><code>" + esc(c.parentId ?? "") + "</code></td><td>" + esc(c.author) + "</td><td>" + esc(c.text) + "</td><td>" + esc(c.createdAt) + "</td></tr>").join("") + "</table>";
@@ -89,11 +89,11 @@ async function render() {
 function controls() {
   const users = state.users ?? [];
   const who = ["v:visitor-1", "v:visitor-2", "v:visitor-3", "m:member-1", ...users.map((u) => "u:" + encodeURIComponent(u.name)), "owner"];
-  const label = { "v:visitor-1": "visitor-1", "v:visitor-2": "visitor-2", "v:visitor-3": "visitor-3", "m:member-1": "member-1 (signed in)", owner: "owner" };
-  users.forEach((u) => { label["u:" + encodeURIComponent(u.name)] = u.name + " (user" + (u.role ? ", " + u.role : "") + ")"; });
+  const label = { "v:visitor-1": "visitor-1", "v:visitor-2": "visitor-2", "v:visitor-3": "visitor-3", "m:member-1": "member-1 (signed in)", owner: state.signIn ? "owner (owner session, not signed in)" : "owner" };
+  users.forEach((u) => { label["u:" + encodeURIComponent(u.name)] = u.name + (u.owner ? " (signed in on the page)" : " (user" + (u.role ? ", " + u.role : "") + ")"); });
   view.innerHTML =
     '<form id="as-form"><h3>Act as</h3><select name="who">' + who.map((w) => '<option value="' + esc(w) + '"' + (w === state.as ? " selected" : "") + ">" + esc(label[w]) + "</option>").join("") + "</select><button>Switch</button>" +
-    (state.signIn ? '<span class="muted">Switching to a user skips onSignIn. <a href="/_bp/dev/sign-in?return=%2F_bp%2Fdev%2F">Sign in as a visitor does</a></span>' : "") + "</form>" +
+    (state.signIn ? '<span class="muted">Switching to a user skips the checks and onSignIn. <a href="/_bp/dev/sign-in?return=%2F_bp%2Fdev%2F">Sign in as a visitor does</a></span>' : "") + "</form>" +
     '<form id="entry-form"><h3>Save an entry (as a visitor save: beforeWrite, then onEntry)</h3><input name="list" placeholder="list" required><input name="key" placeholder="key (empty = new key)"><textarea name="value" placeholder="JSON value">{}</textarea><button>Save</button></form>' +
     '<form id="comment-form"><h3>Post a comment (onComment)</h3><input name="parentId" placeholder="reply to comment id (optional)"><textarea name="text" placeholder="text"></textarea><button>Post</button></form>' +
     '<form id="call-form"><h3>Call an endpoint</h3><select name="name">' + state.endpoints.map((e) => "<option>" + esc(e) + "</option>").join("") + '</select><textarea name="body" placeholder="JSON body">null</textarea><button>Call</button></form>' +
@@ -141,7 +141,7 @@ small { color: var(--muted); }
 </head>
 <body>
 <h1>Sign in as</h1>
-<p>Fake users of this local page, from users.json. On BrewPage people sign in with their own account.</p>
+<p>Fake users of this local page: its owner, users.json and people the owner added. On BrewPage people sign in with their own account.</p>
 <div id="users"></div>
 <p id="out" role="alert"></p>
 <script>
@@ -153,7 +153,7 @@ fetch("/_bp/dev/api/state").then((r) => r.json()).then(({ users }) => {
   for (const u of users) {
     const b = document.createElement("button");
     const note = document.createElement("small");
-    note.textContent = u.listed ? (u.role ? "on the list, " + u.role : "on the list") : "not on the list";
+    note.textContent = u.owner ? "the page\'s author" : u.listed ? (u.role ? "on the list, " + u.role : "on the list") : "not on the list";
     b.append(u.name + " ", note);
     b.onclick = async () => {
       out.textContent = "";

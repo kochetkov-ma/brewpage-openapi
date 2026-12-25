@@ -115,9 +115,21 @@ interface Saved {
   users?: Record<string, SignedUser>;
 }
 
-/** A fake user who signed in here; `role` only when `onSignIn` gave or cleared one, else the role of users.json counts. */
+/** What changed of a fake user since users.json, by its name; an address the author added has a record of its own. */
 export interface SignedUser {
+  /** The key is an address added by the author, not a name of users.json. */
+  email?: string;
+  /** The `u_` id once it is no longer the first one: deleted, or taken over from an invitation. */
+  id?: string;
+  /** Invited, or deleted, by the author. */
+  listed?: boolean;
+  /** Only when the author or `onSignIn` gave or cleared one, else the role of users.json counts. */
   role?: string | null;
+  blocked?: boolean;
+  addedAt?: number;
+  firstSignInAt?: number;
+  /** Missing = not signed in here since they were added. */
+  lastSignInAt?: number;
 }
 
 export class Store {

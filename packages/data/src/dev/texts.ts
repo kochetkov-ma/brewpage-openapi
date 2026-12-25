@@ -37,6 +37,7 @@ export const STATE_TEXTS = {
   roleRequired: "Your role can't change this list.",
   signInRefused: "The author of this page has not given you access.",
   consentRequired: "This page needs your agreement to share what it asks for.",
+  usersFull: "This user list is full (10,000 people).",
   filesOff: "This list does not take files.",
   refusedGeneric: "This page could not accept that right now. Please try again.",
 } as const;

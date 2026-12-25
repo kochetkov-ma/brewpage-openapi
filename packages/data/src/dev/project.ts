@@ -4,15 +4,17 @@ import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { loadCore, type Done, type Json, type LogLine, type Outcome, type RunError, type RunLimits, type Trigger } from "./core.js";
+import { DevError, refusal, stateInvalid } from "./errors.js";
 import { createOps, cleanText, KEY_RE, LIST_RE, sharedRefuses, sortNumOf, kotlinTrim, type AccountPublication, type CallRecord, type FetchStubs, type LiveSource } from "./ops.js";
+import { People, type Found } from "./people.js";
 import { createRunner, type Runner } from "./runner.js";
 import { reads, writeRefusal, type Person } from "./access.js";
-import { parseStateConfig, roleText, ruleOf, SettingsError, type SignIn, type StateConfig } from "./state-config.js";
+import { parseStateConfig, roleText, ruleOf, SettingsError, type StateConfig } from "./state-config.js";
 import { instant, publicId, readMembers, Store, type Comment, type Entry } from "./store.js";
 import { BEFORE_WRITE_TEXTS, DEV_TEXTS, LAMBDA_TEXTS, OP_TEXTS, SIGN_IN_TEXTS, STATE_TEXTS, fill } from "./texts.js";
-import { personOf, readUsers, type FakeUser, type User } from "./users.js";
+import { consents, OWNER, readUsers, type FakeUser, type User } from "./users.js";
 
-/** A dev visitor: a name (stable `v_` id per name), a signed-in visitor, the page's owner ("owner"), or a user of a `signIn` page. */
+/** A dev visitor: a name (stable `v_` id per name), a signed-in visitor, the page's owner ("owner"), or a user of a `signIn` page (`{ user: "owner" }` = its owner signed in on it). */
 export type Visitor = string | { name: string; signedIn?: boolean; owner?: boolean } | { user: string };
 
 export interface Who {
@@ -38,54 +40,6 @@ export interface Run {
   at: string;
 }
 
-/** Errors as the page SDK reports them (`code`), with the wire answer behind them (`status`, `serverCode`). */
-export class DevError extends Error {
-  constructor(
-    readonly code: string,
-    message: string,
-    readonly status = 0,
-    readonly serverCode: string | null = null,
-    readonly retryAfter: number | null = null,
-  ) {
-    super(message);
-    this.name = "DevError";
-  }
-}
-
-// state.js CODES (page SDK) plus the Brew Lambda codes of 02-api.
-const SDK_CODES: Record<string, string> = {
-  STATE_UNAVAILABLE: "unavailable",
-  STATE_COOKIE_REQUIRED: "unavailable",
-  STATE_CROSS_ORIGIN: "unavailable",
-  STATE_MODE_FORBIDDEN: "mode_forbidden",
-  STATE_RATE_LIMITED: "rate_limited",
-  STATE_QUOTA: "quota",
-  STATE_TOO_LARGE: "too_large",
-  STATE_VALUE_REFUSED: "value_refused",
-  STATE_INVALID: "invalid_argument",
-  STATE_NOT_FOUND: "not_found",
-  STATE_OWNER_REQUIRED: "not_owner",
-  STATE_ACCOUNT_REQUIRED: "account_required",
-  STATE_ROLE_REQUIRED: "role_required",
-  STATE_SIGN_IN_REFUSED: "sign_in_refused",
-  STATE_CONFLICT: "conflict",
-  STATE_FILES_OFF: "files_off",
-  STATE_REFUSED: "refused",
-  LAMBDA_FAILED: "lambda_failed",
-  LAMBDA_TIMEOUT: "timeout",
-};
-
-const STATUS: Record<string, number> = {
-  STATE_UNAVAILABLE: 404, STATE_CROSS_ORIGIN: 403, STATE_INVALID: 400, STATE_NOT_FOUND: 404, STATE_MODE_FORBIDDEN: 403, STATE_CONFLICT: 409,
-  STATE_RATE_LIMITED: 429, STATE_QUOTA: 413, STATE_TOO_LARGE: 413, STATE_VALUE_REFUSED: 422, STATE_COOKIE_REQUIRED: 403, STATE_OWNER_REQUIRED: 403,
-  STATE_ACCOUNT_REQUIRED: 403, STATE_ROLE_REQUIRED: 403, STATE_SIGN_IN_REFUSED: 403, STATE_FILES_OFF: 403, STATE_REFUSED: 422, LAMBDA_FAILED: 502, LAMBDA_TIMEOUT: 504,
-};
-
-/** A refusal with the server's code, status and text. */
-export const refusal = (serverCode: string, message: string, retryAfter: number | null = null, status = STATUS[serverCode]): DevError =>
-  new DevError(SDK_CODES[serverCode] ?? "error", message, status, serverCode, retryAfter);
-const stateInvalid = (part: string, what: string): DevError => refusal("STATE_INVALID", fill(STATE_TEXTS.invalid, { part, what }));
-
 /** Server text of each refused write. */
 const TEXT_OF = { STATE_MODE_FORBIDDEN: STATE_TEXTS.modeForbidden, STATE_ACCOUNT_REQUIRED: STATE_TEXTS.accountRequired, STATE_ROLE_REQUIRED: STATE_TEXTS.roleRequired };
 /** Server `StateException.off`: sign-in is closed. */
@@ -97,7 +51,7 @@ const visitorId = (name: string): string => `v_${hex16(name)}`;
 export function who(v: Visitor): Who {
   if (v === "owner") return { name: "owner", id: visitorId("owner"), signedIn: false, owner: true, user: false };
   if (typeof v === "string") return { name: v, id: visitorId(v), signedIn: false, owner: false, user: false };
-  if ("user" in v) return { name: v.user, id: visitorId(`user:${v.user}`), signedIn: true, owner: false, user: true };
+  if ("user" in v) return { name: v.user, id: visitorId(`user:${v.user}`), signedIn: true, owner: v.user === OWNER, user: true };
   return { name: v.name, id: visitorId(v.name), signedIn: v.signedIn === true, owner: v.owner === true, user: false };
 }
 
@@ -287,25 +241,26 @@ export async function createProject(options: ProjectOptions = {}) {
   let runs: Run[] = [];
   const page = (): Json => ({ type: kind, id: "localdev01", url: pageUrl });
   const guestJson = (w: { id: string | null; signedIn: boolean }): Json => ({ id: w.id, signedIn: w.signedIn, role: null });
-  const personWith = (user: User, role: string | null): Person => personOf(user, state.signIn as SignIn, role);
-  // The role without the handler: the author's for a listed user, `newRole` for one who joins alone.
-  const givenRole = (u: User): string | null => (u.listed ? u.role : (state.signIn?.newRole ?? null));
-  const person = (w: Who | null): Person | null => {
-    const row = w?.user ? store.users.get(w.name) : undefined;
-    const user = users.find((u) => u.name === w?.name);
-    return row === undefined || user === undefined ? null : personWith(user, row.role === undefined ? givenRole(user) : row.role);
+  const people = state.signIn === null ? null : new People(store, users, state.signIn);
+  const person = (w: Who | null): Person | null => (w?.user ? (people?.live(w.name) ?? null) : null);
+  // Server LambdaEventJson: a shared field is there only when this person ticked it or was invited by it.
+  const personJson = (id: string | null, user: string | null, owner: boolean, p: Person): Json => {
+    const { id: _id, nickname, nicknameAuto, grants, ...shared } = p;
+    return { id, signedIn: true, user, role: owner ? OWNER : (grants.role ?? null), nickname, nicknameAuto, grants: { ...grants }, ...shared };
   };
   // On a `signIn` page `signedIn` is true only for a user of the page (server LambdaEventJson.Visitor).
   const visitorJson = (w: Who): Json => {
     if (state.signIn === null) return guestJson(w);
     const p = person(w);
-    return { id: w.id, signedIn: p !== null, user: p?.id ?? null, role: p?.grants.role ?? null, nickname: p?.nickname ?? null };
+    if (p !== null) return personJson(w.id, p.id, w.owner, p);
+    return { id: w.id, signedIn: false, user: null, role: null, nickname: null, nicknameAuto: false, grants: {} };
   };
-  const userNamed = (name: string): User => {
-    if (state.signIn === null) throw new DevError("invalid_argument", DEV_TEXTS.noSignIn, 400, "STATE_INVALID");
-    const user = users.find((u) => u.name === name);
-    if (user === undefined) throw new DevError("invalid_argument", fill(DEV_TEXTS.noUser, { name, names: users.map((u) => u.name).join(", ") }), 400, "STATE_INVALID");
-    return user;
+  const found = (name: string): Found => {
+    if (people === null) throw new DevError("invalid_argument", DEV_TEXTS.noSignIn, 400, "STATE_INVALID");
+    const accounts = people.accounts();
+    const user = accounts.find((u) => u.name === name);
+    if (user === undefined) throw new DevError("invalid_argument", fill(DEV_TEXTS.noUser, { name, names: accounts.map((u) => u.name).join(", ") }), 400, "STATE_INVALID");
+    return people.find(user);
   };
 
   const run = async (trigger: Trigger, handler: string, event: Json): Promise<Run> => {
@@ -385,10 +340,9 @@ export async function createProject(options: ProjectOptions = {}) {
   };
 
   // onSignIn answer (server LambdaSignIn): undefined = the role stays, a role or null = set or cleared; all else closes the sign-in.
-  const askSignIn = async (user: User, w: Who, joined: boolean): Promise<string | null | undefined> => {
-    if (share(joined ? w : null) !== null) throw signInClosed();
-    const known = personWith(user, person(w)?.grants.role ?? (joined ? null : givenRole(user)));
-    const visitor = { id: joined ? w.id : null, signedIn: true, user: joined || user.listed ? known.id : null, role: known.grants.role ?? null, nickname: known.nickname };
+  const askSignIn = async (who: Found, arriving: Person, w: Who): Promise<string | null | undefined> => {
+    if (share(who.joined ? w : null) !== null) throw signInClosed();
+    const visitor = personJson(who.joined ? w.id : null, who.joined || who.user.listed ? arriving.id : null, false, arriving);
     const r = await run("sign_in", "onSignIn", { type: "sign_in", page: page(), visitor });
     try {
       return signInAnswer(r);
@@ -424,25 +378,35 @@ export async function createProject(options: ProjectOptions = {}) {
     dir,
     source,
     state,
-    users,
+    /** Who can sign in here, as they are now: the owner, users.json, addresses the author added. */
+    users: (): User[] => people?.accounts() ?? [],
+    /** The `_users` side of the page; null without `signIn`. */
+    people,
     person,
+    /** `u_` ids of everybody who signed in here by the `v_` id of their entries. */
+    writers: (): Map<string, string> => new Map((people?.signedIn() ?? []).map(({ name, id }) => [who({ user: name }).id, id])),
 
     /** The caller of an API or viewer request; `{user}` is a user of the page at once, without `who` and `onSignIn`. */
     caller(v: Visitor): Who {
       const w = who(v);
-      if (w.user && !store.users.has(userNamed(w.name).name)) store.signIn(w.name, {}, null, w.id);
+      if (!w.user) return w;
+      const f = found(w.name);
+      if (!f.joined) people?.join(f, undefined, null, w.id);
       return w;
     },
 
-    /** One sign-in in the server's order: `who`, `onSignIn`, then the user is kept and the guest's entries become theirs. */
+    /** One sign-in in the server's order: block and list, consent, `onSignIn`, then the join; the owner passes all of them. */
     async signIn(name: string, from: Who | null): Promise<Person> {
-      const user = userNamed(name);
+      const f = found(name);
+      const { user, kept, joined } = f;
       const w = who({ user: name });
-      const joined = store.users.has(name);
-      if (state.signIn?.who === "list" && !user.listed && !joined) throw refusal("STATE_SIGN_IN_REFUSED", STATE_TEXTS.signInRefused);
-      const role = handlers.includes("onSignIn") ? await askSignIn(user, w, joined) : undefined;
-      const guest = from !== null && !from.signedIn && !from.owner ? from.id : null;
-      store.signIn(name, role === undefined ? (store.users.get(name) ?? {}) : { role }, guest, w.id);
+      let role: string | null | undefined;
+      if (!user.owner && state.signIn !== null && people !== null) {
+        if (kept.blocked === true || (state.signIn.who === "list" && !user.listed && !joined)) throw refusal("STATE_SIGN_IN_REFUSED", STATE_TEXTS.signInRefused);
+        if (!consents(user, state.signIn)) throw refusal("STATE_CONSENT_REQUIRED", STATE_TEXTS.consentRequired);
+        if (handlers.includes("onSignIn")) role = await askSignIn(f, people.arriving(f), w);
+      }
+      people?.join(f, role, from !== null && !from.signedIn && !from.owner ? from.id : null, w.id);
       return person(w) as Person;
     },
 

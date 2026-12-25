@@ -40,10 +40,13 @@ const SECOND_WORDS = ["badger", "falcon", "heron", "lynx", "otter", "panda", "ro
 
 /** Name of the page's owner among the fake users: always there, first in the list. */
 export const OWNER = "owner";
+/** The owner's own address, taken by nobody else. */
+export const OWNER_EMAIL = "owner@example.com";
 const PAGE_OWNER: User = { name: OWNER, nickname: null, email: null, firstName: "", lastName: "", share: [], role: null, listed: true, owner: true };
 
 const isObject = (v: Json): v is { [key: string]: Json } => v !== null && typeof v === "object" && !Array.isArray(v);
 const size = (text: string): number => [...text].length;
+export const isEmail = (text: string): boolean => size(text) <= EMAIL_MAX && EMAIL.test(text);
 const sha256 = (text: string): Buffer => createHash("sha256").update(`brewpage-dev:${text}`).digest();
 
 /** The same nickname for the same [name] on every start, in the shape of BrewPage's random ones. */
@@ -84,7 +87,8 @@ export function readUsers(value: Json | null, state: StateConfig): User[] {
     const nickname = text("nickname", NAME_MAX, "") || null;
     if (nickname !== null && /^anon-/i.test(nickname)) throw bad(`nickname of ${name} can't start with anon-; leave it out for a random one`);
     const email = text("email", EMAIL_MAX, `person-${i + 1}@example.com`);
-    if (!EMAIL.test(email)) throw bad(`email of ${name} must be an email address`);
+    if (!isEmail(email)) throw bad(`email of ${name} must be an email address`);
+    if (email.toLowerCase() === OWNER_EMAIL) throw bad(`the email ${OWNER_EMAIL} is the page's owner's`);
     if (emails.has(email.toLowerCase())) throw bad(`the email ${email} is there twice`);
     emails.add(email.toLowerCase());
     const firstName = text("firstName", NAME_PART_MAX, "");
