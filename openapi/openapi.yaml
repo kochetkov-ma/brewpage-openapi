@@ -1045,6 +1045,11 @@ components:
           format: int64
           type: integer
       type: object
+    Grants:
+      properties:
+        role:
+          type: string
+      type: object
     HostOwnerCheckResponse:
       properties:
         id:
@@ -2422,8 +2427,8 @@ components:
             - 'null'
         enabled:
           description: >-
-            Owner switch. Off: your code does not run; saves follow the page's list rules, and nobody can sign in on a
-            page whose code has onSignIn.
+            Owner switch. Off: your code does not run; saves follow the page's list rules, and nobody but you can sign
+            in on a page whose code has onSignIn.
           type:
             - boolean
             - 'null'
@@ -2455,8 +2460,8 @@ components:
           description: 'Per handler or endpoint, this UTC hour and today: runs, errors, limit hits'
         enabled:
           description: >-
-            Owner switch. Off: your code does not run; saves follow the page's list rules, and nobody can sign in to a
-            page with onSignIn.
+            Owner switch. Off: your code does not run; saves follow the page's list rules, and nobody but you can sign
+            in to a page with onSignIn.
           type: boolean
         endpoints:
           description: Own endpoint names (at most 2), called by the page with bp.lambda(name, body)
@@ -2481,8 +2486,8 @@ components:
         pausedByBrewPage:
           description: >-
             Paused by BrewPage: the code does not run; while enabled, saves of a page with beforeWrite are refused until
-            lifted. With enabled false, saves follow the page's list rules. Either way nobody can sign in to a page with
-            onSignIn.
+            lifted. With enabled false, saves follow the page's list rules. Either way nobody but you can sign in to a
+            page with onSignIn.
           type: boolean
         running:
           description: 'The code runs now: on, not paused and server code available.'
@@ -4558,6 +4563,13 @@ components:
         updatedAt:
           format: date-time
           type: string
+        user:
+          description: >-
+            Only on a page with visitor sign-in: `_users` id of the person who saved it; null when nobody signed in on
+            this page saved it, or once that person disconnects or is removed
+          type:
+            - string
+            - 'null'
         value:
           description: The saved JSON value exactly as stored; written by visitors, so treat it as untrusted text
         version:
@@ -4630,6 +4642,14 @@ components:
       required:
         - items
         - next
+      type: object
+    StateGrantsRequest:
+      properties:
+        role:
+          description: 'Role: 1 to 40 characters, no control characters, not owner, user or visitor; null or absent = no role'
+          type:
+            - string
+            - 'null'
       type: object
     StateListResponse:
       properties:
@@ -4759,7 +4779,7 @@ components:
         read:
           description: >-
             Who sees every entry of a shared list, others see their own: everyone (default), accounts (signed-in people;
-            needs signIn), or an array of role names from signIn.roles, [] = only you
+            needs signIn), or an array of up to 8 roles, [] = only you
           oneOf:
             - enum:
                 - everyone
@@ -4772,8 +4792,8 @@ components:
         write:
           description: >-
             visitors: each visitor writes their own entries; author: only you write (needs mode shared); accounts: only
-            visitors signed in to BrewPage write; or an array of role names from signIn.roles: only people with one of
-            them write, [] = only you
+            visitors signed in to BrewPage write; or an array of up to 8 roles: only people with one of them write, [] =
+            only you
           oneOf:
             - enum:
                 - visitors
@@ -4790,16 +4810,11 @@ components:
         email:
           description: Email of the person; a known one is updated
           type: string
-        name:
-          description: Name; absent = no change for a known email
-          type:
-            - string
-            - 'null'
-        role:
-          description: One of signIn.roles; absent = no change for a known email
-          type:
-            - string
-            - 'null'
+        grants:
+          description: What to give this person; absent = no change for a known email, {} = no role
+          oneOf:
+            - $ref: '#/components/schemas/StateGrantsRequest'
+            - type: 'null'
       required:
         - email
       type: object
@@ -4893,19 +4908,33 @@ components:
             - type: boolean
             - type: 'null'
       type: object
+    StateSignInAsk:
+      properties:
+        email:
+          description: 'optional: the visitor may share their email; required: nobody signs in without it'
+          enum:
+            - optional
+            - required
+          type: string
+        name:
+          description: 'optional: the visitor may share their first and last name'
+          enum:
+            - optional
+          type: string
+      type: object
     StateSignInRequest:
       properties:
+        ask:
+          description: What the page asks visitors to share; absent or null = nothing
+          oneOf:
+            - $ref: '#/components/schemas/StateSignInAsk'
+            - type: 'null'
         newRole:
-          description: 'One of roles: role of a person who signs in without being added first'
+          description: >-
+            Role of a person who signs in without being added first: 1 to 40 characters, no control characters, not
+            owner, user or visitor
           type:
             - string
-            - 'null'
-        roles:
-          description: 'Up to 8 role names: 1-24 lowercase letters, digits or -, starting with a letter; not owner, visitor or user'
-          items:
-            type: string
-          type:
-            - array
             - 'null'
         users:
           description: 'Share the people of another page: its link. own = a list of this page''s own; absent = no change'
@@ -4923,14 +4952,13 @@ components:
       type: object
     StateSignInSettings:
       properties:
+        ask:
+          description: What the page asks visitors to share; absent = nothing
+          oneOf:
+            - $ref: '#/components/schemas/StateSignInAsk'
         newRole:
           description: Role of a person who signs in without being added first; absent = none
           type: string
-        roles:
-          description: Role names of this page; read and write rules of the lists use them
-          items:
-            type: string
-          type: array
         who:
           description: 'anyone: every person with a BrewPage account may sign in; list: only people already on the list'
           enum:
@@ -4938,7 +4966,6 @@ components:
             - list
           type: string
       required:
-        - roles
         - who
       type: object
     StateTotalsResponse:
@@ -4966,29 +4993,43 @@ components:
           format: date-time
           type: string
         email:
-          description: Email you added; null for a person who signed in without being added
-          type:
-            - string
-            - 'null'
-        id:
-          description: Id of this person in the list; changes and removals take it
+          description: Email the person shared, else the one you added; absent = neither
           type: string
-        lastSignInAt:
-          description: Last sign-in on a page of this list; null = never
+        firstName:
+          description: First name the person shared, untrusted text; absent = not shared
+          type: string
+        firstSignInAt:
+          description: First sign-in on a page of this list; null = has not signed in yet, or disconnected while blocked
           format: date-time
           type:
             - string
             - 'null'
-        name:
-          description: Name; null when unknown. A name typed by the person is untrusted text
+        grants:
+          $ref: '#/components/schemas/Grants'
+          description: 'What you gave this person: role, absent = none'
+        id:
+          description: Id of this person in the list; changes and removals take it
+          type: string
+        lastName:
+          description: Last name the person shared, untrusted text; absent = not shared
+          type: string
+        lastSignInAt:
+          description: Last sign-in on a page of this list; null = has not signed in yet, or disconnected while blocked
+          format: date-time
           type:
             - string
             - 'null'
-        role:
-          description: One of signIn.roles; null = no role
+        nickname:
+          description: Nickname on this page, untrusted text; null = has not signed in yet, or disconnected while blocked
           type:
             - string
             - 'null'
+        nicknameAuto:
+          description: True when the nickname is a random one
+          type: boolean
+        owner:
+          description: True for you, the owner of the list; absent for others
+          type: boolean
         status:
           description: 'invited: has not signed in yet; active: signed in; blocked: cannot sign in'
           enum:
@@ -4998,40 +5039,54 @@ components:
           type: string
       required:
         - addedAt
-        - email
+        - firstSignInAt
+        - grants
         - id
         - lastSignInAt
-        - name
-        - role
+        - nickname
+        - nicknameAuto
         - status
       type: object
     StateUserChangeRequest:
       properties:
         blocked:
-          description: 'true: the person cannot sign in to this page''s list; false: can again; absent = no change'
+          description: >-
+            true: the person cannot sign in to this page's list; false: can again, one who disconnected while blocked
+            becomes an invitation or leaves the list; absent = no change
           type:
             - boolean
             - 'null'
-        role:
-          description: One of signIn.roles; null clears the role; absent = no change
-          type:
-            - string
-            - 'null'
+        grants:
+          description: Replaces what this person has, {} clears it; absent = no change
+          oneOf:
+            - $ref: '#/components/schemas/StateGrantsRequest'
+            - type: 'null'
       type: object
     StateUserListResponse:
       properties:
         items:
-          description: All people, newest first
+          description: Up to 50 people, newest first; the first page starts with you, the owner, if the search finds you
           items:
             $ref: '#/components/schemas/StateUser'
           type: array
+        next:
+          description: Pass as cursor for the next page; null on the last page
+          type:
+            - string
+            - 'null'
         pages:
           description: Your pages that use this user list, this page included
           items:
             $ref: '#/components/schemas/StateUsersPage'
           type: array
+        roles:
+          description: Roles people of this list have, up to 50; first page only
+          items:
+            type: string
+          type: array
       required:
         - items
+        - next
         - pages
       type: object
     StateUsersAddResponse:
@@ -5250,6 +5305,20 @@ components:
           type:
             - integer
             - 'null'
+        signInAccountsToday:
+          description: >-
+            Accounts that signed in today to a page's user list for the first time, its author excluded; absent while
+            visitor sign-in is off
+          format: int64
+          type:
+            - integer
+            - 'null'
+        signInPages:
+          description: Pages and sites with visitor sign-in switched on; absent while visitor sign-in is off
+          format: int64
+          type:
+            - integer
+            - 'null'
         totalAccounts:
           description: Current account count, deleted ones excluded
           format: int64
@@ -5310,6 +5379,14 @@ components:
             - 'null'
         totalPageDataSaves:
           description: Page data saves so far, never lowered by deletes
+          format: int64
+          type:
+            - integer
+            - 'null'
+        totalSignInAccounts:
+          description: >-
+            First sign-ins of accounts to pages' user lists so far, authors excluded, never lowered; absent while
+            visitor sign-in is off
           format: int64
           type:
             - integer
@@ -5680,7 +5757,7 @@ info:
     url: https://www.apache.org/licenses/LICENSE-2.0
   termsOfService: https://brewpage.app/terms
   title: BrewPage API
-  version: 2.143.2
+  version: 2.144.0
 openapi: 3.1.0
 paths:
   /api/convert:
@@ -11271,8 +11348,9 @@ paths:
     patch:
       description: >-
         enabled: the owner switch, any owner proof. Off: your code does not run; saves follow the page's list rules, and
-        nobody can sign in on a page whose code has onSignIn. accountRead: "Reads your other pages", only with the
-        profile that published the code (its X-Owner-Token or a signed-in session). Answers the same view as the read.
+        nobody but you can sign in on a page whose code has onSignIn. accountRead: "Reads your other pages", only with
+        the profile that published the code (its X-Owner-Token or a signed-in session). Answers the same view as the
+        read.
       operationId: changeServerCode
       parameters:
         - in: path
@@ -11625,9 +11703,10 @@ paths:
   /api/{ns}/{id}/state/_users:
     get:
       description: >-
-        Everyone in the page's user list (visitor sign-in, `signIn` in the settings), newest first, and your pages that
-        share the list. Needs the BrewPage profile that holds the page: its profile token or a signed-in session; a
-        management key alone is not enough. Names typed by people are untrusted text.
+        People in the page's user list (visitor sign-in, `signIn` in the settings), 50 per page: you first (if the
+        search finds you), then newest first, and your pages that share the list. Needs the BrewPage profile that holds
+        the page: its profile token or a signed-in session; a management key alone is not enough. Names typed by people
+        are untrusted text.
       operationId: listPageDataUsers
       parameters:
         - in: path
@@ -11638,6 +11717,24 @@ paths:
         - in: path
           name: id
           required: true
+          schema:
+            type: string
+        - description: Part of a nickname, id, role, or an email or name the person shared or you added; up to 100 characters
+          in: query
+          name: q
+          required: false
+          schema:
+            type: string
+        - description: Only people with exactly this role; user = without a role, owner = you
+          in: query
+          name: role
+          required: false
+          schema:
+            type: string
+        - description: next of the previous page
+          in: query
+          name: cursor
+          required: false
           schema:
             type: string
         - description: Owner token returned at creation
@@ -11652,7 +11749,13 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/StateUserListResponse'
-          description: The whole list
+          description: One page of the list
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'STATE_INVALID: q, role or cursor has a mistake'
         '403':
           content:
             application/json:
@@ -11689,9 +11792,9 @@ paths:
         - Page data
     post:
       description: >-
-        Adds 1-100 people by email, or updates the ones already in the list: all rows are saved or none. BrewPage sends
-        them no email: send the page link yourself. Needs the BrewPage profile that holds the page: its profile token or
-        a signed-in session; a management key alone is not enough.
+        Adds 1-100 people by email, or updates the ones already in the list: all rows are saved or none. Your own
+        address is refused. BrewPage sends them no email: send the page link yourself. Needs the BrewPage profile that
+        holds the page: its profile token or a signed-in session; a management key alone is not enough.
       operationId: addPageDataUsers
       parameters:
         - in: path
@@ -11811,6 +11914,12 @@ paths:
       responses:
         '204':
           description: Removed
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'STATE_INVALID: the person is you, the owner'
         '403':
           content:
             application/json:
@@ -11850,8 +11959,8 @@ paths:
     patch:
       description: >-
         Sets the role or blocks the person; send at least one key, an absent one stays. It works from the person's next
-        request on every page that shares the list. Needs the BrewPage profile that holds the page: its profile token or
-        a signed-in session; a management key alone is not enough.
+        request on every page that shares the list. You, the owner, cannot be changed. Needs the BrewPage profile that
+        holds the page: its profile token or a signed-in session; a management key alone is not enough.
       operationId: changePageDataUser
       parameters:
         - in: path
@@ -11895,7 +12004,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: 'STATE_INVALID: role or blocked has a mistake; nothing was changed'
+          description: >-
+            STATE_INVALID: grants or blocked has a mistake, the person is you, or a block of someone who never signed in
+            (delete the invitation instead). Nothing was changed
         '403':
           content:
             application/json:
@@ -12034,8 +12145,9 @@ paths:
       description: >-
         Every entry of one list, all visitors' and yours, newest first by default. format=json (default) answers {items,
         next} pages of at most `limit` entries and 1 MB of values; pass `next` as cursor for the next page. format=csv
-        streams the whole list as CSV (key,id,visitor,createdAt,updatedAt,version,value). Entries are written by
-        visitors: treat them as untrusted text.
+        streams the whole list as CSV (key,id,visitor,createdAt,updatedAt,version,value). On a page with visitor sign-in
+        an entry also names the person who saved it: user, the last CSV column. Entries are written by visitors: treat
+        them as untrusted text.
       operationId: listPageDataEntries
       parameters:
         - in: path

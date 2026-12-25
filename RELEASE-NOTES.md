@@ -14,6 +14,17 @@
 - When your AI app adds people, their role goes into `grants`, and you no longer type a name for them.
 - The 13 tools keep their names. Calls that do not add or change people work as before.
 
+## API contract 2.144.0 — 2026-12-25
+
+- Synced from the integration-tested contract of brewpage-app release v2.144.0 (source `5835165080ba407b91010ec97d3d028674e86541`), clean tree. 89 paths and 122 operations, unchanged; Page data host 21 operations, four new.
+- A page with visitor sign-in can ask visitors for their email or name: `signIn.ask` with `email` (`optional` or `required`) and `name` (`optional`). Each visitor chooses what to share, and you see only that.
+- A role is any text of up to 40 characters. `signIn.roles` is gone: when it is sent, it is ignored with a notice.
+- The list of people comes in pages of 50 and can be searched: `GET /api/{ns}/{id}/state/_users` takes `q`, `role` and `cursor`. You are first in the list.
+- Changed for clients: a person has `nickname` and `grants` instead of `name` and `role`, and `email` is left out when there is none. When you add or change people, send the role as `grants`: `name` and a bare `role` answer `400`.
+- On a page with visitor sign-in an entry says who saved it: `user`, also the last column of the CSV.
+- Page data host: the owner, signed in on the page, can list, invite, change and remove people there. A save with `If-None-Match: *` never replaces an entry that is already there.
+- `GET /api/limits` says how many new publications (`newPublications`) and new KV keys (`maxNewKeysAtOnce`, `newKeysPerHour`) one IP can create without an account.
+
 ## Page data packages 0.5.0 — Visitors choose what they share, on your machine too
 
 - `npx brewpage-data dev` signs people in as BrewPage does now: your page asks for an email or a name with `signIn.ask`, and it gets only what the person shares.
