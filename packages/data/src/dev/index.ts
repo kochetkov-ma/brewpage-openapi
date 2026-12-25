@@ -27,7 +27,7 @@ export interface DevOptions {
   source?: string;
   /** state.json value instead of `<dir>/state.json` (absent = {}). */
   state?: Json;
-  /** Fake users of a page with `signIn` instead of `<dir>/users.json` (no file = Ann, Ben and Cleo). */
+  /** Fake users of a page with `signIn` instead of `<dir>/users.json` (no file = Ann, Ben and Cleo); the owner is always there. */
   users?: FakeUser[];
   /** "site" when the folder has more than index.html, else "html"; bp.site.write needs a site. */
   kind?: "html" | "site";
@@ -64,9 +64,9 @@ export interface Dev {
   logs(): LogLine[];
   /** Sets the default visitor of later calls; `{ user: "Ann" }` is a user of the page at once, without `who` and `onSignIn`. */
   as(visitor: Visitor): Dev;
-  /** The default visitor signs in as this user of users.json: `who`, then `onSignIn`; a DevError when refused or closed. */
+  /** The default visitor signs in as this user of users.json: block and `who`, the required email, then `onSignIn`; a DevError when refused or closed. */
   signIn(user: string): Promise<Person>;
-  /** Empty store, comments, notices and runs; site files back to the folder's. */
+  /** Empty store, comments, notices and runs; site files and people back to the folder's. */
   reset(): Promise<void>;
   /** Serves the page, the visitor API, endpoints and the viewer on localhost (0 = any free port). */
   listen(port?: number): Promise<DevServer>;

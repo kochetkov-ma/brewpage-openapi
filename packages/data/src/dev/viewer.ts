@@ -97,7 +97,7 @@ function controls() {
     '<form id="entry-form"><h3>Save an entry (as a visitor save: beforeWrite, then onEntry)</h3><input name="list" placeholder="list" required><input name="key" placeholder="key (empty = new key)"><textarea name="value" placeholder="JSON value">{}</textarea><button>Save</button></form>' +
     '<form id="comment-form"><h3>Post a comment (onComment)</h3><input name="parentId" placeholder="reply to comment id (optional)"><textarea name="text" placeholder="text"></textarea><button>Post</button></form>' +
     '<form id="call-form"><h3>Call an endpoint</h3><select name="name">' + state.endpoints.map((e) => "<option>" + esc(e) + "</option>").join("") + '</select><textarea name="body" placeholder="JSON body">null</textarea><button>Call</button></form>' +
-    '<form id="reset-form"><h3>Reset</h3><span class="muted">Empties entries, comments, notices and runs.</span><button>Reset</button></form><pre id="out"></pre>';
+    '<form id="reset-form"><h3>Reset</h3><span class="muted">Empties entries, comments, notices and runs.' + (state.signIn ? " People are again those of users.json." : "") + '</span><button>Reset</button></form><pre id="out"></pre>';
   const out = document.getElementById("out");
   const show = (p) => p.then((v) => { out.className = "ok"; out.textContent = JSON.stringify(v, null, 2); }, (e) => { out.className = "bad"; out.textContent = (e.code ? e.code + ": " : "") + (e.message ?? JSON.stringify(e)); });
   const read = (form) => Object.fromEntries(new FormData(form));

@@ -71,7 +71,7 @@ export function Guestbook() {
 | `usePageData()` | `{ state, reason, ready }`; `ready` is false until the page's data has opened |
 | `useCollection(name)` | the list, or `null` before ready or without Page data |
 | `useStats(name, { countBy? })` | live totals, `null` until the first answer |
-| `useRole()` | `"owner"` or `"visitor"` (`"visitor"` until ready), on a page with [visitor sign-in](#visitor-sign-in) also `"user"` or a role name |
+| `useRole()` | `"owner"` or `"visitor"` (`"visitor"` until ready), on a page with [visitor sign-in](#visitor-sign-in) also `"user"` or the role you gave |
 
 ## Vue
 
@@ -122,7 +122,7 @@ Readable stores; they work the same in Svelte 4 and 5.
 |---|---|
 | `pageData` | `{ state, reason, ready }`; `ready` is false until the page's data has opened |
 | `stats(name, { countBy? })` | live totals, `null` until the first answer |
-| `role` | `"owner"` or `"visitor"` (`"visitor"` until ready), on a page with [visitor sign-in](#visitor-sign-in) also `"user"` or a role name |
+| `role` | `"owner"` or `"visitor"` (`"visitor"` until ready), on a page with [visitor sign-in](#visitor-sign-in) also `"user"` or the role you gave |
 
 ## Angular
 
@@ -162,7 +162,7 @@ export class GuestbookComponent {
 | Member | Value |
 |---|---|
 | `state`, `reason`, `ready` | signals; `ready()` is false until the page's data has opened |
-| `role` | signal of `"owner"` or `"visitor"` (`"visitor"` until ready), on a page with [visitor sign-in](#visitor-sign-in) also `"user"` or a role name |
+| `role` | signal of `"owner"` or `"visitor"` (`"visitor"` until ready), on a page with [visitor sign-in](#visitor-sign-in) also `"user"` or the role you gave |
 | `stats(name, { countBy? })` | signal of live totals, `null` until the first answer; it stops with the component |
 
 ## Custom elements
@@ -186,7 +186,7 @@ For plain HTML and any framework that renders custom elements (Astro, Solid, Qwi
 
 | Element | Behaviour |
 |---|---|
-| `<bp-page-data>` | reflects the attributes `data-role` (`owner`, `visitor`, on a page with visitor sign-in also `user` or a role name) and `reason`; fires `bp-state` with `detail = { state, reason }` |
+| `<bp-page-data>` | reflects the attributes `data-role` (`owner`, `visitor`, on a page with visitor sign-in also `user` or the role you gave) and `reason`; fires `bp-state` with `detail = { state, reason }` |
 | `<bp-count list count-by value>` | its text is the list's live count, or the count of one `value` when `count-by` and `value` are set |
 
 ## Files
@@ -203,14 +203,34 @@ if (photos.files) {
 
 ## Visitor sign-in
 
-A page published with `signIn` in its `state` has users and roles of its own. People sign in with their BrewPage account; the page gets a name and an id, never an email.
+Does it matter who somebody is (own entries on another device, roles, only invited people)? Publish the page with `signIn` in its `state`: people sign in with their BrewPage account, and BrewPage shows the sign-in line by itself. Otherwise a typed name is enough; anybody can type any name.
 
 ```ts
-if (!state.user) button.onclick = () => state.signIn();   // inside the tap
-else console.log(state.user.name, state.role);            // role: "owner", a role of signIn.roles, "user" or "visitor"
+state.onRole(() => show(state.user ? state.user.nickname : "guest"));   // now and on every change
 ```
 
-`state.user` is `{ id, name }` or `null`; names are not unique, so compare `id`. A save the visitor's role does not allow is refused with `role_required`, one without a sign-in with `account_required`. Hiding a button protects nothing: put `read` and `write` on the list in `state.json`. Try it on your machine: [Visitor sign-in locally](#visitor-sign-in-locally).
+`state.user` is `null` or a person:
+
+| Field | Value |
+|---|---|
+| `id` | compare people by it: nicknames repeat |
+| `nickname`, `nicknameAuto` | typed by the person, or a random `anon-...` one |
+| `grants` | `{ role }` when you gave a role, else `{}` |
+| `email`, `firstName`, `lastName` | only what your page asked for (`signIn.ask`) and this person agreed to share; people you invited by email show that email |
+
+`state.role` is `"visitor"` (not signed in), `"user"` (no role), `"owner"` or the role you gave: any text of up to 40 characters.
+
+Signed in on the page, its owner manages people:
+
+```ts
+const people = await state.users.list({ q: "ann" });   // you first, then 50 a page; more: { cursor: people.next }
+await state.users.invite("ann@example.com", "teacher"); // no mail is sent
+await state.users.setRole(id, null);
+await state.users.block(id, true);
+await state.users.remove(id);
+```
+
+Anybody else gets `not_owner`. A save the person's role does not allow is refused with `role_required`, one without a sign-in with `account_required`. Hiding a button protects nothing: put `read` and `write` on the list in `state.json`. Try it on your machine: [Visitor sign-in locally](#visitor-sign-in-locally).
 
 ## Errors
 
@@ -244,46 +264,71 @@ BREWPAGE_OWNER_TOKEN=... npx brewpage-data publish ./site
 
 ### Visitor sign-in locally
 
-`state.json` turns sign-in on and says who reads and writes each list:
+`state.json` turns sign-in on, says what people are asked to share, and who reads and writes each list:
 
 ```json
 {
-  "signIn": { "who": "anyone", "roles": ["teacher", "student"], "newRole": "student" },
+  "signIn": { "ask": { "email": "optional", "name": "optional" }, "newRole": "student" },
   "collections": { "grades": { "mode": "shared", "write": ["teacher"], "read": ["teacher"] } }
 }
 ```
 
-`onSignIn` in `lambda.js` may let a person in, refuse them or give a role; it only reads data:
+| `signIn` key | Values |
+|---|---|
+| `ask` | `email`: `"optional"` or `"required"`; `name`: `"optional"`. Left out = not asked |
+| `who` | `"anyone"` (default) or `"list"`: only people you added |
+| `newRole` | role of people you did not add |
+| `users` | link of another page of yours to share its people, or `"own"`; works on BrewPage only |
+
+A role is any text; you declare it nowhere.
+
+`onSignIn` in `lambda.js` may let a person in, refuse them or give a role; it only reads data and never runs for the owner:
 
 ```js
 export async function onSignIn(event) {
-  if (event.visitor.name === "Guest") return { refuse: "Please use your real name." };
-  if (!event.visitor.role) return { role: "student" };
+  const { email, role } = event.visitor;   // email only when shared
+  if (!email) return { refuse: "Please share your email: we check it against the class list." };
+  if (!role) return { role: "student" };
 }
 ```
 
-`users.json` beside `state.json` holds the fake users; without the file there are Ann and Ben with your first two roles, and Cleo, who joins alone:
+`users.json` beside `state.json` holds the fake people:
 
 ```json
-[{ "name": "Ann", "role": "teacher" }, { "name": "Guest", "listed": false }]
+[
+  { "name": "Ann", "nickname": "Annie", "email": "ann@example.com", "role": "teacher" },
+  { "name": "Guest", "firstName": "Gus", "lastName": "Hill", "share": ["name"], "listed": false }
+]
 ```
 
-`listed` (default `true`) puts the person on the author's list with that `role`; `false` is a stranger, who gets `newRole` or, with `who: "list"`, is refused. On a page with `signIn` this file is never published.
+| Key | Meaning |
+|---|---|
+| `name` | how you call this person here (`dev.signIn("Ann")`, the picker); your page and code never get it |
+| `nickname` | typed at the sign-in; left out = a random `anon-...` one |
+| `email`, `firstName`, `lastName` | of their account; left out email = `person-1@example.com` by row |
+| `share` | what they agree to share: `"email"`, `"name"`; counts only for what `ask` asks |
+| `listed` | `true` (default): you invited their email; `false`: a stranger, who gets `newRole` or, with `who: "list"`, is refused |
+| `role` | given by you to a listed person |
 
-`state.signIn()` opens a local picker at `/_bp/dev/sign-in` in place of BrewPage's sign-in page. It checks `who`, runs `onSignIn` and answers with BrewPage's own texts and codes; an error, a timeout or an unknown role in `onSignIn` closes the sign-in. The viewer's "Act as" and `dev.as({ user: "Ann" })` skip both checks.
+Without the file there are Ann and Ben with the first two roles of your lists, and Cleo, a stranger. The page's owner is always there as `owner` with `owner@example.com`. On a page with `signIn` this file is never published.
+
+`state.signIn()` opens a local picker at `/_bp/dev/sign-in` in place of BrewPage's sign-in page. The order is BrewPage's: blocked people and `who`, then a required email, then `onSignIn`. An error, a timeout or a wrong answer of `onSignIn` keeps everybody but the owner out. The viewer's "Act as" and `dev.as({ user: "Ann" })` skip all these checks.
 
 ```js
 import { createDev } from "brewpage-data/dev";
 
 const dev = await createDev({ dir: "./site" });
-await dev.signIn("Ann");                       // { id, name, role }, or a DevError: sign_in_refused, unavailable
+await dev.signIn("Ann");                       // the person as state.user, or a DevError: sign_in_refused, unavailable
 await dev.entry("grades", { mark: "a" });      // as Ann
 await dev.as({ user: "Guest" }).call("report");
+await dev.signIn("owner");                     // you, signed in on your page: state.users works
 ```
 
-`onEntry`, `beforeWrite` and endpoints get `visitor` as `{ id, signedIn, user, role, name }` on such a page, the last three `null` for anyone who is not a user. `bp.data` in your code reads every list whatever its `read` rule: check `visitor.user` before you return entries. The role `onSignIn` gave is kept in `.brewpage/dev-state.json` until Reset in the viewer.
+On such a page `onEntry`, `beforeWrite` and endpoints get `visitor` as `{ id, signedIn, user, role, nickname, nicknameAuto, grants }` and what the person shares: `email`, `firstName`, `lastName`. `user` is their `state.user.id`; `role` is `"owner"` for you. For anyone not signed in `user`, `role` and `nickname` are `null`. `bp.data` in your code reads every list whatever its `read` rule: check `visitor.role` before you return entries.
 
-Not emulated: BrewPage accounts and typed names, blocking and removing people, one user list for several pages (`signIn.users`), the choice when a guest and their account saved the same entry (the guest's stay with the guest), custom domains, and visitor files.
+Roles, invitations and blocks are kept in `.brewpage/dev-state.json`; Reset in the viewer brings `users.json` back.
+
+Not emulated: BrewPage accounts and the screen where people choose what they share, one user list for several pages (`signIn.users`), the choice when a guest and their account saved the same entry (the guest's stay with the guest), custom domains, and visitor files.
 
 ### Messages to the page's owner
 
