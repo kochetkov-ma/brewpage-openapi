@@ -54,7 +54,7 @@ const materialFields = {
   state: z.record(z.string(), z.json()).nullable().optional()
     .describe("Page data settings for HTML-format pages and sites: {} enables with defaults; " +
       "{\"collections\":{\"answers\":{\"mode\":\"private\"}}} names lists (private or shared); order \"index\" is empty unless the list has \"index\":\"score\", a number field; null disables on update. " +
-      "Where it matters who somebody is (the same person each time, roles, only invited people), not for typed names in a guest book: visitor sign-in, in a BrewPage profile, roles any text: " +
+      "Where it matters who somebody is (the same person each time, roles, only invited people), not for typed names in a guest book: visitor sign-in, in a BrewPage profile, roles any text, email or real name (\"name\":\"optional\") by ask, no own field: " +
       "{\"signIn\":{\"ask\":{\"email\":\"optional\"},\"newRole\":\"student\"},\"collections\":{\"homework\":{\"mode\":\"shared\",\"write\":[\"student\"],\"read\":[\"teacher\"]}}}. " +
       "Only invited people sign in: \"who\":\"list\" in signIn, else anyone, as newRole; guests still read the HTML and a shared list without \"read\". Read get_guide topic=page-data first"),
   lambda: z.string().nullable().optional().describe("Server code for HTML-format pages and sites: the text of lambda.js, at most 32 KiB, " +

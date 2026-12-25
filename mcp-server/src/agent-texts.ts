@@ -43,7 +43,7 @@ const PAGE_FIELDS = { ...OWNER_FIELDS, id: "Publication id as printed in a recei
 const STATE = "Page data settings of an HTML page or site, sent with its content: {} gives private lists; {\"collections\":{\"answers\":{\"mode\":\"private\"}}} names them. " +
   `${LISTS}; "choices":{"choice":["a","b"]} gives totals per value; "files":true takes uploads: f = await s.col("photos").upload(file) returns {id, url}, kept in an entry as f.url. ` +
   "Visitor sign-in, on a page in a BrewPage profile, is for where it matters who somebody is (the same person each time, roles, only invited people), not for typed names in a guest book: " +
-  "{\"signIn\":{\"ask\":{\"email\":\"optional\"},\"newRole\":\"student\"}}. In ask, email is optional or required, name optional; each visitor decides what to share. " +
+  "{\"signIn\":{\"ask\":{\"email\":\"optional\"},\"newRole\":\"student\"}}. An email or real name comes through ask, not an input of the page: email is optional or required, name optional; each visitor decides what to share. " +
   "newRole: people who join on their own; \"who\":\"list\": only invited people sign in, else anyone, as newRole. " +
   "A shared list then takes roles, any text, in \"write\" and \"read\" (who sees all entries): [\"teacher\"]; without \"read\" guests see them all, also with \"who\":\"list\". " +
   "The HTML is public too: private text belongs in a list with \"read\". Order \"index\" is empty unless the list has \"index\":\"score\", a number field. " +
