@@ -340,9 +340,9 @@ export async function createProject(options: ProjectOptions = {}) {
   };
 
   // onSignIn answer (server LambdaSignIn): undefined = the role stays, a role or null = set or cleared; all else closes the sign-in.
-  const askSignIn = async (who: Found, arriving: Person, w: Who): Promise<string | null | undefined> => {
-    if (share(who.joined ? w : null) !== null) throw signInClosed();
-    const visitor = personJson(who.joined ? w.id : null, who.joined || who.user.listed ? arriving.id : null, false, arriving);
+  const askSignIn = async (f: Found, arriving: Person, w: Who): Promise<string | null | undefined> => {
+    if (share(f.joined ? w : null) !== null) throw signInClosed();
+    const visitor = personJson(f.joined ? w.id : null, f.joined || f.user.listed ? arriving.id : null, false, arriving);
     const r = await run("sign_in", "onSignIn", { type: "sign_in", page: page(), visitor });
     try {
       return signInAnswer(r);
