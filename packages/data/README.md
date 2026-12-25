@@ -203,7 +203,7 @@ if (photos.files) {
 
 ## Visitor sign-in
 
-Does it matter who somebody is (own entries on another device, roles, only invited people)? Publish the page with `signIn` in its `state`: people sign in with their BrewPage account, and BrewPage shows the sign-in line by itself. Otherwise a typed name is enough; anybody can type any name.
+Does it matter who somebody is (names you can trust, roles, only invited people)? Publish the page with `signIn` in its `state`: people sign in with their BrewPage account, and BrewPage shows the sign-in line by itself. Otherwise a typed name is enough; anybody can type any name. Own entries on another device need no `signIn`.
 
 ```ts
 state.onRole(() => show(state.user ? state.user.nickname : "guest"));   // now and on every change

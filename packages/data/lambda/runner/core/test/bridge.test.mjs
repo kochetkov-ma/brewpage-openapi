@@ -101,7 +101,7 @@ const TRIGGERS = [
     { outcome: "threw", result: null, error: "TypeError: lambda.js has no onComment handler.", logs: [] }],
   ["before_write", "export function beforeWrite(event) { return { value: { ...event.value, email: event.value.email.trim().toLowerCase() } }; }", { value: { email: " Ana@Example.org " } },
     { outcome: "ok", result: { value: { email: "ana@example.org" } }, error: null, logs: [] }],
-  ["sign_in", "export function onSignIn(event) { return event.visitor.name === 'Ana' ? { role: 'teacher' } : { refuse: 'Ask your teacher.' }; }", { visitor: { name: "Ana" } },
+  ["sign_in", "export function onSignIn(event) { return event.visitor.nickname === 'Ana' ? { role: 'teacher' } : { refuse: 'Ask your teacher.' }; }", { visitor: { nickname: "Ana" } },
     { outcome: "ok", result: { role: "teacher" }, error: null, logs: [] }],
   ["endpoint", "export const endpoints = { other() {} };", { body: null },
     { outcome: "threw", result: null, error: "TypeError: lambda.js has no endpoint go in export const endpoints.", logs: [] }],
