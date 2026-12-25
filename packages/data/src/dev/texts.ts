@@ -36,6 +36,7 @@ export const STATE_TEXTS = {
   accountRequired: "Sign in to BrewPage to save here.",
   roleRequired: "Your role can't change this list.",
   signInRefused: "The author of this page has not given you access.",
+  consentRequired: "This page needs your agreement to share what it asks for.",
   filesOff: "This list does not take files.",
   refusedGeneric: "This page could not accept that right now. Please try again.",
 } as const;
@@ -57,7 +58,7 @@ export const BEFORE_WRITE_TEXTS = {
 
 /** brewpage-app `LambdaSignIn.kt` (run history) and `LambdaPublishService.kt` (publish notice). */
 export const SIGN_IN_TEXTS = {
-  badReturn: 'onSignIn must return nothing, { refuse: "text" } or { role: "name" } with a role from signIn.roles (null clears it); the sign-in was refused.',
+  badReturn: 'onSignIn must return nothing, { refuse: "text" } or { role: "text" } with a role of 1 to 40 characters, no control characters, not owner, user or visitor (null clears it); the sign-in was refused.',
   needsSignIn: "onSignIn is saved but does not run: this page has no sign-in. Turn it on with `signIn` in `state`.",
 } as const;
 

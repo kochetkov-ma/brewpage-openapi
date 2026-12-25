@@ -228,8 +228,8 @@ async function visitorApi(project: Project, req: IncomingMessage, res: ServerRes
     const ping = { v: 1, visitor: visitor !== null, storageMaxBytes: project.state.maxDocBytes, role, statsEvery: STATS_EVERY, identity: visitor?.signedIn ? "account" : "anonymous", saved };
     if (project.state.signIn === null) return json(res, 200, JSON.stringify(ping));
     const person = project.person(visitor);
-    const pageRole = role === "owner" || person === null ? role : person.role ?? "user";
-    return json(res, 200, JSON.stringify({ ...ping, role: pageRole, signIn: true, user: person === null ? null : { id: person.id, name: person.name } }));
+    const pageRole = role === "owner" || person === null ? role : person.grants.role ?? "user";
+    return json(res, 200, JSON.stringify({ ...ping, role: pageRole, signIn: true, user: person }));
   }
   if (rest === "_session") {
     if (caller?.owner !== true) return fail(res, refusal("STATE_OWNER_REQUIRED", STATE_TEXTS.ownerRequired));
@@ -437,9 +437,10 @@ async function devApi(project: Project, req: IncomingMessage, res: ServerRespons
     }
     // The picker's one call: `who`, then `onSignIn`; a refusal leaves this browser as it was.
     case "sign-in": {
-      const person = await project.signIn(String(input.user ?? ""), current);
-      setCookie(res, valueOf(who({ user: person.name })));
-      return ok({ user: { id: person.id, name: person.name }, role: person.role ?? "user" });
+      const user = String(input.user ?? "");
+      const person = await project.signIn(user, current);
+      setCookie(res, valueOf(who({ user })));
+      return ok({ user: person as unknown as Json, role: person.grants.role ?? "user" });
     }
     case "reset":
       project.store.reset();

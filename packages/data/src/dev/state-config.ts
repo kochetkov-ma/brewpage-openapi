@@ -4,14 +4,20 @@ import { STATE_TEXTS, fill } from "./texts.js";
 
 /** Visitor sign-in of the page; `users` (a shared user list) is resolved only on BrewPage. */
 export interface SignIn {
+  ask: Ask;
   who: "anyone" | "list";
-  roles: string[];
   newRole: string | null;
+}
+
+/** What the author asks people to share; an absent key is not asked. */
+export interface Ask {
+  email?: "optional" | "required";
+  name?: "optional";
 }
 
 export interface CollectionRule {
   mode: "private" | "shared";
-  /** An array = role names, `[]` = nobody. */
+  /** An array = roles, `[]` = nobody but the author. */
   write: "visitors" | "author" | "accounts" | string[];
   read: "everyone" | "accounts" | string[];
   choices: Record<string, string[]>;
@@ -38,17 +44,17 @@ export class SettingsError extends Error {
 
 const LIST = /^[a-z][a-z0-9_-]{0,31}$/;
 const FIELD = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
-const ROLE = /^[a-z][a-z0-9-]{0,23}$/;
-const RESERVED_ROLES = ["owner", "visitor", "user"];
-const ROLE_SHAPE = "names of a-z, 0-9 and -, starting with a letter, up to 24 characters, not owner, visitor or user";
-const CLOSED = "read as [], nobody but the author";
+const MAX_ROLE = 40;
+const RESERVED_ROLES = ["owner", "user", "visitor"];
+export const ROLE_SHAPE = `1 to ${MAX_ROLE} characters, no control characters, not owner, user or visitor`;
 const MAX_ROLES = 8;
+const ROLE_LIST = `a list of up to ${MAX_ROLES} roles, each ${ROLE_SHAPE}`;
+const CLOSED = "read as [], nobody but the author";
 const MAX_COLLECTIONS = 32;
 const DEFAULT_DOC_BYTES = 16384;
 // brewpage-app ConfigKey, RuleKey and MAX_IGNORED_NOTICES.
 const TOP_KEYS = new Set(["collections", "captcha", "maxDocBytes", "maxDocsPerVisitor", "maxBytesPerVisitor", "accountOffer", "signIn"]);
 const RULE_KEYS = new Set(["mode", "write", "read", "ownerView", "choices", "index", "maxDocsPerVisitor", "files"]);
-const SIGN_IN_KEYS = new Set(["who", "roles", "newRole", "users"]);
 const MAX_IGNORED_NOTICES = 5;
 const isObject = (v: Json | undefined): v is { [key: string]: Json } => v !== null && typeof v === "object" && !Array.isArray(v);
 const invalid = (what: string): SettingsError => new SettingsError(fill(STATE_TEXTS.invalid, { part: "data settings", what }));
@@ -102,10 +108,18 @@ function choices(raw: Json, list: string): Record<string, string[]> {
   return out;
 }
 
-/** Distinct role names of an array, null when it is none or holds anything else. */
-function roleNames(raw: Json): string[] | null {
-  if (!Array.isArray(raw) || !raw.every((n) => typeof n === "string" && ROLE.test(n) && !RESERVED_ROLES.includes(n))) return null;
-  return [...new Set(raw as string[])];
+/** A role as stored (server `SignIn.roleText`): trimmed text of [ROLE_SHAPE], else null. */
+export function roleText(raw: Json): string | null {
+  const role = typeof raw === "string" ? raw.trim() : "";
+  const size = [...role].length;
+  return size < 1 || size > MAX_ROLE || /[\p{Cc}\p{Cs}]/u.test(role) || RESERVED_ROLES.includes(role.toLowerCase()) ? null : role;
+}
+
+/** Up to 8 distinct roles of an array, null when it is none or holds anything else. */
+function roleList(raw: Json): string[] | null {
+  if (!Array.isArray(raw)) return null;
+  const roles = new Set(raw.map(roleText));
+  return roles.has(null) || roles.size > MAX_ROLES ? null : ([...roles] as string[]);
 }
 
 function rule(list: string, raw: Json, found: Findings): CollectionRule {
@@ -125,15 +139,15 @@ function rule(list: string, raw: Json, found: Findings): CollectionRule {
   if (raw.mode !== undefined && raw.mode !== null) {
     r.mode = pick(raw.mode, ["private", "shared"] as const) ?? (() => { throw invalid(`mode of list ${list} must be "private" or "shared"`); })();
   }
-  if (Array.isArray(raw.write)) r.write = roleNames(raw.write) ?? closed(`write of list ${list} must be a list of ${ROLE_SHAPE}`);
+  if (Array.isArray(raw.write)) r.write = roleList(raw.write) ?? closed(`write of list ${list} must be ${ROLE_LIST}`);
   else if (raw.write !== undefined && raw.write !== null) {
     const words = `write of list ${list} must be "visitors", "author" or "accounts"`;
     const word = pick(raw.write, ["visitors", "author", "accounts"] as const);
-    if (word === null) found.writeRefusal ??= invalid(words);
+    if (typeof raw.write === "string" && word === null) found.writeRefusal ??= invalid(words);
     r.write = word ?? closed(words);
   }
   if (raw.read !== undefined && raw.read !== null) {
-    r.read = pick(raw.read, ["everyone", "accounts"] as const) ?? roleNames(raw.read) ?? closed(`read of list ${list} must be "everyone", "accounts" or a list of ${ROLE_SHAPE}`);
+    r.read = pick(raw.read, ["everyone", "accounts"] as const) ?? roleList(raw.read) ?? closed(`read of list ${list} must be "everyone", "accounts" or ${ROLE_LIST}`);
     if (r.read === "everyone") found.everyone.add(list);
   }
   if (raw.files !== undefined) r.files = flag(raw.files, list, "files");
@@ -154,45 +168,57 @@ function signInOf(raw: Json | undefined, found: Findings): SignIn | null {
     found.closed.push("Setting signIn must be an object, true, false or null; left as it was.");
     return null;
   }
-  const given: { [key: string]: Json } = raw === true ? {} : raw;
-  for (const key of Object.keys(given)) if (!SIGN_IN_KEYS.has(key)) found.ignored.push(`signIn.${key}`);
-  const out: SignIn = { who: "anyone", roles: [], newRole: null };
-  const who = given.who ?? null;
-  if (who !== null) {
-    const word = pick(who, ["anyone", "list"] as const);
-    if (word === null) found.closed.push('Setting signIn.who must be "anyone" or "list"; read as "list".');
-    out.who = word ?? "list";
+  const out: SignIn = { ask: {}, who: "anyone", newRole: null };
+  for (const [key, value] of Object.entries(raw === true ? {} : raw)) {
+    if (key === "ask") out.ask = value === null ? {} : askOf(value, found);
+    else if (key === "who") {
+      const word = value === null ? "anyone" : pick(value, ["anyone", "list"] as const);
+      if (word === null) found.closed.push('Setting signIn.who must be "anyone" or "list"; read as "list".');
+      out.who = word ?? "list";
+    } else if (key === "newRole") {
+      out.newRole = roleText(value);
+      if (value !== null && out.newRole === null) found.closed.push(`Setting signIn.newRole must be a role of ${ROLE_SHAPE}; dropped.`);
+    } else if (key === "users") {
+      if (value !== null && typeof value !== "string") found.closed.push('Setting signIn.users must be a page link or "own"; dropped.');
+    } else found.ignored.push(`signIn.${key}`);
   }
-  const roles = given.roles ?? null;
-  if (roles !== null) {
-    const names = roleNames(roles);
-    if (names === null || names.length > MAX_ROLES) found.closed.push(`Setting signIn.roles must be a list of at most ${MAX_ROLES} ${ROLE_SHAPE}; read as no roles.`);
-    else out.roles = names;
-  }
-  const newRole = given.newRole ?? null;
-  if (newRole !== null) {
-    if (typeof newRole === "string" && out.roles.includes(newRole)) out.newRole = newRole;
-    else found.closed.push("Setting signIn.newRole must be one of signIn.roles; dropped.");
-  }
-  if ((given.users ?? null) !== null && typeof given.users !== "string") found.closed.push('Setting signIn.users must be a page link or "own"; dropped.');
   return out;
 }
 
-/** Server `peopleRule` on publish: role rules without `signIn` or with an unknown role stay as sent and match nobody. */
+function askOf(raw: Json, found: Findings): Ask {
+  if (!isObject(raw)) {
+    found.closed.push("Setting signIn.ask must be an object; dropped, nothing is asked.");
+    return {};
+  }
+  const ask: Ask = {};
+  for (const [key, value] of Object.entries(raw)) {
+    const word = pick(value, ["optional", "required"] as const);
+    if (key !== "email" && key !== "name") found.ignored.push(`signIn.ask.${key}`);
+    else if (value === null) continue;
+    else if (word === null) found.closed.push(`Setting signIn.ask.${key} must be ${key === "email" ? '"optional" or "required"' : '"optional"'}; dropped, it is not asked.`);
+    else if (key === "email") ask.email = word;
+    else {
+      ask.name = "optional";
+      if (word === "required") found.closed.push('Setting signIn.ask.name must be "optional"; read as "optional".');
+    }
+  }
+  return ask;
+}
+
+/** Server `peopleRule` on publish: `read` and role rules without `signIn` stay as sent and match nobody. */
 function peopleRule(name: string, r: CollectionRule, signIn: SignIn | null, { closed, everyone }: Findings): void {
-  const gap = (key: "read" | "write", roles: string[]): void => {
-    if (signIn !== null && roles.every((role) => signIn.roles.includes(role))) return;
-    const [what, who] = signIn === null ? [`${key} of list ${name} needs signIn`, "it"] : [`${key} of list ${name} names a role that is not in signIn.roles`, "that role"];
-    closed.push(`Setting ${what}; kept as sent, ${who} lets nobody in until then.`);
+  // `[]` waits for no `signIn`: it lets nobody in anyway.
+  const gap = (key: "read" | "write"): void => {
+    if (signIn === null && r[key].length > 0) closed.push(`Setting ${key} of list ${name} needs signIn; kept as sent, it lets nobody in until then.`);
   };
-  if (Array.isArray(r.write)) gap("write", r.write);
+  if (Array.isArray(r.write)) gap("write");
   if (r.read === "everyone" && (r.mode === "shared" || !everyone.has(name))) return;
   if (r.mode !== "shared") {
     closed.push(`Setting read of list ${name} needs mode "shared"; dropped, the list stays private.`);
     r.read = "everyone";
     return;
   }
-  gap("read", Array.isArray(r.read) ? r.read : []);
+  gap("read");
 }
 
 /** state.json value -> settings; throws [SettingsError] with the server's wording for the shapes it refuses. */
@@ -228,5 +254,5 @@ export function parseStateConfig(value: Json): StateConfig {
   const more = ignored.length - MAX_IGNORED_NOTICES;
   const notices = ignored.slice(0, MAX_IGNORED_NOTICES).map((key) => `Unknown \`state\` key ${[...key].length > 64 ? `${[...key].slice(0, 64).join("")}…` : key} ignored.`);
   if (more > 0) notices.push(`${more} more unknown \`state\` ${more === 1 ? "key" : "keys"} ignored.`);
-  return { rules, maxDocBytes: max, signIn, ignored: notices, signInInvalid: found.closed };
+  return { rules, maxDocBytes: max, signIn, ignored: notices, signInInvalid: [...new Set(found.closed)] };
 }

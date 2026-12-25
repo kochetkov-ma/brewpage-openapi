@@ -7,10 +7,10 @@ import { loadCore, type Done, type Json, type LogLine, type Outcome, type RunErr
 import { createOps, cleanText, KEY_RE, LIST_RE, sharedRefuses, sortNumOf, kotlinTrim, type AccountPublication, type CallRecord, type FetchStubs, type LiveSource } from "./ops.js";
 import { createRunner, type Runner } from "./runner.js";
 import { reads, writeRefusal, type Person } from "./access.js";
-import { parseStateConfig, ruleOf, SettingsError, type SignIn, type StateConfig } from "./state-config.js";
+import { parseStateConfig, roleText, ruleOf, SettingsError, type SignIn, type StateConfig } from "./state-config.js";
 import { instant, publicId, readMembers, Store, type Comment, type Entry } from "./store.js";
 import { BEFORE_WRITE_TEXTS, DEV_TEXTS, LAMBDA_TEXTS, OP_TEXTS, SIGN_IN_TEXTS, STATE_TEXTS, fill } from "./texts.js";
-import { readUsers, type FakeUser, type User } from "./users.js";
+import { personOf, readUsers, type FakeUser, type User } from "./users.js";
 
 /** A dev visitor: a name (stable `v_` id per name), a signed-in visitor, the page's owner ("owner"), or a user of a `signIn` page. */
 export type Visitor = string | { name: string; signedIn?: boolean; owner?: boolean } | { user: string };
@@ -209,7 +209,7 @@ function readText(path: string): string | null {
   }
 }
 
-function loadUsers(dir: string, given: FakeUser[] | undefined, signIn: SignIn): User[] {
+function loadUsers(dir: string, given: FakeUser[] | undefined, state: StateConfig): User[] {
   const text = given === undefined ? readText(join(dir, "users.json")) : null;
   let value: Json | null = (given as Json | undefined) ?? null;
   try {
@@ -218,7 +218,7 @@ function loadUsers(dir: string, given: FakeUser[] | undefined, signIn: SignIn): 
     throw new DevError("invalid_argument", fill(DEV_TEXTS.usersNotJson, { reason: (e as Error).message }));
   }
   try {
-    return readUsers(value, signIn);
+    return readUsers(value, state);
   } catch (e) {
     throw new DevError("invalid_argument", (e as Error).message);
   }
@@ -245,7 +245,7 @@ export async function createProject(options: ProjectOptions = {}) {
     if (e instanceof SettingsError) throw new DevError("invalid_argument", e.message, 400, "STATE_INVALID");
     throw e;
   }
-  const users = state.signIn === null ? [] : loadUsers(dir, options.users, state.signIn);
+  const users = state.signIn === null ? [] : loadUsers(dir, options.users, state);
   const core = await loadCore();
   const bytes = utf8(source);
   if (bytes > core.LIMITS.sourceMaxBytes) {
@@ -287,20 +287,19 @@ export async function createProject(options: ProjectOptions = {}) {
   let runs: Run[] = [];
   const page = (): Json => ({ type: kind, id: "localdev01", url: pageUrl });
   const guestJson = (w: { id: string | null; signedIn: boolean }): Json => ({ id: w.id, signedIn: w.signedIn, role: null });
-  // A role missing from signIn.roles counts as none.
-  const personNamed = (name: string, role: string | null): Person => ({ id: `u_${hex16(name)}`, name, role: role !== null && state.signIn?.roles.includes(role) ? role : null });
+  const personWith = (user: User, role: string | null): Person => personOf(user, state.signIn as SignIn, role);
   // The role without the handler: the author's for a listed user, `newRole` for one who joins alone.
   const givenRole = (u: User): string | null => (u.listed ? u.role : (state.signIn?.newRole ?? null));
   const person = (w: Who | null): Person | null => {
     const row = w?.user ? store.users.get(w.name) : undefined;
     const user = users.find((u) => u.name === w?.name);
-    return row === undefined || user === undefined ? null : personNamed(user.name, row.role === undefined ? givenRole(user) : row.role);
+    return row === undefined || user === undefined ? null : personWith(user, row.role === undefined ? givenRole(user) : row.role);
   };
   // On a `signIn` page `signedIn` is true only for a user of the page (server LambdaEventJson.Visitor).
   const visitorJson = (w: Who): Json => {
     if (state.signIn === null) return guestJson(w);
     const p = person(w);
-    return { id: w.id, signedIn: p !== null, user: p?.id ?? null, role: p?.role ?? null, name: p?.name ?? null };
+    return { id: w.id, signedIn: p !== null, user: p?.id ?? null, role: p?.grants.role ?? null, nickname: p?.nickname ?? null };
   };
   const userNamed = (name: string): User => {
     if (state.signIn === null) throw new DevError("invalid_argument", DEV_TEXTS.noSignIn, 400, "STATE_INVALID");
@@ -388,8 +387,8 @@ export async function createProject(options: ProjectOptions = {}) {
   // onSignIn answer (server LambdaSignIn): undefined = the role stays, a role or null = set or cleared; all else closes the sign-in.
   const askSignIn = async (user: User, w: Who, joined: boolean): Promise<string | null | undefined> => {
     if (share(joined ? w : null) !== null) throw signInClosed();
-    const known = personNamed(user.name, person(w)?.role ?? (joined ? null : givenRole(user)));
-    const visitor = { id: joined ? w.id : null, signedIn: true, user: joined || user.listed ? known.id : null, role: known.role, name: known.name };
+    const known = personWith(user, person(w)?.grants.role ?? (joined ? null : givenRole(user)));
+    const visitor = { id: joined ? w.id : null, signedIn: true, user: joined || user.listed ? known.id : null, role: known.grants.role ?? null, nickname: known.nickname };
     const r = await run("sign_in", "onSignIn", { type: "sign_in", page: page(), visitor });
     try {
       return signInAnswer(r);
@@ -411,7 +410,9 @@ export async function createProject(options: ProjectOptions = {}) {
         throw refusal("STATE_SIGN_IN_REFUSED", text);
       }
       const { role } = answer;
-      if (keys.length === 1 && (role === null || (typeof role === "string" && state.signIn?.roles.includes(role)))) return role;
+      if (keys.length === 1 && role === null) return null;
+      const given = keys.length === 1 ? roleText(role) : null;
+      if (given !== null) return given;
     }
     r.outcome = "threw";
     r.result = null;
