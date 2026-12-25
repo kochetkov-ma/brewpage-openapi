@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/server";
 import ts from "typescript";
 import { factAnswer, factText } from "../src/agent-answers.js";
+import { noticeInTools } from "../src/compact/guidance.js";
 import { createServer } from "../src/tools.js";
 
 const HTTP_ENTRY = fileURLToPath(new URL("../dist/http.js", import.meta.url));
@@ -247,21 +248,26 @@ test("every text in the source states facts for Claude and Meta", () => {
   assert.deepEqual(served.filter(({ shown, again }) => again !== shown).map(({ at, shown, again }) => ({ at, shown, again })), [], "the plain form is stable");
 });
 
+/** The rest of a choice whose first half, the condition, was cut. */
+const HALF = /(?:^|\. )(?:Else|Or|Otherwise|Without one)\b(?!,)/;
+
 test("wording of the BrewPage API states facts for Claude and Meta", () => {
   // GIVEN the messages and notices of the BrewPage API that answers pass on, `X1` for a filled-in value.
   const messages = readFileSync(new URL("./fixtures/backend-messages.txt", import.meta.url), "utf8").trim().split("\n");
-  // WHEN each comes back as an error and as a notice.
+  // WHEN each comes back as an error and as a notice, also with the tool names of either catalog.
   const served = messages.map((message) => {
     const body = JSON.stringify({ code: "X", message });
     const shown = JSON.parse(factAnswer({ isError: true, content: [{ type: "text", text: `Failed to publish (400): ${body}` }] }).content[0].text.slice("Failed to publish (400): ".length)).message;
-    return { message, shown, notice: factAnswer({ content: [{ type: "text", text: `Notice (x-y): ${message}` }] }).content[0].text };
+    const notices = [message, noticeInTools(message, "compact"), noticeInTools(message, "legacy")]
+      .map((line) => factAnswer({ content: [{ type: "text", text: `Notice (x-y): ${line}` }] }).content[0].text.slice("Notice (x-y): ".length));
+    return { message, shown, notices };
   });
-  // THEN what went wrong stays, and nothing instructs the model.
-  assert.deepEqual(served.filter(({ shown, notice }) => !shown || instructs(shown) || instructs(notice.slice("Notice (x-y): ".length))), [], "a passed-on message instructs the model or says nothing");
+  // THEN what went wrong stays, no step stands without its condition, and nothing instructs the model.
+  assert.deepEqual(served.filter(({ shown, notices }) => !shown || [shown, ...notices].some((line) => instructs(line) || HALF.test(line))), [], "a passed-on message instructs the model, says half or nothing");
 });
 
 /** [answer as other clients read it, the same answer for Claude and Meta] */
-const SIGN_IN_ANSWERS = [
+const KEPT_ANSWERS = [
   ["Complete disconnect_page_sign_in in your signed-in BrewPage profile at https://account.brewpage.app/account.",
     "The action disconnect_page_sign_in happens in the signed-in BrewPage profile at https://account.brewpage.app/account."],
   ["BrewPage did not confirm the change. Read account(action=page_sign_ins) before deciding whether to request it again.",
@@ -278,14 +284,24 @@ const SIGN_IN_ANSWERS = [
     "This list already has visitors' entries, so more people can't be allowed to read it. The wider version needs a new list name."],
   ["List grades keeps who can read it (visitor entries exist); use a new list name to let more people read.",
     "List grades keeps who can read it (visitor entries exist); a list for more readers needs a new list name."],
+  ["The request has a mistake: send grants or blocked in users[0]. Nothing was changed.",
+    "The request has a mistake; accepted: grants or blocked in users[0]. Nothing was changed."],
+  ["The entry name has a mistake: use 1-128 letters, digits, '.', - or _, not starting with _. Nothing was changed.",
+    "The entry name has a mistake; accepted: 1-128 letters, digits, '.', - or _, not starting with _. Nothing was changed."],
+  ["Rename needs a free profile. Without one: change the page's <title> and update it with PUT /api/html/quiet-word/DEMO123456. Or add the page's owner token to a free profile at https://account.brewpage.app/tokens (Add existing token), then rename.",
+    "Rename needs a free profile. Without one, an update of the page with a new <title> changes it. The page's owner token is added to a free profile at https://account.brewpage.app/tokens under \"Add existing token\"."],
+  ["Rename needs a free profile. Without one: change the entry page's <title> and upload the site again with PUT /api/sites/quiet-word/DEMO123456. Or add the site's owner token to a free profile at https://account.brewpage.app/tokens (Add existing token), then rename.",
+    "Rename needs a free profile. Without one, an update of the site with a new <title> changes it. The site's owner token is added to a free profile at https://account.brewpage.app/tokens under \"Add existing token\"."],
+  ["Bytes are not text (NUL or control bytes). Save text as UTF-8 or UTF-16 with a BOM; upload binaries under their real type.",
+    "Bytes are not text (NUL or control bytes). Text needs to be UTF-8 or UTF-16 with a BOM; a binary needs its real type."],
 ] as const;
 
-test("refusals about visitor sign-in keep the way out for Claude and Meta", () => {
+test("refusals keep their reason and the way out for Claude and Meta", () => {
   // GIVEN each refusal as other clients read it.
   // WHEN it is served to a link-only agent.
-  const served = SIGN_IN_ANSWERS.map(([text]) => [text, factAnswer({ isError: true, content: [{ type: "text", text }] }).content[0].text]);
+  const served = KEPT_ANSWERS.map(([text]) => [text, factAnswer({ isError: true, content: [{ type: "text", text }] }).content[0].text]);
   // THEN the way out stays, as a fact.
-  assert.deepEqual(served, SIGN_IN_ANSWERS.map((row) => [...row]), "a sign-in refusal loses its way out");
+  assert.deepEqual(served, KEPT_ANSWERS.map((row) => [...row]), "a refusal loses its reason or its way out");
 });
 
 const MANAGE = `https://brewpage.app/manage/html/quiet-word/${ID}#k=bpm_${"a".repeat(32)}`;
@@ -435,8 +451,12 @@ const TOOL_NOTICES = [
     ["sign-in-needs-profile", "Visitor sign-in was not turned on or changed. ", "Send the same publish or setting again with the X-Owner-Token header set to the token the user gave you (or your own), if it belongs to a BrewPage profile.",
       "Send the same publish or setting again with ownerToken set to the token the user gave you (or your own), if it belongs to a BrewPage profile.",
       "Send the same publish or setting again with ownerToken set to the token the user gave you (or your own), if it belongs to a BrewPage profile.", "It needs a token of the BrewPage profile that holds the page, such as one the user gave."],
-    ["state-users-kept", "This page keeps its user list: it has people and other pages share it.", ' To start a new one, send your whole state with signIn.users "own" to PATCH /api/{ns}/{id}/state.',
+    ["sign-in-users-kept", "This page keeps its user list: it has people and other pages share it.", ' To start a new one, send your whole state with signIn.users "own" to PATCH /api/{ns}/{id}/state.',
       ' To start a new one, send your whole state with signIn.users "own" to publication_settings.', ' To start a new one, send your whole state with signIn.users "own" to configure_page_data.', ""],
+    ["sign-in-users-kept", "This page already has a user list with people. ", 'If other pages share it, send your whole state with signIn.users "own" to PATCH /api/{ns}/{id}/state first; else delete its people first. Or keep the list.',
+      'If other pages share it, send your whole state with signIn.users "own" to publication_settings first; else delete its people first. Or keep the list.',
+      'If other pages share it, send your whole state with signIn.users "own" to configure_page_data first; else delete its people first. Or keep the list.',
+      'A list other pages share is left with signIn.users "own" in `state`; a list of this page alone ends once its people are deleted.'],
     ["lambda-needs-profile", "Server code needs ", "your free BrewPage profile: send X-Owner-Token with a token of the profile that publishes this page (or publish signed in), so `lambda` was not saved.",
       "your free BrewPage profile: send ownerToken with a token of the profile that publishes this page (or publish signed in), so `lambda` was not saved.",
       "your free BrewPage profile: send ownerToken with a token of the profile that publishes this page (or publish signed in), so `lambda` was not saved.",
