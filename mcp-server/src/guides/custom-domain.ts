@@ -8,21 +8,21 @@ export const DOMAIN_STATUSES: Record<string, string> = {
 };
 /** Custom-domain problems and fixes: the "Problems (`problem`) and the fix:" table of the same section; rows with a <placeholder> key left out. */
 export const DOMAIN_PROBLEMS: Record<string, string> = {
-  "DOMAIN_NOT_REGISTERED": "the domain does not exist yet: register it with a domain registrar, then create the records",
+  "DOMAIN_NOT_REGISTERED": "the domain does not exist yet: register it with a registrar, then create the records",
   "TXT_MISSING": "create the TXT record of `records[]`",
   "TXT_WRONG": "a `bp-verify=` TXT record has another value: replace it with the one in `records[]`",
   "ROUTING_MISSING": "create the CNAME record (apex: the A or ALIAS record)",
   "ROUTING_WRONG": "the name points elsewhere: replace its A or CNAME record (Cloudflare: DNS only)",
   "FOREIGN_AAAA": "delete the AAAA record listed in `records[]`",
   "CAA_BLOCKS": "add the CAA record listed in `records[]`",
-  "DOMAIN_TAKEN": "this hostname is not available: use another hostname or write to info@brewpage.app",
+  "DOMAIN_TAKEN": "this hostname is not available: use another or write to info@brewpage.app",
   "QUEUE_FULL": "DNS records are right, verification waits its turn: nothing to do",
   "CERT_PENDING": "HTTPS certificate on its way: nothing to do",
   "CERT_FAILED": "the certificate could not be issued: check the DNS records, then check again",
-  "DNS_LOST": "DNS records stayed broken past `graceEndsAt`, so the domain was disconnected: restore them, then check again",
-  "CHECK_PAUSED": "left from an earlier pause: automatic checks have resumed, nothing to do",
+  "DNS_LOST": "DNS records stayed broken past `graceEndsAt`, domain disconnected: restore them, then check again",
+  "CHECK_PAUSED": "an earlier pause: checks have resumed, nothing to do",
   "RESOLVER_UNAVAILABLE": "DNS did not answer: retried automatically",
-  "PUBLICATION_GONE": "the publication is gone: connect the custom domain to another one",
+  "PUBLICATION_GONE": "the publication is gone: connect the domain to another one",
 };
 /** Compact owner recipe from "### Connect a domain with MCP". */
 export const DOMAIN_MCP_GUIDE = [
