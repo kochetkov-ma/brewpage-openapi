@@ -203,7 +203,7 @@ if (photos.files) {
 
 ## Visitor sign-in
 
-Does it matter who somebody is (names you can trust, roles, only invited people)? Publish the page with `signIn` in its `state`: people sign in with their BrewPage account, and BrewPage shows the sign-in line by itself. Otherwise a typed name is enough; anybody can type any name. Own entries on another device need no `signIn`.
+Does it matter who somebody is (the same person each time, roles, only invited people)? Publish the page with `signIn` in its `state`: people sign in with their BrewPage account, and BrewPage shows the sign-in line by itself. Otherwise a typed name is enough; anybody can type any name. Own entries on another device need no `signIn`.
 
 ```ts
 state.onRole(() => show(state.user ? state.user.nickname : "guest"));   // now and on every change
@@ -231,6 +231,8 @@ await state.users.remove(id);
 ```
 
 Anybody else gets `not_owner`. A save the person's role does not allow is refused with `role_required`, one without a sign-in with `account_required`. Hiding a button protects nothing: put `read` and `write` on the list in `state.json`. Try it on your machine: [Visitor sign-in locally](#visitor-sign-in-locally).
+
+In the owner's `list({ all: true })` on such a page `entry.user` is the `state.user.id` of the person who saved the entry, `null` when nobody signed in did.
 
 ## Errors
 
@@ -318,7 +320,7 @@ Without the file there are Ann and Ben with the first two roles of your lists, a
 import { createDev } from "brewpage-data/dev";
 
 const dev = await createDev({ dir: "./site" });
-await dev.signIn("Ann");                       // the person as state.user, or a DevError: sign_in_refused, unavailable
+await dev.signIn("Ann");                       // the person as state.user, or a DevError: sign_in_refused, unavailable, error (no required email, serverCode STATE_CONSENT_REQUIRED)
 await dev.entry("grades", { mark: "a" });      // as Ann
 await dev.as({ user: "Guest" }).call("report");
 await dev.signIn("owner");                     // you, signed in on your page: state.users works

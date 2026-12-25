@@ -160,6 +160,19 @@ test('GIVEN the SDK surface copy WHEN the package types are read THEN every obje
   assert.deepStrictEqual(actual, expected, 'src/types.ts drifted from test/fixtures/sdk-surface.json: update the types');
 });
 
+// The surface copy has no shape of an entry: the server writes it.
+test('GIVEN an entry WHEN its type is read THEN it names the visitor and, on a signIn page, the person', () => {
+  // GIVEN
+  const label = 'string | null | undefined';
+  const expected = { key: 'string', id: 'string', value: 'T', version: 'number', mine: 'boolean', createdAt: 'string', updatedAt: 'string', visitor: label, user: label };
+
+  // WHEN
+  const actual = Object.fromEntries(checker.getPropertiesOfType(typeOf('Doc')).map((s) => [s.name, checker.typeToString(checker.getTypeOfSymbol(s))]));
+
+  // THEN
+  assert.deepStrictEqual(actual, expected, 'Doc must hold every field of an entry of the all list');
+});
+
 test('GIVEN the built entries WHEN their text is read THEN each calls the SDK through the literal global chain', () => {
   // GIVEN
   const expected = Object.fromEntries(ENTRIES.map((entry) => [entry, true]));

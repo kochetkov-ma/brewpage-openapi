@@ -57,6 +57,8 @@ export interface Doc<T = unknown> {
   updatedAt: string;
   /** Owner's `all` list only: visitor label, `null` for an author entry. */
   visitor?: string | null;
+  /** Owner's `all` list on a `signIn` page only: `state.user.id` of the person, `null` when nobody signed in saved it. */
+  user?: string | null;
 }
 
 export interface DocMeta {
