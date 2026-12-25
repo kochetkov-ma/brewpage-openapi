@@ -206,7 +206,7 @@ if (photos.files) {
 Does it matter who somebody is (the same person each time, roles, only invited people)? Publish the page with `signIn` in its `state`: people sign in with their BrewPage account, and BrewPage shows the sign-in line by itself. Otherwise a typed name is enough; anybody can type any name. Own entries on another device need no `signIn`.
 
 ```ts
-state.onRole(() => show(state.user ? state.user.nickname : "guest"));   // now and on every change
+state.onRole(() => show(state.user ? state.user.nickname : "guest"));   // now and on every change: read your lists again here
 ```
 
 `state.user` is `null` or a person:
@@ -252,7 +252,7 @@ try {
 
 ## Showing visitor input
 
-Render what visitors saved as text, never as HTML: React, Vue, Svelte and Angular templates do this by default; in plain code use `window.brewpage.text(value)` or `textContent`.
+Render what visitors saved as text, never as HTML: React, Vue, Svelte and Angular templates do this by default; in plain code `append(window.brewpage.text(value))` (a text node) or `textContent = value`.
 
 ## Server code locally
 
@@ -280,7 +280,7 @@ BREWPAGE_OWNER_TOKEN=... npx brewpage-data publish ./site
 | `signIn` key | Values |
 |---|---|
 | `ask` | `email`: `"optional"` or `"required"`; `name`: `"optional"`. Left out = not asked |
-| `who` | `"anyone"` (default) or `"list"`: only people you added |
+| `who` | `"anyone"` (default) or `"list"`: only people you added sign in; guests still read a shared list without `read` |
 | `newRole` | role of people you did not add |
 | `users` | link of another page of yours to share its people, or `"own"`; works on BrewPage only |
 
