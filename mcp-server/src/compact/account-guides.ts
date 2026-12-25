@@ -22,9 +22,8 @@ const SIGN_IN_HOW: Record<CompactContext["transport"], string> = {
   stdio: localSignIn(),
 };
 const NOTIFICATIONS = "/api/profile/notifications";
-const PAGE_SIGN_IN_ACTIONS = ["page_sign_ins", "update_page_sign_in", "disconnect_page_sign_in"] as const;
 const ACCOUNT_ACTIONS = ["status", "tokens", "bind_token", "mint_token", "rename_token", "revoke_token", "revoke_others", "claim", "unclaim",
-  ...PAGE_SIGN_IN_ACTIONS] as const;
+  "page_sign_ins", "update_page_sign_in", "disconnect_page_sign_in"] as const;
 /** Standalone HTTP only: this server's own stored profile token (bind_token is a different backend action). */
 const SELF_HOSTED_ACTIONS = [...ACCOUNT_ACTIONS, "sign_in", "sign_out"] as const;
 type AccountAction = typeof SELF_HOSTED_ACTIONS[number];
