@@ -1602,7 +1602,7 @@ test("GET /metrics counts guided calls apart and labels the new failure reasons"
 });
 
 /** sha256 of every served instructions text and tools/list below. 3.16.0 moved it: the page sign-in actions of `account`, people of a page by `grants`, `signIn` texts. */
-const CATALOG_DIGEST_3_16_0 = "101230426130eb18a9e7aa1403baf72c082f0cad81aeb01aa318dc3618fce0b6";
+const CATALOG_DIGEST_3_16_0 = "eeedd0def088c20ee3eda803878652488c7118fcaf95c28fa97fe03dfe2eac71";
 
 test("instructions and tools/list stay byte-identical to 3.16.0 for every catalog, address and caller", { timeout: 30_000 }, async (t) => {
   // GIVEN the hosted entry with Anthropic egress and a bridge that verifies one grant, plus the stdio server in process.

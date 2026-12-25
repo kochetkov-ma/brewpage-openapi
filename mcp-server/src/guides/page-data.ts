@@ -28,10 +28,11 @@ export const PAGE_DATA_GUIDE = [
   "  List names: a-z0-9_-, letter first, <=32 chars. A private list never turns shared: new name.",
   "  Beyond list rules (check a save or sign-in, act after a save, take a slot once): server code lambda.js",
   "  (Brew Lambda, needs a profile; npx brewpage-data@0.4.0 dev): get_guide topic=lambda",
-  "3) Sign-in and roles (publish with a profile token): state {\"signIn\":{\"roles\":[\"teacher\",\"student\"],\"newRole\":\"student\"},\"collections\":{",
-  "  \"tasks\":{\"mode\":\"shared\",\"write\":[\"teacher\"],\"read\":[\"teacher\",\"student\"]},\"homework\":{\"mode\":\"shared\",\"write\":[\"student\"],\"read\":[\"teacher\"]}}}",
-  "  read needs \"mode\":\"shared\"; others get own entries. newRole: people you did not add; add teachers by email in Manage > Users; \"who\":\"list\" = only people there.",
-  "  Sign in shows by itself; badge hidden: own button, s.signIn(). s.user = {id, name}|null (names repeat: use id). s.onRole(redraw) runs now, on change; s.role =",
+  "3) Does it matter who it is (roles, invited people, other devices)? signIn (profile token), s.user. Else a typed name is enough (guest book).",
+  "  state {\"signIn\":{\"ask\":{\"email\":\"optional\"},\"newRole\":\"student\"},\"collections\":{\"work\":{\"mode\":\"shared\",\"write\":[\"student\"],\"read\":[\"teacher\"]}}}",
+  "  Roles: any text. read needs \"mode\":\"shared\"; others get their own. newRole: the uninvited; invite by email: Manage > Users; \"who\":\"list\" = only they.",
+  "  ask: email \"optional\"|\"required\", name \"optional\"; people tick it.",
+  "  Sign in shows by itself; badge hidden: own button, s.signIn(). s.user = {id, nickname, grants:{role?}, email?, firstName?, lastName?}|null (use id). s.onRole(redraw): now, on change; s.role =",
   "  \"visitor\" (signed out), \"user\" (no role), a role or \"owner\" (owner gear; c.list({all: true}) = all entries, paged; c.removeById(d.id)).",
   "  HTML is public: private text goes in a list with read.",
   "4) Test locally: from disk or http(s)://localhost, 127.0.0.1, [::1], *.localhost: bp.state() = local preview, s.local === true,",
@@ -54,7 +55,7 @@ export const PAGE_DATA_MCP_GUIDE = [
   "Send `state` with `publish` or `update_publication`. Settings alone: `publication_settings`",
   "merges `state`. Read entries, totals or files with `read_page_data`; write author entries",
   "with `write_page_data`. Use `delete_page_data` with one explicit selector.",
-  "People of a `signIn` page: `users:true`, `users:[{email, role}]`, `userId` on these three.",
+  "People of a `signIn` page: `users:true`, `users:[{email, grants:{role}}]`, `userId` on these three.",
 ].join("\n") + "\n";
 /** The "## Page data" -> "### Framework packages" section of llms-full.txt, heading included. */
 export const PAGE_DATA_PACKAGES_GUIDE = [

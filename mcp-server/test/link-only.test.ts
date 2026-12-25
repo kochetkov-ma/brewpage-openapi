@@ -192,7 +192,7 @@ test("Claude and Meta alone are served plain-fact texts that say a page without 
 const SRC = fileURLToPath(new URL("../src/", import.meta.url));
 /** No answer for Claude and Meta: documentation, their own texts, start-up, metrics, the stdio sign-in and the self-hosted copy. */
 const NOT_ANSWERS = /^(?:guides\/|native\/|agent-|index|metrics|standalone-)/;
-const SELF_HOSTED = /This self-hosted|sign_in|sign_out|BREWPAGE_|self-hosted|Sign-in by link|sign-in link|signed in with a stored|no access token|this server's settings|Signed (?:in|out)|type the code|Alternative without this server/;
+const SELF_HOSTED = /This self-hosted|\bsign_in\b|\bsign_out\b|BREWPAGE_|self-hosted|Sign-in by link|sign-in link|signed in with a stored|no access token|this server's settings|Signed (?:in|out)|type the code|Alternative without this server/;
 /** Declarations with a list test of their own, and calls whose text is an operation name or part of another text. */
 const LISTED = /^(?:description|title|instructions)$|GUIDE|INSTRUCTIONS|DESCRIPTION|SCHEMA|_TEXTS?$|ARGUMENT$|SENTENCE|STATUS_TEXT|NO_PROOF_NO_CALL|^NAMESPACE_|[iI]nstructions$/;
 const NO_TEXT_OF_ITS_OWN = /(?:\.describe|^described|RegExp|toolMeta|NeedsProfile|domainAmbiguous|DOMException|withGuideReference)$/;
@@ -258,6 +258,28 @@ test("wording of the BrewPage API states facts for Claude and Meta", () => {
   });
   // THEN what went wrong stays, and nothing instructs the model.
   assert.deepEqual(served.filter(({ shown, notice }) => !shown || instructs(shown) || instructs(notice.slice("Notice (x-y): ".length))), [], "a passed-on message instructs the model or says nothing");
+});
+
+/** [answer as other clients read it, the same answer for Claude and Meta] */
+const SIGN_IN_ANSWERS = [
+  ["Complete disconnect_page_sign_in in your signed-in BrewPage profile at https://account.brewpage.app/account.",
+    "The action disconnect_page_sign_in happens in the signed-in BrewPage profile at https://account.brewpage.app/account."],
+  ["BrewPage did not confirm the change. Read account(action=page_sign_ins) before deciding whether to request it again.",
+    "BrewPage did not confirm the change, so it may or may not have happened; the list of page sign-ins shows which."],
+  ["Next: The page requires the email, so nothing changed. Only disconnect_page_sign_in stops sharing it; ask the user first.",
+    "The page requires the email, so nothing changed. Only disconnecting from the page stops sharing it, and that is the user's decision."],
+  ["The request has a mistake: a person who never signed in can't be blocked. Delete the invitation instead. Nothing was changed.",
+    "The request has a mistake: a person who never signed in can't be blocked. A deleted invitation has the same effect. Nothing was changed."],
+  ['This page already has a user list with people. If other pages share it, send your whole state with signIn.users "own" to PATCH /api/{ns}/{id}/state first; else delete its people first. Or keep the list.',
+    'This page already has a user list with people. A list other pages share is left with signIn.users "own" in `state`; a list of this page alone ends once its people are deleted.'],
+] as const;
+
+test("refusals about visitor sign-in keep the way out for Claude and Meta", () => {
+  // GIVEN each refusal as other clients read it.
+  // WHEN it is served to a link-only agent.
+  const served = SIGN_IN_ANSWERS.map(([text]) => [text, factAnswer({ isError: true, content: [{ type: "text", text }] }).content[0].text]);
+  // THEN the way out stays, as a fact.
+  assert.deepEqual(served, SIGN_IN_ANSWERS.map((row) => [...row]), "a sign-in refusal loses its way out");
 });
 
 const MANAGE = `https://brewpage.app/manage/html/quiet-word/${ID}#k=bpm_${"a".repeat(32)}`;
@@ -346,8 +368,8 @@ test("every answer states facts for Claude and Meta and stays as it was for ever
   assert.deepEqual({ wrong, guided: guidedByOutcome }, { wrong: [], guided: { none: 1752, not_found: 81, owner_proof_needed: 136 } },
     "an answer instructs the model, is empty or differs between the two agents");
   // THEN every other client gets its pinned bytes; a text changed for all clients on purpose moves this digest.
-  // 3.15.0: moved by header names that became tool fields in refusals, the longer list of backend messages, the notices of a Page data list and tool names in notices.
-  assert.equal(others.digest("hex"), "c6690555c1bf9dcce2f48684efe11cf25b24a023061ae3e639adbc7d1565fc41", "answers of other clients are unchanged");
+  // 3.15.0: moved by header names that became tool fields in refusals, the longer list of backend messages, the notices of a Page data list and tool names in notices; 3.16.0: sign-in texts.
+  assert.equal(others.digest("hex"), "df7a82139623a3d40e0590a33e5e08dcba55cdec869ee7390e3eb5e5fea0e3ce", "answers of other clients are unchanged");
 });
 
 test("a refusal names tool fields, never HTTP headers, for every client", { timeout: 60_000 }, async (t) => {

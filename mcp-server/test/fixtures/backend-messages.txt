@@ -294,3 +294,8 @@ X1 links to X1 files this site does not hold: X1, X1, X1 and X1 more. Send the s
 Page data is off on this page, so visitors cannot save entries. Turn it on with PATCH /api/X1/X1/state.
 List 'X1' is not declared on this page. The page declares no lists.
 List 'X1' is not declared on this page. Declared lists: X1, X1.
+This page needs your agreement to share what it asks for.
+This user list is full (10,000 people).
+Managing users needs the BrewPage profile that holds this page. Sign in or use its profile token.
+This page already has a user list with people. If other pages share it, send your whole state with signIn.users "own" to PATCH /api/{ns}/{id}/state first; else delete its people first. Or keep the list.
+The request has a mistake: a person who never signed in can't be blocked. Delete the invitation instead. Nothing was changed.
