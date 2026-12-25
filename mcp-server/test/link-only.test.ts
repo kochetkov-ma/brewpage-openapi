@@ -154,7 +154,7 @@ const textsOf = (tools: Array<{ name: string; description: string; inputSchema: 
     ...Object.entries(inputSchema.properties ?? {}).map(([field, schema]) => [`${name}.${field}`, schema.description ?? ""] as const)]);
 /** Wording that tells the model what to do or sends it elsewhere; quoted examples and user values are no wording of ours. */
 const VERBS = "(?:ask|buy|call|check|choose|connect|copy|create|do|don't|enter|give|include|keep|leave|look|make|never|omit|open|pass|paste|pick|press|provide|publish|put|re-check|read|reconnect|remove|repeat|" +
-  "replace|restore|retry|save|see|select|send|share|shrink|sign|split|stop|submit|supply|switch|tell|treat|try|turn|use|wait|write)\\b(?![-'(=]| (?:of|needs?|cannot|looks)\\b)|(?:request|set|update|upload) (?:a|it|its|one|the|this|your)\\b";
+  "replace|restore|retry|save|see|select|send|share|shrink|sign|split|stop|submit|supply|switch|tell|treat|try|turn|use|wait|write)\\b(?![-'(=]|\\.[a-z]| (?:of|needs?|cannot|looks|holds)\\b)|(?:request|set|update|upload) (?:a|it|its|one|the|this|your)\\b";
 const INSTRUCTS = new RegExp("get_guide|\\bllms|\\bunsure\\b|\\bmust\\b|\\bshould\\b|ask the user|tell (?:the user|them)|give the user|only when the user|\\bread \\S+ first|" +
   `\\buse (?:a |an |the |[a-z]+_)|(?:^|[.;:!?] |, (?:then|or|and|but) |\\bthen |\\band )(?:do not|don't)\\b|(?:^|[.;:!?] |, (?:then|or|and|but) |\\bthen |^to [^,.;:]+, )(?:${VERBS})`, "i");
 const NAMES_TOOL = /\b(?:bind|check|configure|create|delete|get|list|mint|publish|read|remove|search|set|sign|update|write)_[a-z_]+\b|\bpublication_settings\b|\b(?:account|domains|notifications)\(action/;
@@ -250,6 +250,17 @@ test("every text in the source states facts for Claude and Meta", () => {
 
 /** The rest of a choice whose first half, the condition, was cut. */
 const HALF = /(?:^|\. )(?:Else|Or|Otherwise|Without one)\b(?!,)/;
+/** What is wrong with a setting or request, or what became of the setting. */
+const REASON = /^The .+? has a mistake: (.+) Nothing was changed\.$|^(?:Setting |`).+?; (.+)$/;
+const wordsOf = (text: string) => text.toLowerCase().match(/\w+/g) ?? [];
+/** No word that only the reason holds is left in [shown]. */
+function losesReason(message: string, shown: string): boolean {
+  const [, mistake, outcome] = REASON.exec(message) ?? [];
+  const reason = mistake ?? outcome;
+  if (reason === undefined) return false;
+  const rest = wordsOf(message.replace(reason, ""));
+  return !wordsOf(reason).some((word) => !rest.includes(word) && wordsOf(shown).includes(word));
+}
 
 test("wording of the BrewPage API states facts for Claude and Meta", () => {
   // GIVEN the messages and notices of the BrewPage API that answers pass on, `X1` for a filled-in value.
@@ -264,6 +275,7 @@ test("wording of the BrewPage API states facts for Claude and Meta", () => {
   });
   // THEN what went wrong stays, no step stands without its condition, and nothing instructs the model.
   assert.deepEqual(served.filter(({ shown, notices }) => !shown || [shown, ...notices].some((line) => instructs(line) || HALF.test(line))), [], "a passed-on message instructs the model, says half or nothing");
+  assert.deepEqual(served.filter(({ message, shown }) => losesReason(message, shown)).map(({ message, shown }) => ({ message, shown })), [], "a refused setting or request loses its reason or its outcome");
 });
 
 /** [answer as other clients read it, the same answer for Claude and Meta] */
@@ -294,6 +306,19 @@ const KEPT_ANSWERS = [
     "Rename needs a free profile. Without one, an update of the site with a new <title> changes it. The site's owner token is added to a free profile at https://account.brewpage.app/tokens under \"Add existing token\"."],
   ["Bytes are not text (NUL or control bytes). Save text as UTF-8 or UTF-16 with a BOM; upload binaries under their real type.",
     "Bytes are not text (NUL or control bytes). Text needs to be UTF-8 or UTF-16 with a BOM; a binary needs its real type."],
+  ['The data settings has a mistake: write "author" of list menu needs mode "shared". Nothing was changed.',
+    'The data settings has a mistake: list menu with write "author" needs mode "shared". Nothing was changed.'],
+  ['Setting write of list menu must be "visitors", "author" or "accounts"; read as [], nobody but the author.',
+    'Setting write of list menu needs to be "visitors", "author" or "accounts"; taken as [], nobody but the author.'],
+  ["This entry changed since you read it. Read it again, then save.",
+    "This entry changed since you read it. Accepted: a save with its current version."],
+  ["Sign in to BrewPage to save here.", "Saving here needs a BrewPage sign-in."],
+  ["You have reached what one visitor can save here. Remove an older entry of yours to make room.",
+    "You have reached what one visitor can save here. A deleted older entry makes room."],
+  ["Managing users needs the BrewPage profile that holds this page. Sign in or use its profile token.",
+    "Managing users needs the BrewPage profile that holds this page. It works signed in there or with its profile token."],
+  ["onSignIn is saved but does not run: this page has no sign-in. Turn it on with `signIn` in `state`.",
+    "onSignIn is saved but does not run: this page has no sign-in. `signIn` in `state` turns it on."],
 ] as const;
 
 test("refusals keep their reason and the way out for Claude and Meta", () => {
@@ -349,7 +374,8 @@ const CODES = { 400: ["INVALID_HOSTNAME", "DOMAIN_NOT_REGISTERED", "STATE_TOO_LA
 
 test("every answer states facts for Claude and Meta and stays as it was for everybody else", { timeout: 240_000 }, async (t) => {
   // GIVEN a backend that accepts with every notice, or refuses with each code, passing on its own wording.
-  const passedOn = readFileSync(new URL("./fixtures/backend-messages.txt", import.meta.url), "utf8").trim().split("\n").filter(instructs);
+  // The first 276 instructing lines: a line added below them leaves the digest of other clients alone.
+  const passedOn = readFileSync(new URL("./fixtures/backend-messages.txt", import.meta.url), "utf8").trim().split("\n").filter(instructs).slice(0, 276);
   const replies: Reply[] = [{ status: 200, body: { ...ACCEPTED, notices: NOTICES.map((code, index) => ({ code, message: passedOn[index] })) } }, ...Object.entries(CODES).flatMap(([status, codes]) => codes.map((code, index) => ({
     status: Number(status), headers: { "Retry-After": "60" }, body: { code, message: passedOn[(Number(status) + index * 7) % passedOn.length], reason: "PASSWORD", limit: 5, resourceUrl: "/api/json/quiet-word/DEMO123456" } })))];
   let reply: Reply;

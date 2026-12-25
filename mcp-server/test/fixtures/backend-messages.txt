@@ -315,3 +315,78 @@ The request has a mistake: users[X1].email is the page owner's own address. Noth
 The request has a mistake: the page's owner has every right here and can't be changed. Nothing was changed.
 The request has a mistake: the page's owner can't be deleted. Nothing was changed.
 The request has a mistake: nickname must be 1 to 40 characters and not look like a random one. Nothing was changed.
+The data settings has a mistake: write "author" of list X1 needs mode "shared". Nothing was changed.
+The data settings has a mistake: read of list X1 needs mode "shared". Nothing was changed.
+The data settings has a mistake: read of list X1 needs signIn. Nothing was changed.
+The data settings has a mistake: write of list X1 needs signIn. Nothing was changed.
+The data settings has a mistake: they are larger than 16 KB. Nothing was changed.
+The data settings has a mistake: a number in them is too long or a value is nested too deep. Nothing was changed.
+The data settings has a mistake: they must be a JSON object. Nothing was changed.
+The data settings has a mistake: they hold more than one JSON value. Nothing was changed.
+The data settings has a mistake: they are not valid JSON. Nothing was changed.
+The data settings has a mistake: they declare more than 32 lists. Nothing was changed.
+The data settings has a mistake: accountOffer must be true or false. Nothing was changed.
+The data settings has a mistake: the list name _storage is reserved. Nothing was changed.
+The data settings has a mistake: a choice of list X1 holds a \u0000 or an unpaired surrogate. Nothing was changed.
+The data settings has a mistake: the choice "other" of list X1 is reserved. Nothing was changed.
+The data settings has a mistake: choices.X1 of list X1 allows at most 32 values. Nothing was changed.
+The data settings has a mistake: list X1 allows at most 4 choices fields. Nothing was changed.
+The data settings has a mistake: a setting name holds a \u0000 or an unpaired surrogate. Nothing was changed.
+Setting signIn must be an object, true, false or null; left as it was.
+Setting signIn.who must be "anyone" or "list"; read as "list".
+Setting signIn.users must be a page link or "own"; dropped.
+Setting signIn.ask must be an object; dropped, nothing is asked.
+Setting signIn.ask.email must be "optional" or "required"; dropped, it is not asked.
+Setting signIn.ask.name must be "optional"; dropped, it is not asked.
+Setting signIn.ask.name must be "optional"; read as "optional".
+Setting write of list X1 must be a list of up to 8 roles, each 1 to 40 characters, no control characters, not owner, user or visitor; read as [], nobody but the author.
+Setting write of list X1 must be "visitors", "author" or "accounts"; read as [], nobody but the author.
+Setting read of list X1 must be "everyone", "accounts" or a list of up to 8 roles, each 1 to 40 characters, no control characters, not owner, user or visitor; read as [], nobody but the author.
+Setting write of list X1 needs signIn; kept as sent, it lets nobody in until then.
+Setting read of list X1 needs mode "shared"; dropped, the list stays private.
+`state` was a JSON string; its text was read as the settings object.
+`state` value "X1" read as {}: page data on with default settings.
+`state` settings read from the inner `X1` object.
+Unknown `state` key X1 ignored.
+X1 more unknown `state` keys ignored.
+X1 more `state` values read in their closest valid form.
+`X1` value "X1" read as true.
+`collections.X1` value true read as {}.
+`collections.X1` value "X1" read as {"mode":"shared"}.
+`collections` list of names read as lists with default settings.
+`X1.choices.X1` value X1 read as the text "X1".
+Limit X1 set to X1, the highest allowed.
+Limit X1 set to X1, the lowest allowed.
+The request has a mistake: share must be an object. Nothing was changed.
+The request has a mistake: share holds a key this page does not ask for. Nothing was changed.
+The request has a mistake: share.email must be the address the screen offered. Nothing was changed.
+The request has a mistake: share.name must be an object with firstName and lastName. Nothing was changed.
+The request has a mistake: share.name needs a first or last name. Nothing was changed.
+The request has a mistake: share.name.firstName must be a text of up to 64 characters. Nothing was changed.
+The request has a mistake: q is longer than 100 characters. Nothing was changed.
+The request has a mistake: q must be text. Nothing was changed.
+The request has a mistake: role must be owner, user or a role of 1 to 40 characters, no control characters, not owner, user or visitor. Nothing was changed.
+The request has a mistake: users[X1].email is not an email address. Nothing was changed.
+The request has a mistake: blocked in users[X1] must be true or false. Nothing was changed.
+The request has a mistake: users[X1] must be an object. Nothing was changed.
+The request has a mistake: the body takes only grants and blocked. Nothing was changed.
+The request has a mistake: it is not valid JSON. Nothing was changed.
+The request has a mistake: send users with 1 to 100 people. Nothing was changed.
+The request has a mistake: the cursor is not valid. Nothing was changed.
+Saving is not available on this page right now.
+Page data can be used only from the page itself.
+Not found in this list.
+Only the page's author can change this list.
+There is no room to save more on this page.
+This is too big to save in one entry. Make it shorter.
+Only the page's owner can do this.
+Sign in to BrewPage to save here.
+This list does not take files.
+This kind of file can't be uploaded to this list.
+This file is too big to upload here.
+This file can't be uploaded here.
+This page could not accept that right now. Please try again.
+The author of this page has not given you access.
+Your role can't change this list.
+You have reached what one visitor can save here. Remove an older entry of yours to make room.
+You have reached what one visitor can save here. Remove an older file of yours to make room.
