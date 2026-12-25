@@ -298,4 +298,19 @@ This page needs your agreement to share what it asks for.
 This user list is full (10,000 people).
 Managing users needs the BrewPage profile that holds this page. Sign in or use its profile token.
 This page already has a user list with people. If other pages share it, send your whole state with signIn.users "own" to PATCH /api/{ns}/{id}/state first; else delete its people first. Or keep the list.
-The request has a mistake: a person who never signed in can't be blocked. Delete the invitation instead. Nothing was changed.
+The request has a mistake: an invited person who never signed in can't be blocked. Delete the invitation instead. Nothing was changed.
+This list already has visitors' entries, so more people can't be allowed to read it. Use a new list name for the wider version.
+List X1 keeps who can read it (visitor entries exist); use a new list name to let more people read.
+Publish the page with a token of your profile, then send the setting again.
+The page in signIn.users is not a page of yours with visitor sign-in. This page keeps the list of people it had, or gets a new one.
+This page keeps its user list: it has people and other pages share it. To start a new one, send your whole state with signIn.users "own" to PATCH /api/{ns}/{id}/state.
+onSignIn is saved but does not run: this page has no sign-in. Turn it on with `signIn` in `state`.
+Setting signIn.newRole must be a role of 1 to 40 characters, no control characters, not owner, user or visitor; dropped.
+Setting read of list X1 needs signIn; kept as sent, it lets nobody in until then.
+The data settings has a mistake: signIn.ask.name must be "optional". Nothing was changed.
+The request has a mistake: send grants or blocked in users[X1]. Nothing was changed.
+The request has a mistake: grants.role must be null or a role of 1 to 40 characters, no control characters, not owner, user or visitor. Nothing was changed.
+The request has a mistake: users[X1].email is the page owner's own address. Nothing was changed.
+The request has a mistake: the page's owner has every right here and can't be changed. Nothing was changed.
+The request has a mistake: the page's owner can't be deleted. Nothing was changed.
+The request has a mistake: nickname must be 1 to 40 characters and not look like a random one. Nothing was changed.

@@ -268,10 +268,16 @@ const SIGN_IN_ANSWERS = [
     "BrewPage did not confirm the change, so it may or may not have happened; the list of page sign-ins shows which."],
   ["Next: The page requires the email, so nothing changed. Only disconnect_page_sign_in stops sharing it; ask the user first.",
     "The page requires the email, so nothing changed. Only disconnecting from the page stops sharing it, and that is the user's decision."],
-  ["The request has a mistake: a person who never signed in can't be blocked. Delete the invitation instead. Nothing was changed.",
-    "The request has a mistake: a person who never signed in can't be blocked. A deleted invitation has the same effect. Nothing was changed."],
+  ["The request has a mistake: an invited person who never signed in can't be blocked. Delete the invitation instead. Nothing was changed.",
+    "The request has a mistake: an invited person who never signed in can't be blocked. A deleted invitation has the same effect. Nothing was changed."],
   ['This page already has a user list with people. If other pages share it, send your whole state with signIn.users "own" to PATCH /api/{ns}/{id}/state first; else delete its people first. Or keep the list.',
     'This page already has a user list with people. A list other pages share is left with signIn.users "own" in `state`; a list of this page alone ends once its people are deleted.'],
+  ["Publish the page with a token of your profile, then send the setting again.",
+    "The `signIn` setting was not changed: it needs a token of the profile that holds the page."],
+  ["This list already has visitors' entries, so more people can't be allowed to read it. Use a new list name for the wider version.",
+    "This list already has visitors' entries, so more people can't be allowed to read it. The wider version needs a new list name."],
+  ["List grades keeps who can read it (visitor entries exist); use a new list name to let more people read.",
+    "List grades keeps who can read it (visitor entries exist); a list for more readers needs a new list name."],
 ] as const;
 
 test("refusals about visitor sign-in keep the way out for Claude and Meta", () => {
@@ -369,7 +375,7 @@ test("every answer states facts for Claude and Meta and stays as it was for ever
     "an answer instructs the model, is empty or differs between the two agents");
   // THEN every other client gets its pinned bytes; a text changed for all clients on purpose moves this digest.
   // 3.15.0: moved by header names that became tool fields in refusals, the longer list of backend messages, the notices of a Page data list and tool names in notices; 3.16.0: sign-in texts.
-  assert.equal(others.digest("hex"), "df7a82139623a3d40e0590a33e5e08dcba55cdec869ee7390e3eb5e5fea0e3ce", "answers of other clients are unchanged");
+  assert.equal(others.digest("hex"), "92a0286b887d0c1df7420cfeb29a432a9cc69f3410e74162e9dc33b1bf1667d3", "answers of other clients are unchanged");
 });
 
 test("a refusal names tool fields, never HTTP headers, for every client", { timeout: 60_000 }, async (t) => {
