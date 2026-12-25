@@ -85,7 +85,7 @@ claude mcp add --transport http brewpage --scope user https://brewpage.app/mcp
   "mcpServers": {
     "brewpage": {
       "command": "npx",
-      "args": ["-y", "brewpage-mcp@3.14.0"]
+      "args": ["-y", "brewpage-mcp@3.15.0"]
     }
   }
 }
