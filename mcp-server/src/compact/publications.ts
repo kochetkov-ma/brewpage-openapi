@@ -9,7 +9,7 @@ import { bridgeFile, siteFiles, type SiteFile } from "./site-files.js";
 import { KV_NAMESPACE_NEEDED, ttlAlias } from "./target-tolerance.js";
 import { ID_OR_REF_TEXT, linkConflict, linkKindConflict, NAMESPACE_TEXT, OWNER_PROOF_NEEDED, ownerLink, PASSWORD_ASK, READ_MISS, readerLink, readMiss, resolveLink, statusReason, TARGET_NEXT, unprovedLink,
   type ResolvedLink } from "./links.js";
-import { LINK_NAME_KINDS, linkNameNeedsProfile } from "./settings-domains.js";
+import { LINK_NAME_KINDS, linkNameNeedsProfile, openLists } from "./settings-domains.js";
 
 const NAMESPACES = /^[a-z0-9-]{1,32}$/;
 /** Fields `publish` takes with kind=secret; `url` only to refuse it by name. */
@@ -53,9 +53,10 @@ const materialFields = {
   tags: z.array(z.string()).optional().describe("Tags. Updates accept tags only on HTML and sites"),
   state: z.record(z.string(), z.json()).nullable().optional()
     .describe("Page data settings for HTML-format pages and sites: {} enables with defaults; " +
-      "{\"collections\":{\"answers\":{\"mode\":\"private\"}}} names lists (private or shared); null disables on update. Where it matters who somebody is (the same person each time, roles, only invited people), not in a guest book with typed names: visitor sign-in, in a BrewPage profile, roles any text: " +
+      "{\"collections\":{\"answers\":{\"mode\":\"private\"}}} names lists (private or shared); order \"index\" is empty unless the list has \"index\":\"score\", a number field; null disables on update. " +
+      "Where it matters who somebody is (the same person each time, roles, only invited people), not for typed names in a guest book: visitor sign-in, in a BrewPage profile, roles any text: " +
       "{\"signIn\":{\"ask\":{\"email\":\"optional\"},\"newRole\":\"student\"},\"collections\":{\"homework\":{\"mode\":\"shared\",\"write\":[\"student\"],\"read\":[\"teacher\"]}}}. " +
-      "Only invited people: add \"who\":\"list\" to signIn, else anyone gets in as newRole. Read get_guide topic=page-data first"),
+      "Only invited people sign in: \"who\":\"list\" in signIn, else anyone, as newRole; guests still read the HTML and a shared list without \"read\". Read get_guide topic=page-data first"),
   lambda: z.string().nullable().optional().describe("Server code for HTML-format pages and sites: the text of lambda.js, at most 32 KiB, " +
     "with a BrewPage profile; never a site file. null removes it on update. Read get_guide topic=lambda first"),
 };
@@ -400,7 +401,11 @@ function receipt(ctx: CompactContext, operation: Operation, kind: PublicationKin
   const storedAsSent = isOwner && data.contentDropped !== true && !notices.some(({ code }) => NOT_STORED_AS_SENT.test(String(code)));
   const unnamed = given && storedAsSent ? titleNotice(kind, given, data) : undefined;
   if (unnamed) both(unnamed);
-  if (pageDataApplied) both(`Page data: ${state === null ? "off; saved entries kept" : "on"}.`);
+  if (pageDataApplied) {
+    both(`Page data: ${state === null ? "off; saved entries kept" : "on"}.`);
+    // An update merges: only a create's `state` is the whole configuration.
+    if (operation === "publish") openLists(state).forEach(both);
+  }
   else if (pageDataBlocked) both("BrewPage reported that Page data is unavailable for this publication.");
   else if (pageDataRequested) both(data.stateApplied === false ? "BrewPage did not apply the requested Page data change."
     : `BrewPage did not confirm the requested Page data change. Next: read_page_data with the returned private manageUrl alone, or selected owner proof and {kind:"${actualKind}",namespace:"${data.namespace}",id:"${data.id}"}; omit collection to confirm configuration. Unconfirmed does not mean off. Do not repeat create or settings writes.`);

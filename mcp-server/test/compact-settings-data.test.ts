@@ -625,6 +625,33 @@ test("Visitor sign-in settings reach publish and the Page data merge as written"
   assert.deepEqual(operations, [["publish", state], ["merge_page_data", state], ["merge_page_data", { signIn: null }]], "Sign-in settings must not be cut or renamed");
 });
 
+test("A page for invited people says which shared lists guests still read", async (t) => {
+  // GIVEN sign-in for the list only or for anyone, and shared lists with and without readers
+  const lists = { family: { mode: "shared" }, news: { mode: "shared", read: "everyone" }, plans: { mode: "shared", read: ["parent"] }, notes: { mode: "private" } };
+  const said = 'Guests can read every entry of family, news: "who":"list" limits who signs in, "read" of a list who reads it.';
+  const rows = [
+    { name: "invited people", state: { signIn: { who: "list" }, collections: lists }, line: [said] },
+    { name: "every list has readers", state: { signIn: { who: "list" }, collections: { plans: lists.plans, notes: lists.notes } }, line: [] },
+    { name: "anyone signs in", state: { signIn: {}, collections: lists }, line: [] },
+  ];
+  await Promise.all(rows.map((row) => t.test(row.name, async (t) => {
+    const applied = [{ field: "state", result: { declared: true, config: row.state } }];
+    const bridge: ServerOptions["bridge"] = async (operation) => bridgeAnswer(operation === "publish" ? { ...address, kind: "html", link: "https://brewpage.app/public/" + id, stateApplied: true }
+      : operation === "merge_page_data" ? applied[0].result : { applied });
+    // WHEN it is published, and set later with an owner token alone, with another setting, and by the connected account
+    const signed = { fetch: fixture().fetch, authority: "account" as const, bridge };
+    const answers = [
+      await call(t, "publish", { content: "<p>Family</p>", state: row.state }, signed),
+      await call(t, "publication_settings", { ...target, state: row.state }, { fetch: fixture().fetch, bridge }),
+      await call(t, "publication_settings", { ...target, listed: false, state: row.state }, { fetch: fixture(Response.json({ listed: false })).fetch, bridge }),
+      await call(t, "publication_settings", { kind: "html", ...address, state: row.state }, signed),
+    ];
+    // THEN each receipt has the line once, or none where nothing is open
+    assert.deepEqual(answers.map(({ isError, content }) => ({ isError, line: content[0].text.split("\n").filter((line: string) => line.startsWith("Guests can read")) })),
+      answers.map(() => ({ isError: undefined, line: row.line })), "The receipt should name exactly the lists guests read");
+  })));
+});
+
 const pageLink = "https://c7k2v9m4t8.brewpage.app/";
 const resolveUrl = `/api/links/resolve?${new URLSearchParams({ url: pageLink })}`;
 const resolved = () => Response.json({ kind: "html", namespace: "public", id, link: pageLink, passwordRequired: false, path: null });

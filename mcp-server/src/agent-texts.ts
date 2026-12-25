@@ -4,9 +4,11 @@ import type { CompactToolName } from "./compact/context.js";
 /** Texts served to Claude and Meta only: what each tool does, with no instruction to the model and no pointer to another tool. */
 interface ToolTexts { description?: string; fields?: Record<string, string> }
 
-const PAGE_SCRIPT = "The page loads <script src=\"https://brewpage.app/js/state.js\"></script> before its own code; `const s = await bp.state()` " +
-  "gives the saving object (null where saving is unavailable), `s.col(\"answers\")` one list with add(value), set(key, value), get(key), " +
-  "list({order, limit}) -> [{key, id, value}] and stats({countBy}) -> {count, by}. An event handler that awaits bp.state() itself saves the first click too. " +
+const PAGE_SCRIPT = "The page has <meta name=\"viewport\" content=\"width=device-width\"> and, before its own code, <script src=\"https://brewpage.app/js/state.js\"></script>; " +
+  "`const s = await bp.state()` gives the saving object (null: no saving here), `s.col(\"answers\")` one list with add(value), set(key, value), get(key), " +
+  "list({order, limit}) -> [{key, id, value}], limit up to 100, and stats({countBy}) -> {count, by}. A handler that awaits bp.state() itself saves the first click too. " +
+  "`s.onRole(fn)` runs fn now and after each sign-in or sign-out: a list read in fn needs no reload. bp.text(value) is a node for append(), not for textContent. " +
+  "s.signIn() works only in a tap. Bare ids name and status are window's own; document.getElementById finds the element. " +
   "Key \"me\" is one entry per visitor. ";
 const LISTS = "A private list shows each visitor only their own entries; mode shared shows all entries to everyone";
 
@@ -40,10 +42,11 @@ const PAGE_FIELDS = { ...OWNER_FIELDS, id: "Publication id as printed in a recei
 
 const STATE = "Page data settings of an HTML page or site, sent with its content: {} gives private lists; {\"collections\":{\"answers\":{\"mode\":\"private\"}}} names them. " +
   `${LISTS}; "choices":{"choice":["a","b"]} gives totals per value; "files":true takes uploads: f = await s.col("photos").upload(file) returns {id, url}, kept in an entry as f.url. ` +
-  "Visitor sign-in, on a page in a BrewPage profile, is for pages where it matters who somebody is (the same person each time, roles, only invited people); a guest book with typed names works without it: " +
+  "Visitor sign-in, on a page in a BrewPage profile, is for where it matters who somebody is (the same person each time, roles, only invited people), not for typed names in a guest book: " +
   "{\"signIn\":{\"ask\":{\"email\":\"optional\"},\"newRole\":\"student\"}}. In ask, email is optional or required, name optional; each visitor decides what to share. " +
-  "newRole: people who join on their own; \"who\":\"list\": only invited people, else anyone gets in as newRole. " +
-  "A shared list then takes roles, any text, in \"write\" and \"read\" (who sees all entries): [\"teacher\"]. " +
+  "newRole: people who join on their own; \"who\":\"list\": only invited people sign in, else anyone, as newRole. " +
+  "A shared list then takes roles, any text, in \"write\" and \"read\" (who sees all entries): [\"teacher\"]; without \"read\" guests see them all, also with \"who\":\"list\". " +
+  "The HTML is public too: private text belongs in a list with \"read\". Order \"index\" is empty unless the list has \"index\":\"score\", a number field. " +
   "null turns Page data off on update. ";
 const LAMBDA = "Server code of an HTML page or site: the text of lambda.js, at most 32 KiB; takes a BrewPage profile. One ES module with named exports: " +
   "beforeWrite(event, bp) sees {collection, key, value} before a visitor's save and may return {refuse: \"text\"}; onEntry(event, bp) runs after a save; " +
@@ -81,7 +84,7 @@ const TEXTS: Partial<Record<CompactToolName, ToolTexts>> = {
   update_publication: {
     description: "Replaces the content of an existing publication at the same link; takes owner proof (connected owning account, ownerToken or manageUrl). A site update replaces all its files. " +
       "A file is fetched from a public HTTP(S) URL. KV writes one key. lambda without content or files changes only the server code. A missing publication is not created.",
-    fields: { ...OWNER_FIELDS, ...MATERIAL_FIELDS,
+    fields: { ...OWNER_FIELDS, ...MATERIAL_FIELDS, state: STATE.trim(),
       format: "html, markdown or a code language. Omitted: the saved format stays.",
       entry: "Entry path of a site; required for sites. The current one is entryFile in the receipt." },
   },
@@ -97,7 +100,7 @@ const TEXTS: Partial<Record<CompactToolName, ToolTexts>> = {
       state: "{} turns Page data on, named rules merge (e.g. {\"collections\":{\"answers\":{\"maxDocsPerVisitor\":5}}}), null turns it off and keeps entries. " +
         "A list rule \"write\" says who adds entries: \"author\" the owner, \"accounts\" people signed in to BrewPage. " +
         "\"signIn\" (keys ask, who, newRole, users; {} = defaults) turns on visitor sign-in, for a page in a BrewPage profile, and replaces the earlier signIn as a whole; null turns it off and keeps the people. " +
-        "With it, \"write\" and \"read\" (who sees all entries of a shared list) also take roles, any text: [\"teacher\"].",
+        "With it, \"write\" and \"read\" (who sees all entries of a shared list; absent: guests too) also take roles, any text: [\"teacher\"].",
       lambda: "Server code switches of a page or site: enabled (false: the code is kept and does not run), accountRead (the code reads the owner's other pages; only from the profile that published it); null reports them." },
   },
   delete_publication: {

@@ -226,6 +226,16 @@ export function settingsConfirmed(value: unknown, fields: readonly string[]): bo
   });
 }
 
+/** At most one line: shared lists guests read although only invited people sign in. */
+export function openLists(config: unknown): string[] {
+  const { signIn, collections } = record(config);
+  const open = record(signIn).who !== "list" ? [] : Object.entries(record(collections)).filter(([, rule]) => {
+    const { mode, read = null } = record(rule);
+    return mode === "shared" && (read === null || read === "everyone");
+  }).map(([name]) => name);
+  return open.length ? [`Guests can read every entry of ${open.join(", ")}: "who":"list" limits who signs in, "read" of a list who reads it.`] : [];
+}
+
 async function unsignedSetting(context: CompactContext, target: Target, proof: OwnerProof, changes: Changes, name: SettingName) {
   if (name === "state") {
     const kind = target.kind as "html" | "site";
@@ -270,7 +280,8 @@ function signedSettings(context: CompactContext, answer: ApiAnswer, fields: read
     return context.text(`Management-link reset is pending. Open ${next} in your BrewPage account to confirm it.`);
   }
   if (answer.ok && data.failed == null) return settingsConfirmed(data, fields)
-    ? context.text([JSON.stringify(data), ...(fields.includes("linkName") ? [LINK_NAME_FORWARDS] : [])].join("\n"))
+    ? context.text([JSON.stringify(data), ...openLists(record(record((data.applied as unknown[])[fields.indexOf("state")]).result).config),
+      ...(fields.includes("linkName") ? [LINK_NAME_FORWARDS] : [])].join("\n"))
     : context.text(SETTINGS_OUTCOME_UNKNOWN, true);
   const failed = record(data.failed);
   const interrupted = Array.isArray(data.applied) && data.applied.length > 0 && failed.code === "invalid_token";
@@ -422,9 +433,9 @@ function registerSettings(context: CompactContext) {
         if (step === "state" && steps.length === 1) {
           const mergedState = record(answer.data);
           if (typeof mergedState.declared !== "boolean") return failed("No settings receipt was received. Read the current Page data settings before retrying.");
-          return { ...context.text(`state: ${JSON.stringify(mergedState)}`), structuredContent: { mergedState } };
+          return { ...context.text([`state: ${JSON.stringify(mergedState)}`, ...openLists(mergedState.config)].join("\n")), structuredContent: { mergedState } };
         }
-        applied.push(`${step}: ${JSON.stringify(answer.data)}`);
+        applied.push(`${step}: ${JSON.stringify(answer.data)}`, ...(step === "state" ? openLists(record(answer.data).config) : []));
       } catch {
         return failed("No result was received. Read the current settings before retrying this step.");
       }
