@@ -232,7 +232,7 @@ await state.users.remove(id);
 
 Anybody else gets `not_owner`. A save the person's role does not allow is refused with `role_required`, one without a sign-in with `account_required`. Hiding a button protects nothing: put `read` and `write` on the list in `state.json`. Try it on your machine: [Visitor sign-in locally](#visitor-sign-in-locally).
 
-In the owner's `list({ all: true })` on such a page `entry.user` is the `state.user.id` of the person who saved the entry, `null` when nobody signed in did.
+In the owner's `list({ all: true })` on such a page `entry.user` is the `state.user.id` of the person who saved the entry, you included when you were signed in on the page. It is `null` for a guest's entry and for one you wrote outside the page, and once the person disconnected or was removed.
 
 ## Errors
 
