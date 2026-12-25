@@ -17,6 +17,8 @@ const RUN_ROWS = CORPUS.rows.filter((row) => row.class !== 'witness');
 const NOT_LOCAL = {
   'S3 files of a list with a read rule open for its readers and their uploader only': 'the local SDK has no visitor files',
 };
+// A row that ends at the CPU cap must not meet the wall limit first on a busy machine.
+const limitsOf = (row) => ((row.runs ?? []).some((run) => run.includes(' cpu LimitError')) ? { entry: { wallMs: 60000 } } : undefined);
 const nameOf = (row) => `${row.id} ${row.name}`;
 
 // Corpus rule `fetch`: *.lambda-test.net answers as the server IT's TLS target; nothing else is stubbed.
@@ -84,7 +86,7 @@ async function step(dev, s, browsers) {
 async function observe(row) {
   let dev;
   try {
-    dev = await createDev({ dir: folder(row), source: source(row), state: row.state ?? {}, users: row.users, fetch: TARGET });
+    dev = await createDev({ dir: folder(row), source: source(row), state: row.state ?? {}, users: row.users, fetch: TARGET, limits: limitsOf(row) });
   } catch (e) {
     if (e?.name !== 'DevError') throw e;
     return { publishError: refusal(e).error };

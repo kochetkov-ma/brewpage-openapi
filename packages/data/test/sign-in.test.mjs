@@ -453,6 +453,7 @@ test('GIVEN the owner signed in WHEN they add, change, block and delete people T
   const helper = kim({ grants: { role: 'Helper' } });
   const steps = {
     add: await users('POST', '', { users: [{ email: ' New@Example.com ', grants: { role: ' Head teacher ' } }, { email: 'person-1@example.com' }] }),
+    keep: await users('POST', '', one({ email: 'new@example.com' })),
     clear: await users('POST', '', one({ email: 'person-1@example.com', grants: {} })),
     grant: await users('PATCH', kimId, { grants: { role: 'Helper' } }),
     granted: await seen(),
@@ -470,6 +471,7 @@ test('GIVEN the owner signed in WHEN they add, change, block and delete people T
   const freshRow = invited(byEmail('new@example.com', 'Head teacher'));
   assert.deepEqual({ ...steps, back: [/^u_[0-9a-f]{16}$/.test(back.id), back.id === U('Kim'), { ...back, id: '' }] }, {
     add: { added: 1, updated: 1, items: [freshRow, rowOfAnn('teacher')] },
+    keep: { added: 0, updated: 1, items: [freshRow] },
     clear: { added: 0, updated: 1, items: [rowOfAnn()] },
     grant: listed(helper, 'active'),
     granted: { role: 'Helper', user: helper },
