@@ -2631,6 +2631,11 @@
             "format": "int32",
             "type": "integer"
           },
+          "maxNewKeysAtOnce": {
+            "description": "New keys one IP can add at once without an account; an account gets more",
+            "format": "int32",
+            "type": "integer"
+          },
           "maxTtlDays": {
             "format": "int32",
             "type": "integer"
@@ -2638,13 +2643,20 @@
           "maxValueBytes": {
             "format": "int64",
             "type": "integer"
+          },
+          "newKeysPerHour": {
+            "description": "New keys one IP can add per hour after that",
+            "format": "int32",
+            "type": "integer"
           }
         },
         "required": [
           "defaultTtlDays",
           "maxKeys",
+          "maxNewKeysAtOnce",
           "maxTtlDays",
-          "maxValueBytes"
+          "maxValueBytes",
+          "newKeysPerHour"
         ],
         "type": "object"
       },
@@ -7222,7 +7234,7 @@
     },
     "termsOfService": "https://brewpage.app/terms",
     "title": "BrewPage API",
-    "version": "2.141.0"
+    "version": "2.143.1"
   },
   "openapi": "3.1.0",
   "paths": {
