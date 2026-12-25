@@ -2,6 +2,7 @@ import { COMPACT_TOOL_NAMES, isClientAbort, type ApiAnswer, type BridgeInputs, t
 import { legacyAccountScopes } from "./legacy-account.js";
 import { DEFAULT_ACCOUNT_ORIGIN, fromAccountLink } from "./account-url.js";
 import { deadlines } from "../deadlines.js";
+import { jsonBody } from "../json-body.js";
 
 export const MCP_PATH = "/mcp";
 /** Same server and tools, 401 until sign-in: some hosts start OAuth only on that answer to the connect. */
@@ -97,7 +98,7 @@ export function createBridge(origin: string, serviceSecret: string | undefined, 
     const headers = new Headers(proof);
     headers.set("X-BP-MCP-Service", serviceSecret);
     if (bearer && !proof) headers.set("Authorization", `Bearer ${bearer}`);
-    if (typeof body === "string") headers.set("Content-Type", "application/json");
+    if (body !== undefined && !(body instanceof FormData)) headers.set("Content-Type", "application/json");
     let response: Response | undefined;
     try {
       response = await fetchBackend(url, { method: "POST", headers, body, redirect: "error", signal });
@@ -135,7 +136,7 @@ export function createBridge(origin: string, serviceSecret: string | undefined, 
     const owner = options && "proof" in options ? options.proof : undefined;
     const proof = owner ? "ownerToken" in owner ? { "X-Owner-Token": owner.ownerToken } : { "X-Manage-Key": owner.manageKey } : undefined;
     if (!bearer && !proof) return { ok: false, status: 401, data: { code: "missing_account_proof" }, headers: new Headers() };
-    return post(`/operations/${operation}`, JSON.stringify(args), proof as Record<string, string> | undefined, signal);
+    return post(`/operations/${operation}`, jsonBody(args), proof as Record<string, string> | undefined, signal);
   };
 
   return {

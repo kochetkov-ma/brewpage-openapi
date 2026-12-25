@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import { OWNER_KEY_HELP } from "../src/compact/guidance.js";
 import { DOMAIN_PROBLEMS, DOMAIN_STATUSES } from "../src/guides/custom-domain.js";
 import { PAGE_DATA_CALLS, PAGE_DATA_GUIDE } from "../src/guides/page-data.js";
 import { TEMPLATES_GUIDE } from "../src/guides/templates.js";
@@ -1231,6 +1232,8 @@ const BADGE_HIDDEN_LIMIT = { status: 409, error: "Conflict", message: BADGE_LIMI
 const NOT_PUBLIC = { status: 409, error: "Conflict", message: "Only a public publication can be made private.", code: "NOT_PUBLIC" };
 const ROTATE_LIMITED = { status: 429, error: "Too Many Requests", message: "Try again later.", code: "ROTATE_LIMITED", retryAfterSeconds: 3600 };
 const WRONG_OWNER = { status: 403, error: "Forbidden", message: "Owner authorization failed", code: "OWNER_AUTHORIZATION_FAILED" };
+const WRONG_OWNER_NEW = { ...WRONG_OWNER, message: `Not the owner: this X-Owner-Token did not create it. ${OWNER_KEY_HELP}` };
+const WRONG_OWNER_SHOWN = { ...WRONG_OWNER, message: "Not the owner: this ownerToken did not create it. Send ownerToken (from the create answer)." };
 const WRONG_OWNER_HINT = "\nNext: Wrong owner token for this publication. Use ownerToken from create.";
 
 for (const scenario of [
@@ -1238,6 +1241,10 @@ for (const scenario of [
     prefix: "Failed to set badge (409): ", tail: `\n${defaultNext(409)}` },
   { tool: "set_badge", args: { ...OWNER_PUBLICATION, hidden: true }, response: WRONG_OWNER, headers: NO_ANSWER_HEADERS,
     prefix: "Failed to set badge (403): ", tail: WRONG_OWNER_HINT },
+  { tool: "set_badge", args: { ...OWNER_PUBLICATION, hidden: true }, response: WRONG_OWNER_NEW, shown: WRONG_OWNER_SHOWN, headers: NO_ANSWER_HEADERS,
+    prefix: "Failed to set badge (403): ", tail: WRONG_OWNER_HINT },
+  { tool: "make_private", args: OWNER_PUBLICATION, response: WRONG_OWNER_NEW, shown: WRONG_OWNER_SHOWN, headers: NO_ANSWER_HEADERS,
+    prefix: "Failed to make private (403): ", tail: WRONG_OWNER_HINT },
   { tool: "make_private", args: { ...OWNER_PUBLICATION, namespace: "my-ns" }, response: NOT_PUBLIC, headers: NO_ANSWER_HEADERS,
     prefix: "Failed to make private (409): ", tail: `\n${defaultNext(409)}` },
   { tool: "make_private", args: OWNER_PUBLICATION, response: ROTATE_LIMITED, headers: { "Retry-After": "3600" },
@@ -1249,7 +1256,7 @@ for (const scenario of [
   { tool: "update_html", args: { namespace: "public", id: "aBcDeFgHiJ", ownerToken: "fixture-owner", content: "<style>.bp-badge{display:none}</style>" },
     response: BADGE_TAMPERING, headers: NO_ANSWER_HEADERS, prefix: "Failed to update HTML (403): ", tail: `\n${defaultNext(403)}` },
 ]) {
-  test(`${scenario.tool} relays ${scenario.response.status} ${scenario.response.code} verbatim`, { timeout: 10_000 }, async (t) => {
+  test(`${scenario.tool} relays ${scenario.response.status} ${scenario.response.code} ${scenario.shown ? "without the management link it does not take" : "verbatim"}`, { timeout: 10_000 }, async (t) => {
     // GIVEN a refusal from the API.
     const f = await fixture(t);
     f.respond(scenario.response.status, scenario.response, scenario.headers);
@@ -1257,7 +1264,7 @@ for (const scenario of [
     const result = await f.call(scenario.tool, scenario.args);
     // THEN the server answer is verbatim, with Retry-After or the wrong-token hint only where they apply, and no retry.
     assert.deepEqual({ isError: result.isError, text: result.content[0].text, requests: f.requests.length },
-      { isError: true, text: noted(scenario.tool, `${scenario.prefix}${JSON.stringify(scenario.response)}${scenario.tail}`), requests: 1 }, "refusal relay is exact");
+      { isError: true, text: noted(scenario.tool, `${scenario.prefix}${JSON.stringify(scenario.shown ?? scenario.response)}${scenario.tail}`), requests: 1 }, "refusal relay is exact");
   });
 }
 

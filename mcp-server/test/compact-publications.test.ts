@@ -5,6 +5,8 @@ import { isDeepStrictEqual } from "node:util";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/server";
 import { createServer, type ServerOptions } from "../src/tools.js";
 import { currentCall } from "../src/compat.js";
+import { jsonBody } from "../src/json-body.js";
+import { multipartBody } from "../src/multipart.js";
 import { createBridge, createStdioBridge, MERGE_UNAVAILABLE } from "../src/compact/auth.js";
 import { KV_NAMESPACE_NEEDED, MANAGE_URL_WINS, NAMESPACE_DEFAULTED } from "../src/compact/target-tolerance.js";
 import { SourceStatus, SourceTooLarge, SourceTooSlow, type ToolAnswer } from "../src/compact/context.js";
@@ -1635,25 +1637,65 @@ test("Site files arrive as the bytes they are, and a broken image publishes noth
   });
 });
 
-test("Base64 full of whitespace is read inside a bounded heap", async (t) => {
+test("Large content is read and sent inside a bounded heap", async (t) => {
   const MIB = 1024 * 1024;
-  const rows = [
-    { name: "a space after every character", unit: "A ", tail: "", expected: { bytes: 6 * MIB } },
-    { name: "a line break after every character", unit: "A\n", tail: "", expected: { bytes: 6 * MIB } },
-    { name: "broken at the end", unit: "A ", tail: "!", expected: { code: "site_file_base64" } },
-  ];
-  for (const { name, unit, tail, expected } of rows) await t.test(name, async () => {
-    // GIVEN a process with less heap than a copy of 16 MiB without its whitespace takes
-    const script = `import { siteFiles } from ${JSON.stringify(new URL("../dist/compact/site-files.js", import.meta.url).href)};
+  const dist = (file: string) => JSON.stringify(new URL(`../dist/${file}`, import.meta.url).href);
+  const reading = (unit: string, tail = "") => `import { siteFiles } from ${dist("compact/site-files.js")};
       const read = siteFiles([{ path: "a.bin", content: ${JSON.stringify(unit)}.repeat(${8 * MIB}) + "${tail}", encoding: "base64" }], "${origin}");
       console.log(JSON.stringify("why" in read ? { code: read.code } : { bytes: read[0].content.length }));`;
+  const rows = [
+    { name: "a space after every character", script: reading("A "), expected: { bytes: 6 * MIB } },
+    { name: "a line break after every character", script: reading("A\n"), expected: { bytes: 6 * MIB } },
+    { name: "broken at the end", script: reading("A ", "!"), expected: { code: "site_file_base64" } },
+    { name: "a page in a request body", script: `import { jsonBody } from ${dist("json-body.js")};
+      console.log(JSON.stringify({ bytes: jsonBody({ content: "\u20ac" + "a".repeat(${24 * MIB}) }).length }));`, expected: { bytes: 24 * MIB + '{"content":"\u20ac"}'.length + 2 } },
+  ];
+  for (const { name, script, expected } of rows) await t.test(name, async () => {
+    // GIVEN a process with less heap than one more copy of the content takes
 
     // WHEN it reads the file, or dies
     const outcome = await new Promise((resolve) => execFile(process.execPath, ["--max-old-space-size=128", "--input-type=module", "-e", script],
       (error, stdout) => resolve(error ? { died: error.signal } : JSON.parse(stdout))));
 
     // THEN it answers
-    assert.deepEqual(outcome, expected, "Whitespace in base64 must not exhaust the heap");
+    assert.deepEqual(outcome, expected, "Large content must fit the heap");
+  });
+});
+
+test("A request body with long content is the same JSON", () => {
+  // GIVEN long strings with every escape, a surrogate pair on each odd offset, and short values between them
+  const value = { content: `x${"\u{1f600}".repeat(70_000)}`, files: [{ path: "a", content: "\"\\\n\u0001\u20ac\ud800".repeat(20_000) }], state: null, left: undefined };
+
+  // WHEN it is written
+  const body = jsonBody(value);
+
+  // THEN the bytes are those of JSON.stringify
+  assert.ok(typeof body !== "string", "Long content goes as bytes");
+  assert.equal(Buffer.from(body).equals(Buffer.from(JSON.stringify(value))), true, "The backend must read the same JSON");
+});
+
+test("A form is written as fetch writes it", async (t) => {
+  const name = "a \"b\"\r\nc\rd\ne %22 \\ \u20ac \u{1f600} \ud800.txt";
+  const rows: Array<{ name: string; entries: Array<[string, string | Blob, string?]> }> = [
+    { name: "no entry", entries: [] },
+    { name: "text with every line break", entries: [["state", "a\nb\rc\r\nd\n\r\u20ac\ud800\u{1f600}"], ["empty", ""]] },
+    { name: "a field name with quotes and line breaks", entries: [[name, "x"], [name, new Blob(["x"]), "x"]] },
+    { name: "a file name with quotes, line breaks and other scripts", entries: [["files", new Blob(["x"], { type: "text/html" }), name], ["paths", name]] },
+    { name: "files without a type, a name or content", entries: [["file", new Blob(["a\nb"]), "a"], ["args", new Blob(["{}"], { type: "Application/JSON" })], ["file", new Blob([]), ""]] },
+    { name: "bytes that are no text", entries: [["file", new Blob([Uint8Array.from({ length: 256 }, (_, byte) => byte)]), "all.bin"]] },
+  ];
+  for (const { name: label, entries } of rows) await t.test(label, async () => {
+    // GIVEN one form
+    const form = new FormData();
+    for (const [field, value, file] of entries) typeof value === "string" ? form.append(field, value) : file === undefined ? form.append(field, value) : form.append(field, value, file);
+    const plain = async (body: FormData | Blob) => {
+      const response = new Response(body);
+      const [type, boundary] = response.headers.get("Content-Type")!.split("; boundary=");
+      return { type, text: Buffer.from(await response.arrayBuffer()).toString("latin1").replaceAll(boundary, "BOUNDARY") };
+    };
+
+    // WHEN it is written here and by fetch THEN only the boundary differs
+    assert.deepEqual(await plain(multipartBody(form)), await plain(form), "BrewPage must read the same fields and files");
   });
 });
 
@@ -1683,6 +1725,10 @@ test("A guessed `ttl` is read with a notice, every other unknown field is refuse
       'Unrecognized key: "secret". Fields of kind=secret: kind, text, ttl, maxViews, title, note, tags, filename, ownerToken, requireAccount') },
     { name: "an unknown field of a KV update", tool: "update_publication", args: { kind: "kv", namespace: "public", id, data: "b" }, expected: invalid("update_publication",
       'Unrecognized key: "data". Fields of kind=kv: link, kind, namespace, id, manageUrl, ownerToken, key, value') },
+    { name: "tags over 1000 entries", args: { content: "x", tags: Array(1_001).fill("a") }, expected: invalid("publish", "tags: Too big: over 1000 entries") },
+    { name: "a site of 1,500 files", args: { kind: "site", files: Array(1_500).fill({ path: "a.html", content: "x" }) },
+      expected: invalid("publish", "files: Too big: expected array to have <=300 items") },
+    { name: "a number out of range", args: { kind: "json", json: { a: (JSON as unknown as { rawJSON(text: string): unknown }).rawJSON("9".repeat(400)) } }, expected: invalid("publish", "json: Invalid input: a number is out of range") },
     { name: "an unknown field of another tool", tool: "write_page_data", args: { entries: [] }, expected: invalid("write_page_data",
       'Unrecognized key: "entries". Fields of write_page_data: link, namespace, id, ownerToken, manageUrl, kind, collection, docs, users') },
   ];

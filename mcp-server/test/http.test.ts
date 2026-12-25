@@ -1,7 +1,7 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { createServer, type IncomingHttpHeaders } from "node:http";
+import { createServer, type IncomingHttpHeaders, type IncomingMessage, type ServerResponse } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
 import { gzipSync } from "node:zlib";
 import { tmpdir } from "node:os";
@@ -49,10 +49,10 @@ const PUBLISH = toolCall("publish_html", { content: "<p>x</p>" });
  * Backend counts open calls; `hold` = answers wait for `backend.release()`; `shared`/`list` = shared-egress CIDRs and list body. */
 async function fixture(t: TestContext, trusted = "127.0.0.1/32",
   { hold = false, shared = "", list = "", gzip = false, redirect = false, metrics = "", body = LIMITS as unknown,
-    catalog = "legacy", bridgeSecret, respond, mode, authToken, ownerToken, nodeOptions }: { hold?: boolean; shared?: string; list?: string; gzip?: boolean; redirect?: boolean;
+    catalog = "legacy", bridgeSecret, respond, mode, authToken, ownerToken, nodeOptions, atStart, apiUrl }: { hold?: boolean; shared?: string; list?: string; gzip?: boolean; redirect?: boolean;
       metrics?: string; body?: unknown; catalog?: string; bridgeSecret?: string;
       respond?: (request: RequestSnapshot) => { status: number; body: unknown }; mode?: string; authToken?: string; ownerToken?: string;
-      nodeOptions?: string } = {}) {
+      nodeOptions?: string; atStart?: (req: IncomingMessage, res: ServerResponse) => void; apiUrl?: string } = {}) {
   const stateDir = mode === "standalone" ? mkdtempSync(join(tmpdir(), "bp-standalone-")) : undefined;
   if (stateDir) t.after(() => rmSync(stateDir, { recursive: true, force: true }));
   const requests: RequestSnapshot[] = [];
@@ -74,6 +74,7 @@ async function fixture(t: TestContext, trusted = "127.0.0.1/32",
       backend.events.emit("change");
     });
     backend.events.emit("change");
+    if (atStart) return atStart(req, res);
     const answer = () => {
       const reply = respond?.(snapshot) ?? { status: 200, body };
       res.writeHead(reply.status, { "Content-Type": "application/json" });
@@ -83,7 +84,7 @@ async function fixture(t: TestContext, trusted = "127.0.0.1/32",
   });
   api.listen(0, "127.0.0.1");
   await once(api, "listening");
-  const backendUrl = `http://127.0.0.1:${(api.address() as { port: number }).port}`;
+  const backendUrl = apiUrl ?? `http://127.0.0.1:${(api.address() as { port: number }).port}`;
   const listUrl = list ? await listServer(t, list, { gzip, redirect }) : undefined;
   const child = spawn(process.execPath, [HTTP_ENTRY], {
     env: { PATH: process.env.PATH, NODE_OPTIONS: nodeOptions, BREWPAGE_BACKEND_URL: backendUrl, BREWPAGE_TRUSTED_PROXY_CIDRS: trusted,
@@ -118,10 +119,14 @@ async function fixture(t: TestContext, trusted = "127.0.0.1/32",
     "HTTP entry announces its port and version once");
   const mcpUrl = `http://127.0.0.1:${listening.port}/mcp`;
   t.after(async () => {
-    child.kill("SIGTERM");
-    await once(child, "exit");
+    const left = child.exitCode ?? child.signalCode;
+    if (left === null) {
+      child.kill("SIGTERM");
+      await once(child, "exit");
+    }
     api.closeAllConnections();
     await new Promise<void>((resolve, reject) => api.close((error) => error ? reject(error) : resolve()));
+    assert.equal(left, null, "The server still runs");
   });
   return {
     requests, backendUrl, mcpUrl, logs, events, port: listening.port, child, backend, until, stateDir,
@@ -550,6 +555,13 @@ for (const scenario of [
   { label: "string body", trusted: "127.0.0.1/32", headers: XFF, method: "POST", body: "\"initialize\"", status: 400, code: -32600, message: "Invalid Request." },
   { label: "batch body", trusted: "127.0.0.1/32", headers: XFF, method: "POST", body: "[]", status: 400, code: -32600, message: "Batch requests are not supported." },
   { label: "malformed JSON", trusted: "127.0.0.1/32", headers: XFF, method: "POST", body: "{", status: 400, code: -32700, message: "Parse error." },
+  { label: "a body over the publishing limit", trusted: "127.0.0.1/32", headers: XFF, method: "POST", body: " ".repeat(28 * MIB + 1), status: 413, code: -32000,
+    message: "The request is over 28 MiB, the limit here. A site also goes as a ZIP: POST https://brewpage.app/api/sites, multipart field `archive` " +
+      "(PUT https://brewpage.app/api/sites/<ns>/<id> to update). A file also goes by its public link, as `url`." },
+  { label: "more values than a JSON document holds", trusted: "127.0.0.1/32", headers: XFF, method: "POST", body: `[${"1,".repeat(600_000)}1]`, status: 413, code: -32000,
+    message: "The JSON of this request has too many values. One JSON document holds up to 1 MiB." },
+  { label: "a handshake over 1,000 values", trusted: "127.0.0.1/32", headers: XFF, method: "POST", status: 400, code: -32600, message: "Invalid Request.", id: 7,
+    body: JSON.stringify({ ...INITIALIZE, id: 7, params: { ...INITIALIZE.params, capabilities: Object.fromEntries(Array.from({ length: 1_001 }, (_, key) => [key, {}])) } }) },
 ]) {
   test(`${scenario.label} is rejected with ${scenario.status}`, { timeout: 15_000 }, async (t) => {
     // GIVEN the HTTP entry with the scenario's proxy trust.
@@ -558,7 +570,7 @@ for (const scenario of [
     const res = await f.post(scenario.headers, scenario.method, scenario.body);
     // THEN it is refused before MCP handling, without a session id or a backend call.
     assert.deepEqual({ status: res.status, body: await res.json(), session: res.headers.get("mcp-session-id"), backend: f.requests.length },
-      { status: scenario.status, body: { jsonrpc: "2.0", error: { code: scenario.code, message: scenario.message }, id: null },
+      { status: scenario.status, body: { jsonrpc: "2.0", error: { code: scenario.code, message: scenario.message }, id: scenario.id ?? null },
         session: null, backend: 0 }, `${scenario.label} answers ${scenario.status}`);
   });
 }
@@ -797,13 +809,14 @@ for (const target of ["http://127.0.0.1:{port}/source-file", "http://169.254.169
 }
 
 for (const scenario of [
-  { label: "standard publish_html", content: "<p>x</p>", cap: 2 },
-  { label: "heavy publish_html", content: "x".repeat(1.5 * MIB), cap: 1 },
+  { label: "standard publish_html", tool: "publish_html", args: { content: "<p>x</p>" }, cap: 2 },
+  { label: "heavy publish_html", tool: "publish_html", args: { content: "x".repeat(1.5 * MIB) }, cap: 1 },
+  { label: "publish_json of many values", tool: "publish_json", args: { json: Array(100_001).fill(1) }, cap: 1 },
 ]) {
   test(`${scenario.label}: slots stay held until the handler settles; disconnect aborts the backend call`, { timeout: 15_000 }, async (t) => {
     // GIVEN a backend that never answers and one client filling its ${scenario.cap} slot(s).
     const f = await fixture(t, "127.0.0.1/32", { hold: true });
-    const call = () => f.raw(rawPost("198.51.100.1", toolCall("publish_html", { content: scenario.content })));
+    const call = () => f.raw(rawPost("198.51.100.1", toolCall(scenario.tool, scenario.args)));
     const held = Array.from({ length: scenario.cap }, call);
     await f.until(() => f.backend.open === scenario.cap);
     // WHEN one more call arrives, then the client disconnects every held call and calls again.
@@ -852,6 +865,49 @@ test("a write burst never holds light slots: another client's tools/list answers
   // THEN it is served from the light pool while the writes wait.
   assert.deepEqual({ status: res.status, tools, backendOpen: f.backend.open }, { status: 200, tools: 25, backendOpen: 8 },
     "queued writes released their light slots");
+});
+
+/** 300 files of 60,000 characters. */
+const LARGE_SITE = toolCall("publish", { kind: "site", files: Array.from({ length: 300 }, (_, at) => ({ path: `${at || "index"}.html`, content: "x".repeat(60_000) })) });
+for (const row of [
+  { label: "an answer", text: 'Failed to publish (413) {"code":"TOO_LARGE","message":"Too large."}', atStart: (req: IncomingMessage, res: ServerResponse) => {
+    req.resume();
+    res.writeHead(413, { "Content-Type": "application/json" }).end('{"code":"TOO_LARGE","message":"Too large."}');
+  } },
+  { label: "a closed connection", text: 'Failed to publish (502) {"code":"WRITE_OUTCOME_UNKNOWN","message":"Check the current publication or owner listing before retrying. BrewPage did not return a write receipt."}', atStart: (req: IncomingMessage) => { req.socket.destroy(); } },
+]) {
+  test(`${row.label} before the end of an upload is told to the client`, { timeout: 15_000 }, async (t) => {
+    // GIVEN an API that does not wait for the whole site
+    const f = await fixture(t, undefined, { catalog: "compact", atStart: row.atStart });
+
+    // WHEN the site is sent, then the tools are listed
+    const result = (await (await f.post({ "X-Forwarded-For": "203.0.113.9" }, "POST", LARGE_SITE)).json()).result;
+    const after = await f.post({ "X-Forwarded-For": "203.0.113.9" }, "POST", TOOLS_LIST);
+
+    // THEN the call names the failure and the next one is answered
+    assert.deepEqual({ isError: result.isError, text: result.content[0].text.split("\n")[0], after: after.status },
+      { isError: true, text: row.text, after: 200 }, "The failure is named and the next call is answered");
+  });
+}
+
+test("a cancelled upload gives its slot back", { timeout: 15_000 }, async (t) => {
+  // GIVEN an API that does not answer
+  const silent = createTcpServer().listen(0, "127.0.0.1");
+  t.after(() => silent.close());
+  await once(silent, "listening");
+  const f = await fixture(t, undefined, { catalog: "compact", apiUrl: `https://127.0.0.1:${(silent.address() as { port: number }).port}` });
+
+  // WHEN it is cancelled
+  const { socket } = f.raw(rawPost("203.0.113.9", LARGE_SITE));
+  const [dialled] = await once(silent, "connection") as [Socket];
+  t.after(() => dialled.destroy());
+  dialled.on("error", () => {});
+  socket.destroy();
+  await f.until(() => f.logs.length === 1);
+
+  // THEN the next call is answered
+  const after = await f.post({ "X-Forwarded-For": "203.0.113.9" }, "POST", TOOLS_LIST);
+  assert.equal(after.status, 200, "The next call is answered");
 });
 
 test("a client that leaves while queued for a slot never reaches the backend", { timeout: 15_000 }, async (t) => {

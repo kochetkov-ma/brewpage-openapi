@@ -328,6 +328,7 @@ export const SENTENCES: Sentences = [
   ["Rate limited. Retry after %1 s.", "Rate limited for another %1 s."],
   ["Not found or expired. Publish a new copy with POST %1.", "Not found or expired."],
   ["Not the owner: send the X-Owner-Token used to create it.", "Not the owner: accepted is the owner token of its create."],
+  ["Send ownerToken (from the create answer).", "Accepted: ownerToken from the create answer."],
   ["Send X-Owner-Token (ownerToken from the create answer) or X-Manage-Key (the part after #k= in manageUrl). Have neither? Ask the user for the management link.",
     "Accepted: ownerToken from the create answer, or manageUrl. The user may have the management link."],
   ["Password missing or wrong: send it as X-Password.", "The password is missing or wrong; it belongs in `password`."],

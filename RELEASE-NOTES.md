@@ -9,8 +9,16 @@
 - Fewer repeated calls: when your AI app uses a wrong field name, the answer lists the fields that fit.
 - When your AI app sends a management link in the wrong field, the answer names the right one instead of asking you for the link again.
 - A page link sent together with its kind works.
+- The request size matches the publishing limit: up to 28 MiB in one call. Above it the answer names the ZIP upload.
 - When a list of saved visitor entries is empty because Page data is off or the page has no such list, your AI app now sees that reason.
 - The 13 tools keep their names, and existing calls work as before.
+
+## API contract 2.141.0 — 2026-12-24
+
+- Synced from the integration-tested contract of brewpage-app release v2.141.0 (source `74d917c1891de85aeec02e1b6a11d5035c3e4021`), clean tree. 89 paths and 122 operations, Page data host 17 operations, both unchanged.
+- The owner's list of saved visitor entries says why it may be empty: optional `notices` with `state-off` (Page data is off) or `state-list-not-declared` (the page has no such list).
+- Refusals name the way on: owner calls name the headers that carry the owner token or the management key, a page with a password names `X-Password`, and the hourly update limit names the page. Status and `code` stay the same.
+- Creating or updating a site can return the notice `site-files-missing`: the entry page links to files that were not sent.
 
 ## MCP 3.14.0 — Pages with visitor sign-in, users and roles
 

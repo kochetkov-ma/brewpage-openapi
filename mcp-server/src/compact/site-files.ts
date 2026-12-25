@@ -13,7 +13,7 @@ const PLAIN_TEXT = /^(?:utf-?8|text)$/;
 /** No text file holds these, and JSON writes each as six characters: such a file stays bytes. */
 const CONTROL = /[\x00-\x07\x0b\x0e-\x1f]/;
 
-/** Bytes of standard or URL-safe base64, whitespace allowed; undefined = no base64. Checked in place: a copy without the whitespace can exhaust the heap. */
+/** Bytes of standard or URL-safe base64, whitespace allowed; undefined = no base64. Checked in place, without a copy. */
 function fromBase64(text: string): Buffer<ArrayBuffer> | undefined {
   if (/[^A-Za-z0-9+/_=\s-]/.test(text)) return;
   let digits = 0;
@@ -40,10 +40,12 @@ function isImage(bytes: Buffer): boolean {
 export function siteFiles(sent: readonly SentSiteFile[], apiOrigin: string): SiteFile[] | Refusal {
   const files: SiteFile[] = [];
   for (const { path, content, encoding } of sent) {
+    // BrewPage takes no path over 380 characters: a longer one is named by its start.
+    const shown = JSON.stringify(path.slice(0, 380));
     const named = encoding?.trim().toLowerCase();
     const declared = named === "base64";
     if (named && !declared && !PLAIN_TEXT.test(named)) {
-      return { why: `\`encoding\` of the site file ${JSON.stringify(path)} is unknown.`, next: 'Send "encoding":"base64", or no `encoding` for text.',
+      return { why: `\`encoding\` of the site file ${shown} is unknown.`, next: 'Send "encoding":"base64", or no `encoding` for text.',
         code: "site_file_encoding" };
     }
     const text = content.trim();
@@ -55,8 +57,8 @@ export function siteFiles(sent: readonly SentSiteFile[], apiOrigin: string): Sit
     }
     const bytes = fromBase64(text.replace(BASE64_URI, ""));
     if (!bytes || image && !isImage(bytes) || svg && !/<svg[\s>]/i.test(bytes.toString("latin1"))) {
-      return { why: `The site file ${JSON.stringify(path)} is ${image || svg ? "not an image" : "not valid base64"}, so nothing was published or changed.`,
-        next: `Send that file as {"path":${JSON.stringify(path)},"content":"<base64 of the file>","encoding":"base64"}, or send the whole folder as a ZIP: ` +
+      return { why: `The site file ${shown} is ${image || svg ? "not an image" : "not valid base64"}, so nothing was published or changed.`,
+        next: `Send that file as {"path":${shown},"content":"<base64 of the file>","encoding":"base64"}, or send the whole folder as a ZIP: ` +
           `POST ${apiOrigin}/api/sites, multipart field \`archive\` (PUT ${apiOrigin}/api/sites/<ns>/<id> to update).`,
         code: image || svg ? "site_image_broken" : "site_file_base64" };
     }

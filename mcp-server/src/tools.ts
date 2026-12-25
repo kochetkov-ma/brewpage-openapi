@@ -7,7 +7,9 @@ import { AGENT_INSTRUCTIONS, agentTool } from "./agent-texts.js";
 import { linkOnlyPlan, type LinkOnlyAgent } from "./agents.js";
 import { RETIRED_ARGUMENT, RETIRED_TOOLS, retiredNote } from "./compat.js";
 import { connectionRequired, localSignIn, toolAuthority, type Bridge } from "./compact/auth.js";
-import { fixableMiss, listNoticeLines, notDone, notDoneOrFailed, noticeInTools, refusalInFields } from "./compact/guidance.js";
+import { fixableMiss, listNoticeLines, notDone, notDoneOrFailed, noticeInTools, OWNER_KEY_HELP, refusalInFields } from "./compact/guidance.js";
+import { holdsInfinity, jsonBody } from "./json-body.js";
+import { fetchApi } from "./multipart.js";
 import { bridgeOutcomeUnknown, COMPACT_TOOL_NAMES, isClientAbort, isTimeout, sourceRefusal, SourceStatus, SourceTooLarge, SourceTooSlow, type CompactContext, type CompactToolName, type FailureDetail, type FailureReason, type Refusal as CompactRefusal, type Scope, type SelfHostedAccount, type Target, type ToolAnswer, type ToolShape, type ToolSpec } from "./compact/context.js";
 import { registerAccountGuides, selfHostedSignInHint } from "./compact/account-guides.js";
 import { ACCOUNT_LINK_NEEDS_ACCOUNT, DEFAULT_ACCOUNT_ORIGIN, fromAccountLink } from "./compact/account-url.js";
@@ -651,6 +653,10 @@ function ownerNext(operation: string, status: number, data: unknown, fromEnv: bo
   return hints.length ? hints.join(" ") : undefined;
 }
 
+/** The API's answer without its step about a management link, which these tools do not take. */
+const tokenOnly = (data: unknown): unknown => JSON.parse(JSON.stringify(data ?? null)
+  .replaceAll(OWNER_KEY_HELP, "Send ownerToken (from the create answer)."));
+
 /** Hint line of a 409 on a frozen old publication, else none. */
 function oldReadOnlyHint(status: number, data: unknown, operation: string): string[] {
   if (status !== 409 || (data as { code?: unknown } | null)?.code !== OLD_READ_ONLY_CODE) return [];
@@ -903,6 +909,15 @@ function failedNames(issues: ReadonlyArray<SchemaIssue>, declared: readonly stri
   return [...new Set(names)].sort().join(",");
 }
 
+const LONGEST_LIST = 1_000;
+/** Longest list any tool takes, a site's `files` at their own limit; `json` is the publisher's own data. */
+const overlongLists = (value: unknown) => !isPlainObject(value) ? [] : Object.entries(value)
+  .filter(([key, item]) => key !== "json" && Array.isArray(item) && item.length > LONGEST_LIST)
+  .map(([key]) => ({ message: key === "files" ? "Too big: expected array to have <=300 items" : `Too big: over ${LONGEST_LIST} entries`, path: [key] }));
+/** Arguments with a number no JSON document can hold. */
+const endlessNumbers = (value: unknown) => !isPlainObject(value) ? [] : Object.keys(value)
+  .filter((key) => holdsInfinity(value[key])).map((key) => ({ message: "Invalid input: a number is out of range", path: [key] }));
+
 /** Validator of today with a lean advertised schema: `tools/list` shows the diet, `tools/call` meets every rule; `onIssues` sees each refused input. */
 function advertised<Args>(validator: z.ZodType<Args>, hidden: ReadonlyArray<string>, legacy: boolean,
   onIssues?: (value: unknown, issues: ReadonlyArray<SchemaIssue>) => void): StandardSchemaWithJSON<Args, Args> {
@@ -923,7 +938,9 @@ function advertised<Args>(validator: z.ZodType<Args>, hidden: ReadonlyArray<stri
       version: 1,
       vendor: standard.vendor,
       validate: (value) => {
-        const outcome = standard.validate(value);
+        // The former tools take such a number as null.
+        const refused = [...overlongLists(value), ...(legacy ? [] : endlessNumbers(value))];
+        const outcome: ReturnType<typeof standard.validate> = refused.length ? { issues: refused } : standard.validate(value);
         return (outcome instanceof Promise ? outcome.then(seen(value)) : seen(value)(outcome)) as ReturnType<StandardSchemaWithJSON<Args, Args>["~standard"]["validate"]>;
       },
       jsonSchema: {
@@ -963,7 +980,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
   const publicOrigin = options.publicOrigin ?? baseUrl;
   const contentHost = new URL(publicOrigin).host;
   const accountOrigin = new URL(options.accountOrigin ?? DEFAULT_ACCOUNT_ORIGIN).origin;
-  const apiFetch = options.fetch ?? fetch;
+  const apiFetch = options.fetch ?? fetchApi;
   const catalog = profile.tools ? "legacy" : options.catalog ?? "compact";
   const signInHint = options.selfHosted ? selfHostedSignInHint(options.selfHosted.gated, catalog === "compact") : undefined;
   const authority = options.authority ?? "unsigned";
@@ -1182,7 +1199,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
   }
 
   function ownerFailure(operation: string, status: number, data: unknown, fromEnv: boolean, headers?: Headers, extraHints: string[] = []): ToolAnswer {
-    return failure(operation, status, data, ownerNext(operation, status, data, fromEnv, extraHints, tokenSent), headers);
+    return failure(operation, status, tokenOnly(data), ownerNext(operation, status, data, fromEnv, extraHints, tokenSent), headers);
   }
 
   function pageDataFailure(operation: string, status: number, data: unknown, viaManageUrl: boolean, headers?: Headers, batchLines: string[] = []): ToolAnswer {
@@ -1256,7 +1273,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
         "Content-Type": "application/json",
         ...headers,
       },
-      body: (compact ? body !== undefined : !!body) ? JSON.stringify(body) : undefined,
+      body: (compact ? body !== undefined : !!body) ? jsonBody(body) : undefined,
       ...(compact ? { redirect: "error" } : {}),
     });
     const data = responseType === "text" ? await res.text() : await res.json().catch(() => null);
@@ -1996,7 +2013,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
           const rest = steps.slice(index + 1).map((later) => later.setting);
           const batch = steps.length === 1 ? [] : [...(done.length ? ["Changed before it:", ...done] : ["Changed before it: none"]),
             ...(rest.length ? [`Not attempted: ${rest.join(", ")}`] : [])];
-          return failure(step.operation, status, data, ownerNext(step.operation, status, data, auth.fromEnv, [], tokenSent), answerHeaders, batch);
+          return failure(step.operation, status, tokenOnly(data), ownerNext(step.operation, status, data, auth.fromEnv, [], tokenSent), answerHeaders, batch);
         }
         done.push(...step.lines((data ?? {}) as Record<string, unknown>));
       }

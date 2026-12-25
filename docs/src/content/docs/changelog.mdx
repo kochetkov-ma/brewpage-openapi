@@ -10,6 +10,14 @@ order: 5
 
 A site file of `publish` and `update_publication` takes `encoding: "base64"` for images, fonts and other binary files. A file under an image path whose content is not an image refuses the whole call. A connected BrewPage account publishes and updates such a site directly, without `ownerToken`. A failed download from `url` names its cause, an unknown field is answered with the fields that fit, a management link sent as `link` for a change is answered with `manageUrl`, and `link` can come with the matching `kind`. `read_page_data` with `collection` passes on why a list is empty (`state-off`, `state-list-not-declared`). The 13 tools keep their names, and existing calls work as before.
 
+One call to the remote server takes a request of up to 28 MiB; above it the answer names the ZIP upload.
+
+## API contract 2.141.0 — why a list of visitor entries is empty
+
+`StateListResponse` of `GET /api/{ns}/{id}/state/{col}` has an optional `notices` array of `PublishNotice` (`code`, `message`): `state-off` when Page data is off on the page, `state-list-not-declared` when an empty list is not declared there. It is absent when there is nothing to say. 89 paths and 122 operations; Page data host 17 operations, both unchanged.
+
+Answers of the same release that the schema does not list, with their status and `code` as before: `403` and `404` on owner calls name the headers `X-Owner-Token` and `X-Manage-Key`, a missing or wrong password names `X-Password`, and `429` of the hourly update limit names the page. Creating or updating a site can return the notice `site-files-missing`: the entry page links to files the site does not hold.
+
 ## MCP 3.14.0 — pages with visitor sign-in, users and roles
 
 `state` on `publish`, `update_publication` and `publication_settings` takes visitor sign-in: `signIn` (`who`: `"anyone"` or `"list"`, `roles`, `newRole`, `users`: the link of another page of yours whose people this page shares) and, per list, role names in `write` and the new `read` (`"everyone"`, `"accounts"` or role names, with `mode: "shared"`). `read_page_data` with `users: true` lists the people and the pages that share the list; `write_page_data` with `users` adds or changes people by `email` (`name`, `role`), or changes `role` and `blocked` by `id`; `delete_page_data` with `userId` removes one. `collection` and `docs` are no longer required by the schema of these tools: entries still need them, a people request goes without them. People requests need the connected owning account or a token of its profile; a management link alone gets `403` `STATE_PROFILE_REQUIRED`. 13 tools; names unchanged, existing calls keep their arguments.
