@@ -324,8 +324,18 @@ async function pageUsers(project: Project, req: IncomingMessage, res: ServerResp
   }
   const raw = await readBody(req, USERS_BODY_BYTES);
   if (raw === "too_large") return fail(res, refusal("STATE_TOO_LARGE", STATE_TEXTS.tooLarge));
-  const body = JSON.parse(parseBody(raw)) as Json;
+  const body = usersBody(raw);
   return json(res, 200, JSON.stringify(method === "POST" ? people.add(body) : people.change(id, body)));
+}
+
+// Server StateOwnerUsers.tree: no body reads as no object, a byte order mark is skipped, texts are checked per field.
+function usersBody(raw: Buffer): Json {
+  if (raw.length === 0) return null;
+  try {
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(raw)) as Json;
+  } catch {
+    throw invalid("request", "it is not valid JSON");
+  }
 }
 
 // Server StateService.ifMatch: 3, "3", W/"3" or *; anything else 400.

@@ -64,7 +64,7 @@ async function step(dev, s, browsers) {
   const visitor = browsers.get(s.as) ?? (s.as === undefined ? 'visitor-1' : `guest-${s.as}`);
   const read = (path, told) => send(dev, visitor, 'GET', `/_bp/state/v1/${path}`, undefined, told);
   if (s.signIn !== undefined) {
-    const answer = await send(dev, visitor, 'POST', '/_bp/dev/api/sign-in', JSON.stringify({ user: s.signIn }), (a) => ({ role: a.role, name: a.user.name }));
+    const answer = await send(dev, visitor, 'POST', '/_bp/dev/api/sign-in', JSON.stringify({ user: s.signIn }), (a) => ({ role: a.role, nickname: a.user.nickname }));
     if (answer.ok !== undefined) browsers.set(s.as, { user: s.signIn });
     return answer;
   }
@@ -86,7 +86,7 @@ async function step(dev, s, browsers) {
 async function observe(row) {
   let dev;
   try {
-    dev = await createDev({ dir: folder(row), source: source(row), state: row.state ?? {}, users: row.users, fetch: TARGET, limits: limitsOf(row) });
+    dev = await createDev({ dir: folder(row), source: source(row), state: row.state ?? {}, users: row.users?.map((u) => ({ ...u, nickname: u.name })), fetch: TARGET, limits: limitsOf(row) });
   } catch (e) {
     if (e?.name !== 'DevError') throw e;
     return { publishError: refusal(e).error };

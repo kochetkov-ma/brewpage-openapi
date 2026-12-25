@@ -40,9 +40,19 @@ function members(value: Json, allowed: string[], at: string): Body {
   return value;
 }
 
-/** Role of a `grants` map, null = none: the map replaces what was there. */
-function grantedRole(value: Json, at: string): string | null {
-  const { role = null } = members(value, ["role"], at);
+const isText = (value: Json): value is string => typeof value === "string" && !/[\0\p{Cs}]/u.test(value);
+
+/** Text or null; an absent value reads like null. */
+function textOf(value: Json | undefined, at: string): string | null {
+  if (value === undefined || value === null) return null;
+  if (!isText(value)) throw invalid(`${at} must be text`);
+  return value;
+}
+
+/** Sent role of a `grants` map, null = none: the map replaces what was there. */
+const sentRole = (value: Json, at: string): string | null => textOf(members(value, ["role"], at).role, `${at}.role`);
+
+function acceptedRole(role: string | null, at: string): string | null {
   const text = roleText(role);
   if (text === null && role !== null) throw invalid(`${at}.role must be null or a role of ${ROLE_SHAPE}`);
   return text;
@@ -107,6 +117,7 @@ export class People {
     const role = (params.get("role") ?? "").trim();
     const cursor = params.get("cursor") ?? "";
     if ([...q].length > MAX_Q) throw invalid(`q is longer than ${MAX_Q} characters`);
+    if (!isText(q)) throw invalid("q must be text");
     if (role !== "" && role !== "owner" && role !== "user" && roleText(role) === null) throw invalid(`role must be owner, user or a role of ${ROLE_SHAPE}`);
     const after = /^(\d{1,16}) (u_[0-9a-f]{16})$/.exec(Buffer.from(cursor, "base64url").toString("utf8"));
     if (cursor !== "" && after === null) throw invalid("the cursor is not valid");
@@ -134,13 +145,18 @@ export class People {
   add(body: Json): { added: number; updated: number; items: ListedUser[] } {
     const { users } = members(body, ["users"], "the body");
     if (!Array.isArray(users) || users.length < 1 || users.length > MAX_ROWS) throw invalid(`send users with 1 to ${MAX_ROWS} people`);
-    const wanted = new Map<string, string | null | undefined>();
-    users.forEach((value, i) => {
+    // The shape of every row comes before the values of the first, as on the server.
+    const sent = users.map((value, i) => {
       const { email, grants } = members(value, ["email", "grants"], `users[${i}]`);
-      const address = typeof email === "string" ? email.trim().toLowerCase() : "";
+      const address = textOf(email, `users[${i}].email`);
+      if (address === null) throw invalid(`users[${i}].email is not an email address`);
+      return { address: address.trim().toLowerCase(), role: grants === undefined ? undefined : sentRole(grants, `users[${i}].grants`) };
+    });
+    const wanted = new Map<string, string | null | undefined>();
+    sent.forEach(({ address, role }, i) => {
       if (!isEmail(address)) throw invalid(`users[${i}].email is not an email address`);
       if (address === OWNER_EMAIL) throw invalid(`users[${i}].email is the page owner's own address`);
-      wanted.set(address, grants === undefined ? wanted.get(address) : grantedRole(grants, `users[${i}].grants`));
+      wanted.set(address, role === undefined ? wanted.get(address) : acceptedRole(role, `users[${i}].grants`));
     });
     const invited = (address: string): Row | undefined => this.#rows().find(({ user }) => user.listed && user.email?.toLowerCase() === address);
     const added = [...wanted.keys()].filter((address) => invited(address) === undefined).length;
@@ -158,11 +174,11 @@ export class People {
 
   /** `PATCH _users/{id}`: `grants` replaces the map, `blocked` waits for a first sign-in. */
   change(id: string, body: Json): ListedUser {
-    const row = this.#byId(id);
     const { grants, blocked } = members(body, ["grants", "blocked"], "the body");
-    if (grants === undefined && blocked === undefined) throw invalid("send grants or blocked");
-    if (blocked !== undefined && typeof blocked !== "boolean") throw invalid("blocked must be true or false");
-    const role = grants === undefined ? undefined : grantedRole(grants, "grants");
+    if (blocked !== undefined && typeof blocked !== "boolean") throw invalid("blocked in the body must be true or false");
+    if (grants === undefined && blocked === undefined) throw invalid("send grants or blocked in the body");
+    const role = grants === undefined ? undefined : acceptedRole(sentRole(grants, "grants"), "grants");
+    const row = this.#byId(id);
     if (row.user.owner) throw invalid("the page's owner has every right here and can't be changed");
     if (blocked === true && !joined(row.kept)) throw invalid("an invited person who never signed in can't be blocked. Delete the invitation instead");
     const { blocked: was, ...kept } = row.kept;
