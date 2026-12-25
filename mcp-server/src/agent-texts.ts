@@ -4,11 +4,11 @@ import type { CompactToolName } from "./compact/context.js";
 /** Texts served to Claude and Meta only: what each tool does, with no instruction to the model and no pointer to another tool. */
 interface ToolTexts { description?: string; fields?: Record<string, string> }
 
-const PAGE_SCRIPT = "The page has <meta name=\"viewport\" content=\"width=device-width\"> and, before its own code, <script src=\"https://brewpage.app/js/state.js\"></script>; " +
-  "`const s = await bp.state()` gives the saving object (null: no saving here), `s.col(\"answers\")` one list with add(value), set(key, value), get(key), " +
-  "list({order, limit}) -> [{key, id, value}], limit up to 100, and stats({countBy}) -> {count, by}. A handler that awaits bp.state() itself saves the first click too. " +
-  "`s.onRole(fn)` runs fn now and after each sign-in or sign-out: a list read in fn needs no reload. bp.text(value) is a node for append(), not for textContent. " +
-  "s.signIn() works only in a tap. Bare ids name and status are window's own; document.getElementById finds the element. " +
+const PAGE_SCRIPT = "The page has <meta name=\"viewport\" content=\"width=device-width\">, <body style=\"padding-top:64px\"> (BrewPage's own sign-in line stands there) and, before its own code, <script src=\"https://brewpage.app/js/state.js\"></script>; " +
+  "`const s = await bp.state()` is the saving object (null: none here), `s.col(\"answers\")` one list with add(value), set(key, value), get(key), " +
+  "list({order, limit}) -> [{key, id, value}], limit up to 100, and stats({countBy}) -> {count, by}. A handler that awaits bp.state() saves the first click too. " +
+  "`s.onRole(fn)`: fn, which reads the lists, runs now and after each sign-in or sign-out. Each entry gets its own element: append(bp.text(value)), a node, not textContent. " +
+  "s.signIn() works only in a tap. Bare ids name and status are window's own: document.getElementById. " +
   "Key \"me\" is one entry per visitor. ";
 const LISTS = "A private list shows each visitor only their own entries; mode shared shows all entries to everyone";
 

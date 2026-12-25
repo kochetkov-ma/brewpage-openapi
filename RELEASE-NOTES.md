@@ -9,6 +9,7 @@
 - New: ask which pages you signed in to and what each author sees. Your AI app can change your nickname there, stop sharing your email or name, or disconnect you from one page or from all of them. Connect your BrewPage account for this.
 - Your AI app can only take sharing away. To share more, you do it yourself on BrewPage.
 - Three answers about visitor sign-in now say more clearly in Claude and Meta AI what is missing: a new list name when more people should read a list, or a page in your profile.
+- When only invited people sign in but guests can still read a list, your AI app now sees a warning that names the list.
 - Changed names: in a page's code `s.user.name` is now `s.user.nickname`, and in server code `event.visitor.name` is now `event.visitor.nickname`, with `event.visitor.email` when the person shared it. In the settings `signIn.ask` is new and `signIn.roles` is no longer used. If your page has visitor sign-in, ask your AI app to update its code.
 - When your AI app adds people, their role goes into `grants`, and you no longer type a name for them.
 - The 13 tools keep their names. Calls that do not add or change people work as before.
