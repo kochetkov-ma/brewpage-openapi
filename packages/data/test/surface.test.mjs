@@ -15,13 +15,14 @@ const OBJECT_TYPES = {
   bp: { type: 'Brewpage' },
   'bp.state': { type: 'StateFn' },
   State: { type: 'State' },
+  Users: { type: 'Users' },
   Collection: { type: 'Collection' },
   Storage: { type: 'PageStorage' },
   StateError: { type: 'StateError', own: true },
   LocalState: { type: 'LocalState' },
   LocalCollection: { type: 'LocalCollection' },
 };
-const OPTION_TYPES = { 'Collection.list': 'ListOptions', 'Collection.stats': 'StatsOptions', 'Collection.onStats': 'StatsOptions' };
+const OPTION_TYPES = { 'Collection.list': 'ListOptions', 'Collection.stats': 'StatsOptions', 'Collection.onStats': 'StatsOptions', 'Users.list': 'UserListOptions' };
 const ENUM_TYPES = { 'ListOptions.order': 'ListOrder' };
 const KINDS = { value: 'property', getter: 'property', accessor: 'property', method: 'method', class: 'class' };
 const TOKEN = /\b(?:bp|brewpage)\s*\.\s*(?:state|storage)\b/;

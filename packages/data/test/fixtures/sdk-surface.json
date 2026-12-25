@@ -100,6 +100,11 @@
           "type": "object"
         },
         {
+          "name": "users",
+          "kind": "value",
+          "type": "object"
+        },
+        {
           "name": "identity",
           "kind": "getter",
           "type": "string"
@@ -145,6 +150,54 @@
           "type": "function",
           "params": [
             "opts"
+          ]
+        }
+      ]
+    },
+    "Users": {
+      "frozen": true,
+      "members": [
+        {
+          "name": "list",
+          "kind": "method",
+          "type": "function",
+          "params": [
+            "opts"
+          ]
+        },
+        {
+          "name": "invite",
+          "kind": "method",
+          "type": "function",
+          "params": [
+            "email",
+            "role"
+          ]
+        },
+        {
+          "name": "setRole",
+          "kind": "method",
+          "type": "function",
+          "params": [
+            "id",
+            "role"
+          ]
+        },
+        {
+          "name": "block",
+          "kind": "method",
+          "type": "function",
+          "params": [
+            "id",
+            "on"
+          ]
+        },
+        {
+          "name": "remove",
+          "kind": "method",
+          "type": "function",
+          "params": [
+            "id"
           ]
         }
       ]
@@ -371,6 +424,11 @@
           "type": "object"
         },
         {
+          "name": "users",
+          "kind": "value",
+          "type": "object"
+        },
+        {
           "name": "identity",
           "kind": "value",
           "type": "undefined"
@@ -528,6 +586,11 @@
     ],
     "Collection.onStats": [
       "countBy"
+    ],
+    "Users.list": [
+      "q",
+      "role",
+      "cursor"
     ]
   },
   "enums": {
