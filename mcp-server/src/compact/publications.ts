@@ -53,8 +53,8 @@ const materialFields = {
   tags: z.array(z.string()).optional().describe("Tags. Updates accept tags only on HTML and sites"),
   state: z.record(z.string(), z.json()).nullable().optional()
     .describe("Page data settings for HTML-format pages and sites: {} enables with defaults; " +
-      "{\"collections\":{\"answers\":{\"mode\":\"private\"}}} names lists (mode private or shared); null disables on update. Visitor sign-in with roles, in a BrewPage profile: " +
-      "{\"signIn\":{\"roles\":[\"teacher\",\"student\"],\"newRole\":\"student\"},\"collections\":{\"grades\":{\"mode\":\"shared\",\"write\":[\"teacher\"],\"read\":[\"teacher\",\"student\"]}}}. Read get_guide topic=page-data first"),
+      "{\"collections\":{\"answers\":{\"mode\":\"private\"}}} names lists (mode private or shared); null disables on update. Visitor sign-in, in a BrewPage profile, with roles of any text: " +
+      "{\"signIn\":{\"ask\":{\"email\":\"optional\"},\"newRole\":\"student\"},\"collections\":{\"grades\":{\"mode\":\"shared\",\"write\":[\"teacher\"],\"read\":[\"teacher\",\"student\"]}}}. Read get_guide topic=page-data first"),
   lambda: z.string().nullable().optional().describe("Server code for HTML-format pages and sites: the text of lambda.js, at most 32 KiB, " +
     "with a BrewPage profile; never a site file. null removes it on update. Read get_guide topic=lambda first"),
 };
@@ -914,7 +914,7 @@ function registerUpdates(ctx: CompactContext): void {
       entry: materialFields.entry.describe("Required for sites. Keep the existing entryFile unless changing it."),
       format: materialFields.format.describe("Omit to keep the saved format. Send html when replacing with HTML."),
       state: materialFields.state.describe("Page data settings for HTML-format pages and sites: {} enables with defaults; " +
-        "{\"collections\":{\"answers\":{\"mode\":\"private\"}}} names lists (mode private or shared); signIn sets visitor sign-in with roles; " +
+        "{\"collections\":{\"answers\":{\"mode\":\"private\"}}} names lists (mode private or shared); signIn sets visitor sign-in; " +
         "null disables on update. Read get_guide topic=page-data first") },
     oauthScopes: ["publications:write", "page-data:read", "page-data:write"],
     fieldsFor: updateFields,

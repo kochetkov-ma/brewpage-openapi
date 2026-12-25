@@ -1601,8 +1601,8 @@ test("GET /metrics counts guided calls apart and labels the new failure reasons"
   ], "guided outcome, new reasons and the two Claude classes");
 });
 
-/** sha256 of every served instructions text and tools/list below. 3.16.0 moved it: the page sign-in actions of `account`. */
-const CATALOG_DIGEST_3_16_0 = "947e506d895dda0b7d9c15c923f6defb749ddd3d23c9a53e92629c95e969e523";
+/** sha256 of every served instructions text and tools/list below. 3.16.0 moved it: the page sign-in actions of `account`, people of a page by `grants`, `signIn` texts. */
+const CATALOG_DIGEST_3_16_0 = "101230426130eb18a9e7aa1403baf72c082f0cad81aeb01aa318dc3618fce0b6";
 
 test("instructions and tools/list stay byte-identical to 3.16.0 for every catalog, address and caller", { timeout: 30_000 }, async (t) => {
   // GIVEN the hosted entry with Anthropic egress and a bridge that verifies one grant, plus the stdio server in process.

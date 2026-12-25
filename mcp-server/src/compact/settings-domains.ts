@@ -154,7 +154,7 @@ const ordinaryFields = {
     "with a letter; null removes it. Needs a profile token, or an owner token added to a free BrewPage profile"),
   state: z.record(z.string(), z.unknown()).nullable().optional().describe("{} enables Page data, named rules merge " +
     "(e.g. {\"collections\":{\"answers\":{\"maxDocsPerVisitor\":5}}}), null disables and keeps entries. " +
-    "signIn sets visitor sign-in with roles and replaces the earlier one whole, null turns it off and keeps its people. Unsure? get_guide topic=page-data"),
+    "signIn (keys ask, who, newRole, users; {} = defaults) sets visitor sign-in and replaces the earlier one whole, null turns it off and keeps its people. Unsure? get_guide topic=page-data"),
   tags: z.array(z.string()).optional().describe("Your private tags, replacing the set; [] clears. Up to 10, 1-32 characters, no commas, " +
     "saved lowercase. Needs a profile publication"),
   comments: z.enum(["off", "signed_in", "everyone"]).nullable().optional().describe("Who may comment on a page, site, file or JSON: off, " +
