@@ -124,7 +124,7 @@ An HTML page or site can save what its visitors enter (form answers, guestbook, 
 
 ```
 GET    /api/{ns}/{id}/state                    → Settings, each list's entry count and size, usage
-PATCH  /api/{ns}/{id}/state                    → Change the settings; null turns page data off (entries are kept)
+PATCH  /api/{ns}/{id}/state                    → Replace the settings: lists left out go (entries stay), signIn stays; null turns page data off. One rule: PUT /api/html/{ns}/{id} (site: /api/sites/...) with only {"state":{...}}
 GET    /api/{ns}/{id}/state/{col}              → Entries of one list: {items, next}; ?order=-createdAt&limit=20&cursor=
 PUT    /api/{ns}/{id}/state/{col}/{key}        → Write an author entry (any JSON value)
 DELETE /api/{ns}/{id}/state/{col}/docs/{docId} → Delete one entry

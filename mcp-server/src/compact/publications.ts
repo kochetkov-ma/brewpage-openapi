@@ -53,8 +53,9 @@ const materialFields = {
   tags: z.array(z.string()).optional().describe("Tags. Updates accept tags only on HTML and sites"),
   state: z.record(z.string(), z.json()).nullable().optional()
     .describe("Page data settings for HTML-format pages and sites: {} enables with defaults; " +
-      "{\"collections\":{\"answers\":{\"mode\":\"private\"}}} names lists (private or shared); null disables on update. Where it matters who somebody is, not in a guest book with typed names: visitor sign-in, in a BrewPage profile, roles any text: " +
-      "{\"signIn\":{\"ask\":{\"email\":\"optional\"},\"newRole\":\"student\"},\"collections\":{\"homework\":{\"mode\":\"shared\",\"write\":[\"student\"],\"read\":[\"teacher\"]}}}. Read get_guide topic=page-data first"),
+      "{\"collections\":{\"answers\":{\"mode\":\"private\"}}} names lists (private or shared); null disables on update. Where it matters who somebody is (the same person each time, roles, only invited people), not in a guest book with typed names: visitor sign-in, in a BrewPage profile, roles any text: " +
+      "{\"signIn\":{\"ask\":{\"email\":\"optional\"},\"newRole\":\"student\"},\"collections\":{\"homework\":{\"mode\":\"shared\",\"write\":[\"student\"],\"read\":[\"teacher\"]}}}. " +
+      "Only invited people: add \"who\":\"list\" to signIn, else anyone gets in as newRole. Read get_guide topic=page-data first"),
   lambda: z.string().nullable().optional().describe("Server code for HTML-format pages and sites: the text of lambda.js, at most 32 KiB, " +
     "with a BrewPage profile; never a site file. null removes it on update. Read get_guide topic=lambda first"),
 };

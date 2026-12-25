@@ -392,7 +392,7 @@ for (const catalog of ["compact", "legacy"] as const) {
     // The guide's package version follows the app text, not this server.
     assert.deepEqual({ pointer: pageData.split("\n").filter((line) => line.includes("topic=lambda")).map((line) => line.replace(/@\d+\.\d+\.\d+ /, "@X.Y.Z ")), deadLinks: pageData.includes("llms-lambda"),
       error: lambda.isError, text: lambda.content[0].text },
-    { pointer: ["  (Brew Lambda, needs a profile; npx brewpage-data@X.Y.Z dev): get_guide topic=lambda"], deadLinks: false,
+    { pointer: ["npx brewpage-data@X.Y.Z dev): get_guide topic=lambda"], deadLinks: false,
       error: undefined, text: withGuideReference(LAMBDA_MCP_GUIDE + "\n" + LAMBDA_GUIDE) },
     "MCP 3.5.0 ships before llms-lambda*.txt are served: the Page data cross-block must point at a topic every catalog answers");
   });

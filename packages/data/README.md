@@ -220,6 +220,8 @@ state.onRole(() => show(state.user ? state.user.nickname : "guest"));   // now a
 
 `state.role` is `"visitor"` (not signed in), `"user"` (no role), `"owner"` or the role you gave: any text of up to 40 characters.
 
+`window.brewpage.storage` holds the map of whoever is signed in: after a sign-in or sign-out (`state.onIdentity`) await `window.brewpage.storage.ready` and read again before you save, else the next save overwrites the account's value.
+
 Signed in on the page, its owner manages people:
 
 ```ts

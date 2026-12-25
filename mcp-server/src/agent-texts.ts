@@ -40,9 +40,9 @@ const PAGE_FIELDS = { ...OWNER_FIELDS, id: "Publication id as printed in a recei
 
 const STATE = "Page data settings of an HTML page or site, sent with its content: {} gives private lists; {\"collections\":{\"answers\":{\"mode\":\"private\"}}} names them. " +
   `${LISTS}; "choices":{"choice":["a","b"]} gives totals per value; "files":true takes uploads: f = await s.col("photos").upload(file) returns {id, url}, kept in an entry as f.url. ` +
-  "Visitor sign-in, on a page in a BrewPage profile, is for pages where it matters who somebody is (roles, invited people); a guest book with typed names works without it: " +
+  "Visitor sign-in, on a page in a BrewPage profile, is for pages where it matters who somebody is (the same person each time, roles, only invited people); a guest book with typed names works without it: " +
   "{\"signIn\":{\"ask\":{\"email\":\"optional\"},\"newRole\":\"student\"}}. In ask, email is optional or required, name optional; each visitor decides what to share. " +
-  "newRole: people who join on their own; \"who\":\"list\": only people on the list. " +
+  "newRole: people who join on their own; \"who\":\"list\": only invited people, else anyone gets in as newRole. " +
   "A shared list then takes roles, any text, in \"write\" and \"read\" (who sees all entries): [\"teacher\"]. " +
   "null turns Page data off on update. ";
 const LAMBDA = "Server code of an HTML page or site: the text of lambda.js, at most 32 KiB; takes a BrewPage profile. One ES module with named exports: " +

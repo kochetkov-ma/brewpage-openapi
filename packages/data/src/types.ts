@@ -262,6 +262,7 @@ export interface Brewpage {
   lambda<T = unknown>(name: string, body?: unknown): Promise<T>;
   /** A text node of the value: safe way to show visitor input. */
   text(value: unknown): Text;
+  /** After a sign-in or sign-out (`onIdentity`) await `ready` and read again before a save. */
   readonly storage: PageStorage;
   readonly StateError: StateErrorConstructor;
 }
