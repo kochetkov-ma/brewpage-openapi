@@ -56,7 +56,7 @@ const DEFAULT_DOC_BYTES = 16384;
 const TOP_KEYS = new Set(["collections", "captcha", "maxDocBytes", "maxDocsPerVisitor", "maxBytesPerVisitor", "accountOffer", "signIn"]);
 const RULE_KEYS = new Set(["mode", "write", "read", "ownerView", "choices", "index", "maxDocsPerVisitor", "files"]);
 const MAX_IGNORED_NOTICES = 5;
-const isObject = (v: Json | undefined): v is { [key: string]: Json } => v !== null && typeof v === "object" && !Array.isArray(v);
+export const isObject = (v: Json | undefined): v is { [key: string]: Json } => v !== null && typeof v === "object" && !Array.isArray(v);
 const invalid = (what: string): SettingsError => new SettingsError(fill(STATE_TEXTS.invalid, { part: "data settings", what }));
 
 const UNDECLARED: CollectionRule = { mode: "private", write: "visitors", read: "everyone", choices: {}, index: null, files: false, declared: false };

@@ -3,7 +3,7 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import type { Json, Trigger } from "./core.js";
-import { ruleOf, type StateConfig } from "./state-config.js";
+import { isObject, ruleOf, type StateConfig } from "./state-config.js";
 import { contentTypeOf as contentType, item, publicId, type Comment, type Entry, type NoticeChannel, type Store } from "./store.js";
 import { DEV_TEXTS, OP_TEXTS, RUN_CAPS, SERVER_OP_TEXTS, STATE_TEXTS, fill, type OpCapKey } from "./texts.js";
 
@@ -110,7 +110,6 @@ export const kotlinTrim = (s: string): string => s.replace(new RegExp(`^${KOTLIN
 
 const utf8 = (s: string): number => Buffer.byteLength(s, "utf8");
 const chars = (s: string): number => [...s].length;
-const isObject = (v: Json | undefined): v is { [key: string]: Json } => v !== null && typeof v === "object" && !Array.isArray(v);
 const invalid = (call: string, what: string): OpError => new OpError("invalid_argument", fill(OP_TEXTS.option, { call, what }));
 // What `JSON.stringify(arg ?? null)` shows in a refusal (server OpArgs.shown: cut at 200 characters).
 const shown = (v: Json | undefined): string => {

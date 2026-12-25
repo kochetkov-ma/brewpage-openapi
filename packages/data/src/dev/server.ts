@@ -3,12 +3,12 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Json } from "./core.js";
-import { DevError, refusal } from "./errors.js";
+import { DevError, refusal, stateInvalid as invalid } from "./errors.js";
 import { parseBody, who, type Project, type Visitor, type Who } from "./project.js";
 import { ruleOf } from "./state-config.js";
 import { bucketOf, KEY_RE, LIST_RE } from "./ops.js";
 import { contentTypeOf, instant, item, type Entry } from "./store.js";
-import { STATE_TEXTS, fill } from "./texts.js";
+import { STATE_TEXTS } from "./texts.js";
 import { OWNER } from "./users.js";
 import { SIGN_IN_HTML, VIEWER_HTML } from "./viewer.js";
 
@@ -41,7 +41,6 @@ const REASON: Record<number, string> = {
 const ACTION: Record<number, string> = { 429: "rate_limited", 403: "unavailable" };
 
 const unavailable = (): DevError => refusal("STATE_UNAVAILABLE", STATE_TEXTS.unavailable);
-const invalid = (part: string, what: string): DevError => refusal("STATE_INVALID", fill(STATE_TEXTS.invalid, { part, what }));
 
 /** Identity cookie value <-> visitor: `v:<name>` anonymous, `m:<name>` signed in, `u:<name>` user of users.json (URI-encoded), `owner` = the owner's session, `u:owner` = the owner signed in on the page. */
 export function identity(value: string | undefined): Who | null {
@@ -132,7 +131,7 @@ function orderOf(raw: string | null): string {
 function limitOf(raw: string | null): number {
   if (raw === null || raw.trim() === "") return 20;
   const n = Number(raw);
-  if (!Number.isFinite(n)) throw refusal("STATE_INVALID", fill(STATE_TEXTS.invalid, { part: "request", what: `limit must be a whole number from 1 to ${VISITOR_LIST_MAX}` }));
+  if (!Number.isFinite(n)) throw invalid("request", `limit must be a whole number from 1 to ${VISITOR_LIST_MAX}`);
   return n < 1 ? 20 : n > VISITOR_LIST_MAX ? VISITOR_LIST_MAX : Math.trunc(n);
 }
 

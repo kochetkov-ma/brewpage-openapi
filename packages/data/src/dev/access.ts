@@ -1,17 +1,9 @@
 // Who may read and write a list (brewpage-app StateAccessPolicy): the one place for saves, reads, lists and totals of the dev server.
+import type { PageUser } from "../types.js";
 import type { CollectionRule, StateConfig } from "./state-config.js";
 
-/** A signed-in fake user as the page and the code see it; an absent field was not shared. */
-export interface Person {
-  id: string;
-  /** Null = invited, has not signed in yet. */
-  nickname: string | null;
-  nicknameAuto: boolean;
-  grants: { role?: string };
-  email?: string;
-  firstName?: string;
-  lastName?: string;
-}
+/** A signed-in fake user as the page and the code see it. */
+export type Person = PageUser;
 
 export interface Caller {
   signedIn: boolean;

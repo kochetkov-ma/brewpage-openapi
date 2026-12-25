@@ -5,10 +5,10 @@ import type { ListedUser } from "../types.js";
 import type { Person } from "./access.js";
 import type { Json } from "./core.js";
 import { refusal, stateInvalid } from "./errors.js";
-import { ROLE_SHAPE, roleText, type SignIn } from "./state-config.js";
+import { isObject, ROLE_SHAPE, roleText, type SignIn } from "./state-config.js";
 import { instant, type SignedUser, type Store } from "./store.js";
 import { STATE_TEXTS } from "./texts.js";
-import { isEmail, OWNER_EMAIL, personOf, type User } from "./users.js";
+import { isEmail, OWNER_EMAIL, personId, personOf, type User } from "./users.js";
 
 const PAGE = 50;
 const MAX_ROLES = 50;
@@ -35,7 +35,7 @@ const joined = (kept: SignedUser): boolean => kept.lastSignInAt !== undefined;
 const newId = (): string => `u_${randomBytes(8).toString("hex")}`;
 
 function members(value: Json, allowed: string[], at: string): Body {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) throw invalid(`${at} must be an object`);
+  if (!isObject(value)) throw invalid(`${at} must be an object`);
   if (Object.keys(value).some((key) => !allowed.includes(key))) throw invalid(`${at} takes only ${allowed.join(" and ")}`);
   return value;
 }
@@ -92,7 +92,7 @@ export class People {
     const invitation = address === null || address === user.name ? undefined : this.store.users.get(address);
     if (address === null || invitation?.email === undefined || invitation.listed !== true) return { ...own, joined: joined(own.kept), address: null };
     const { email: _email, ...rest } = invitation;
-    const given = { ...rest, id: rest.id ?? personOf({ ...user, name: address }, this.signIn, null).id };
+    const given = { ...rest, id: rest.id ?? personId(address) };
     const kept = joined(own.kept) ? { ...own.kept, listed: true, role: given.role ?? this.person(own).grants.role ?? null } : given;
     return { ...this.#row(user, kept), joined: joined(own.kept), address };
   }

@@ -2,7 +2,7 @@
 import { createHash } from "node:crypto";
 import type { Person } from "./access.js";
 import type { Json } from "./core.js";
-import { ROLE_SHAPE, roleText, type Ask, type SignIn, type StateConfig } from "./state-config.js";
+import { isObject, ROLE_SHAPE, roleText, type Ask, type SignIn, type StateConfig } from "./state-config.js";
 import { DEV_TEXTS, fill } from "./texts.js";
 
 /** One line of users.json: a BrewPage account, what this person ticks at the sign-in, and what the author gave them. */
@@ -44,10 +44,12 @@ export const OWNER = "owner";
 export const OWNER_EMAIL = "owner@example.com";
 const PAGE_OWNER: User = { name: OWNER, nickname: null, email: null, firstName: "", lastName: "", share: [], role: null, listed: true, owner: true };
 
-const isObject = (v: Json): v is { [key: string]: Json } => v !== null && typeof v === "object" && !Array.isArray(v);
 const size = (text: string): number => [...text].length;
 export const isEmail = (text: string): boolean => size(text) <= EMAIL_MAX && EMAIL.test(text);
 const sha256 = (text: string): Buffer => createHash("sha256").update(`brewpage-dev:${text}`).digest();
+export const hex16 = (text: string): string => sha256(text).toString("hex").slice(0, 16);
+/** First `u_` id of the person called [name]. */
+export const personId = (name: string): string => `u_${hex16(name)}`;
 
 /** The same nickname for the same [name] on every start, in the shape of BrewPage's random ones. */
 function anonNickname(name: string): string {
@@ -115,7 +117,7 @@ export function personOf(user: User, signIn: SignIn, role: string | null, came =
   const email = user.listed || (came && ticks(user, signIn, "email")) ? user.email : null;
   const named = came && ticks(user, signIn, "name");
   return {
-    id: `u_${sha256(user.name).toString("hex").slice(0, 16)}`,
+    id: personId(user.name),
     nickname: came ? (user.nickname ?? anonNickname(user.name)) : null,
     nicknameAuto: came && user.nickname === null,
     grants: role === null || user.owner ? {} : { role },

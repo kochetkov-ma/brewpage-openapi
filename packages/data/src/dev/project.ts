@@ -1,6 +1,6 @@
 /// <reference types="node" />
 // One local project: lambda.js on the synced core, the store, and the server's save, comment and endpoint paths in their order.
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { loadCore, type Done, type Json, type LogLine, type Outcome, type RunError, type RunLimits, type Trigger } from "./core.js";
@@ -9,10 +9,10 @@ import { createOps, cleanText, KEY_RE, LIST_RE, sharedRefuses, sortNumOf, kotlin
 import { People, type Found } from "./people.js";
 import { createRunner, type Runner } from "./runner.js";
 import { reads, writeRefusal, type Person } from "./access.js";
-import { parseStateConfig, roleText, ruleOf, SettingsError, type StateConfig } from "./state-config.js";
+import { isObject, parseStateConfig, roleText, ruleOf, SettingsError, type StateConfig } from "./state-config.js";
 import { instant, publicId, readMembers, Store, type Comment, type Entry } from "./store.js";
 import { BEFORE_WRITE_TEXTS, DEV_TEXTS, LAMBDA_TEXTS, OP_TEXTS, SIGN_IN_TEXTS, STATE_TEXTS, fill } from "./texts.js";
-import { consents, OWNER, readUsers, type FakeUser, type User } from "./users.js";
+import { consents, hex16, OWNER, readUsers, type FakeUser, type User } from "./users.js";
 
 /** A dev visitor: a name (stable `v_` id per name), a signed-in visitor, the page's owner ("owner"), or a user of a `signIn` page (`{ user: "owner" }` = its owner signed in on it). */
 export type Visitor = string | { name: string; signedIn?: boolean; owner?: boolean } | { user: string };
@@ -45,7 +45,6 @@ const TEXT_OF = { STATE_MODE_FORBIDDEN: STATE_TEXTS.modeForbidden, STATE_ACCOUNT
 /** Server `StateException.off`: sign-in is closed. */
 const signInClosed = (): DevError => refusal("STATE_UNAVAILABLE", STATE_TEXTS.unavailable, 300, 503);
 
-const hex16 = (text: string): string => createHash("sha256").update(`brewpage-dev:${text}`).digest("hex").slice(0, 16);
 const visitorId = (name: string): string => `v_${hex16(name)}`;
 
 export function who(v: Visitor): Who {
@@ -81,7 +80,6 @@ const REFUSE_MAX_CHARS = 200;
 // Same set as the server `LambdaBeforeWrite.CONTROLS`: C0, DEL, C1, ALM, LRM, RLM, bidi embeddings and isolates.
 const CONTROLS = /[\u0000-\u001F\u007F-\u009F؜‎‏‪-‮⁦-⁩]/g;
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
-const isObject = (v: Json | undefined): v is { [key: string]: Json } => v !== null && typeof v === "object" && !Array.isArray(v);
 const utf8 = (s: string): number => Buffer.byteLength(s, "utf8");
 
 /** Owner `{refuse}` text (server `LambdaBeforeWrite.ownerText`): controls out, trimmed, 200 code points; blank -> [generic]. */
@@ -363,10 +361,8 @@ export async function createProject(options: ProjectOptions = {}) {
         r.error = { name: "Refused", message: text, stack: "" };
         throw refusal("STATE_SIGN_IN_REFUSED", text);
       }
-      const { role } = answer;
-      if (keys.length === 1 && role === null) return null;
-      const given = keys.length === 1 ? roleText(role) : null;
-      if (given !== null) return given;
+      const given = roleText(answer.role);
+      if (keys.length === 1 && (given !== null || answer.role === null)) return given;
     }
     r.outcome = "threw";
     r.result = null;
