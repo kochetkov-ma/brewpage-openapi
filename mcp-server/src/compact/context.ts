@@ -148,6 +148,10 @@ interface SecretPublish {
   ttl?: string; maxViews?: number;
 }
 
+/** Pages the account signed in to as a visitor; sharing can only be stopped here, never turned on. */
+export interface PageSignInRequest { action: "page_sign_ins" | "update_page_sign_in" | "disconnect_page_sign_in"; cursor?: string; signInId?: string;
+  nickname?: string; stopSharing?: Array<"email" | "name">; all?: true }
+
 export interface BridgeInputs {
   publish: (Artifact & CreateOptions & { namespace?: string }) | SecretPublish;
   publish_file: CreateOptions & { kind: "file"; namespace?: string; filename?: string };
@@ -167,8 +171,8 @@ export interface BridgeInputs {
   search_gallery: { page?: number; size?: number; sort?: "date" | "views"; q?: string };
   limits: Record<string, never>;
   domains: Partial<Target> & { action?: "list" | "get" | "add" | "attach" | "check" | "detach" | "remove"; hostname?: string };
-  account: Partial<Target> & { action?: "status" | "tokens" | "bind_token" | "mint_token" | "rename_token" | "revoke_token" | "revoke_others" | "claim" | "unclaim";
-    tokenId?: string; label?: string; scope?: "publish" | "admin"; expiresIn?: "30d" | "90d" | "1y" | "never"; keep?: string[] };
+  account: (Partial<Target> & { action?: "status" | "tokens" | "bind_token" | "mint_token" | "rename_token" | "revoke_token" | "revoke_others" | "claim" | "unclaim";
+    tokenId?: string; label?: string; scope?: "publish" | "admin"; expiresIn?: "30d" | "90d" | "1y" | "never"; keep?: string[] }) | PageSignInRequest;
   notifications: Partial<Target> & { action?: "list" | "unread_count" | "mark_read" | "get_settings" | "set_settings" | "get_page_switch" | "set_page_switch";
     section?: "notices" | "activity"; unread?: boolean; limit?: number; cursor?: string; ids?: number[]; all?: boolean; entries?: boolean | null;
     settings?: { enabled?: boolean; channel?: "site" | "site_email"; groups?: Partial<Record<"pages" | "entries" | "comments", boolean>> } };

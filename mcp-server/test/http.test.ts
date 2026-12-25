@@ -1463,8 +1463,8 @@ test("standalone deployment token starts gated, is sent on publish and pins sign
 });
 
 for (const scenario of [
-  { label: "hosted", mode: undefined, trusted: "127.0.0.1/32", headers: XFF, authToken: undefined, actions: 9, instructions: COMPACT_INSTRUCTIONS },
-  { label: "standalone", mode: "standalone", trusted: "", headers: BEARER, authToken: DEPLOYER, actions: 11,
+  { label: "hosted", mode: undefined, trusted: "127.0.0.1/32", headers: XFF, authToken: undefined, actions: 12, instructions: COMPACT_INSTRUCTIONS },
+  { label: "standalone", mode: "standalone", trusted: "", headers: BEARER, authToken: DEPLOYER, actions: 14,
     instructions: COMPACT_INSTRUCTIONS.replace("For account ownership, use the BrewPage HTTP connection and set requireAccount=true.",
       "Self-hosted server: never send requireAccount. For the user's BrewPage profile, call account action=sign_in without a token and give the user the returned link; account action=status shows progress. " +
       "Once account action=status shows this server signed in (stored or from deployment), its token counts as owner proof: owner tools use it when no ownerToken or manageUrl is sent.") },
@@ -1476,7 +1476,7 @@ for (const scenario of [
     const init = await (await f.post(scenario.headers)).json() as { result: { instructions: string } };
     const list = await (await f.post(scenario.headers, "POST", TOOLS_LIST)).json() as { result: { tools: Array<{ name: string; inputSchema: { properties: { action?: { enum?: string[] } } } }> } };
     const actions = list.result.tools.find(({ name }) => name === "account")!.inputSchema.properties.action!.enum!;
-    // THEN hosted keeps its 9 actions and instructions; standalone adds sign_in and sign_out and its own account line.
+    // THEN hosted keeps its 12 actions and instructions; standalone adds sign_in and sign_out and its own account line.
     assert.deepEqual({ count: actions.length, signIn: actions.includes("sign_in"), instructions: init.result.instructions },
       { count: scenario.actions, signIn: scenario.mode === "standalone", instructions: scenario.instructions }, `${scenario.label} account catalog`);
   });
@@ -1601,10 +1601,10 @@ test("GET /metrics counts guided calls apart and labels the new failure reasons"
   ], "guided outcome, new reasons and the two Claude classes");
 });
 
-/** sha256 of every served instructions text and tools/list below. 3.15.0 moved it: `encoding` of a site file, `ttlDays` text and the publish descriptions. */
-const CATALOG_DIGEST_3_15_0 = "3276025cd71cc9a1a20af5cf73b861f57edd02efe27127e4aff4a4bf1f8ac733";
+/** sha256 of every served instructions text and tools/list below. 3.16.0 moved it: the page sign-in actions of `account`. */
+const CATALOG_DIGEST_3_16_0 = "947e506d895dda0b7d9c15c923f6defb749ddd3d23c9a53e92629c95e969e523";
 
-test("instructions and tools/list stay byte-identical to 3.15.0 for every catalog, address and caller", { timeout: 30_000 }, async (t) => {
+test("instructions and tools/list stay byte-identical to 3.16.0 for every catalog, address and caller", { timeout: 30_000 }, async (t) => {
   // GIVEN the hosted entry with Anthropic egress and a bridge that verifies one grant, plus the stdio server in process.
   const f = await fixture(t, undefined, { catalog: "", shared: "160.79.104.0/21", bridgeSecret: "mock-internal-service",
     respond: () => ({ status: 200, body: { scopes: ["publications:read", "publications:write", "account:read"] } }) });
@@ -1639,8 +1639,8 @@ test("instructions and tools/list stay byte-identical to 3.15.0 for every catalo
     const [init, list] = replies as Array<{ result: { instructions?: string; tools: unknown[] } }>;
     add(init.result.instructions, list.result);
   }
-  // THEN the bytes equal 3.15.0: answers may change, what a model reads before a call does not.
+  // THEN the bytes equal 3.16.0: answers may change, what a model reads before a call does not.
   const hosted = [13, 13, 25, 25, 1, 1];
-  assert.deepEqual({ counts, digest: digest.digest("hex") }, { counts: [...hosted, ...hosted, ...hosted, ...hosted, 13, 25, 13], digest: CATALOG_DIGEST_3_15_0 },
-    "instructions and tool descriptors are those of 3.15.0");
+  assert.deepEqual({ counts, digest: digest.digest("hex") }, { counts: [...hosted, ...hosted, ...hosted, ...hosted, 13, 25, 13], digest: CATALOG_DIGEST_3_16_0 },
+    "instructions and tool descriptors are those of 3.16.0");
 });

@@ -265,7 +265,7 @@ export function toolAuthority(name: string | undefined, sent: Record<string, unk
     case "domains":
       return selected(args.action === undefined || ["list", "get", "check"].includes(String(args.action)) ? ["domains:read"] : ["domains:write"]);
     case "account":
-      return selected([args.action === undefined || args.action === "status" || args.action === "tokens" ? "account:read" : "account:write"]);
+      return selected([args.action === undefined || ["status", "tokens", "page_sign_ins"].includes(String(args.action)) ? "account:read" : "account:write"]);
     case "notifications":
       return selected(["mark_read", "set_settings", "set_page_switch"].includes(String(args.action)) ? ["account:write"] : ["account:read"]);
     default:
