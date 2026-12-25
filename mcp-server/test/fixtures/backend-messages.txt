@@ -138,7 +138,7 @@ X1 must not contain NUL (U+0000) characters
 Title must be one line of text without control characters.
 Each tag must be 1-X1 characters.
 A tag must be one line of text without commas or control characters.
-New ownerToken: keep it; send it as X-Owner-Token on later publishes and updates. Give the user link and manageUrl (private: it edits or deletes this publication).
+New ownerToken: keep it; send it as X-Owner-Token on later publishes and updates. To change this publication, PUT the whole new version to ownerLink instead of a new POST: the link stays. Give the user link and manageUrl (private: it edits or deletes this publication).
 TTL X1 X1 is above the X1-day maximum; set to X1 X1.
 TTL X1 X1 is below the X1-day minimum; set to X1 day.
 Republishing keeps the address mode; change it in Manage.
@@ -281,7 +281,7 @@ The DNS records broke after going live; the domain is still served until 2026-12
 Delete the AAAA record of schedule.example.org listed in records[]: it points elsewhere. Then call POST /api/domains/schedule.example.org/check once and read GET /api/domains/schedule.example.org until status is active.
 Custom domain not set: X1 isn't registered yet. Use a free option: a brewpage.app link name for a public page in your profile. Or buy the domain from a registrar first, then set it with PUT /api/publications/X1/X1/X1/domain. Just bought it? Try again in a few minutes.
 Obfuscated server code is not accepted: nothing was published. Send readable source code instead.
-Rate limited. Retry after X1 s. Many files can go up as one site: a ZIP with an index.html. A free account gets higher limits: X1
+Rate limited. Retry after X1 s. After the wait, many files can go up as one site: a ZIP with an index.html. A free account gets higher limits: X1
 This page opens in about a minute.
 Not found, or the owner key is missing or wrong. Send X-Owner-Token (ownerToken from the create answer) or X-Manage-Key (the part after #k= in manageUrl). Have neither? Ask the user for the management link.
 Missing X-Owner-Token header. Send X-Owner-Token (ownerToken from the create answer) or X-Manage-Key (the part after #k= in manageUrl). Have neither? Ask the user for the management link.

@@ -3157,6 +3157,9 @@
             "$ref": "#/components/schemas/LinkNamesBlock",
             "description": "Link names: `enabled` = names can be set now; existing named addresses keep working either way"
           },
+          "newPublications": {
+            "$ref": "#/components/schemas/NewPublicationsResponse"
+          },
           "ownerMaxTtlDays": {
             "description": "Per-owner TTL cap in days for this token; absent = per-type maximum",
             "format": "int32",
@@ -3190,6 +3193,7 @@
           "json",
           "kv",
           "linkNames",
+          "newPublications",
           "profileMaxTtlDays",
           "reach",
           "requestMaxBytes",
@@ -3450,6 +3454,30 @@
           "id",
           "scope",
           "token"
+        ],
+        "type": "object"
+      },
+      "NewPublicationsResponse": {
+        "description": "New publications one IP can create without an account, all types together, a site counts as one; making a publication public counts as a public one; updates (PUT) do not count; an account gets more",
+        "properties": {
+          "maxNonPublicPerHour": {
+            "description": "Every create outside the namespace `public`",
+            "format": "int32",
+            "type": "integer"
+          },
+          "maxPublicPer12Hours": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "maxPublicPerHour": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "maxNonPublicPerHour",
+          "maxPublicPer12Hours",
+          "maxPublicPerHour"
         ],
         "type": "object"
       },
@@ -7234,7 +7262,7 @@
     },
     "termsOfService": "https://brewpage.app/terms",
     "title": "BrewPage API",
-    "version": "2.143.1"
+    "version": "2.143.2"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -10956,7 +10984,7 @@
     },
     "/api/limits": {
       "get": {
-        "description": "Returns the size, count, TTL and file-type limits for HTML, JSON, KV, files and sites. Sizes are bytes; `maxTotalBytes` counts uncompressed files, `maxArchiveExpansionBytes` every inflated ZIP byte including skipped system files (`skippedFileNames`, `skippedRootFolders`), which never count toward the limits. `reach` is always sent: `profile` only for an `X-Owner-Token` active in a profile, else `token`; `ownerMaxTtlDays` only for a usable `X-Owner-Token`; an unusable token gets the anonymous answer.",
+        "description": "Returns the size, count, TTL and file-type limits for HTML, JSON, KV, files and sites. Sizes are bytes; `maxTotalBytes` counts uncompressed files, `maxArchiveExpansionBytes` every inflated ZIP byte including skipped system files (`skippedFileNames`, `skippedRootFolders`), which never count toward the limits. `newPublications`: how many new publications one IP can create without an account. `reach` is always sent: `profile` only for an `X-Owner-Token` active in a profile, else `token`; `ownerMaxTtlDays` only for a usable `X-Owner-Token`; an unusable token gets the anonymous answer.",
         "operationId": "getLimits",
         "parameters": [
           {
