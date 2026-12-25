@@ -486,9 +486,9 @@ function hostContract(spec) {
       ['id', 'nickname', 'nicknameAuto', 'grants']],
     'Visitor sign-in: its three refusals, any role text, signIn and the signed-in person in the ping, email and names only when shared');
   const people = spec.components.schemas.PageUsers?.properties ?? {};
-  assert.deepEqual([operations(spec).filter((operation) => operation.path.startsWith(`${HOST_BASE}/_users`)).map((operation) => [operation.operationId, operation.security]),
+  assert.deepEqual([operations(spec).filter((operation) => operation.path.startsWith(`${HOST_BASE}/_users`)).map((operation) => [operation.operationId, operation.security]).sort(),
     Object.keys(people).sort(), spec.components.schemas.PageUser?.required],
-    [['listUsers', 'addUsers', 'changeUser', 'deleteUser'].map((id) => [id, [{ VisitorCookie: [] }]]), ['items', 'next', 'roles'],
+    [['addUsers', 'changeUser', 'deleteUser', 'listUsers'].map((id) => [id, [{ VisitorCookie: [] }]]), ['items', 'next', 'roles'],
       ['id', 'nickname', 'nicknameAuto', 'grants', 'status', 'addedAt', 'firstSignInAt', 'lastSignInAt']],
     "The signed-in owner manages people on the page's own address by the visitor cookie; the answer never names other pages");
 }
