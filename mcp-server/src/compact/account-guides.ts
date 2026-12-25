@@ -213,7 +213,7 @@ function registerAccount(context: CompactContext): void {
       ? "Check this self-hosted server's sign-in, store (sign_in) or delete (sign_out) its profile token, view masked tokens or change account publishing access."
       : "Check connection status, view masked tokens or change account publishing access. Use status with requireAccount=true to request a connection. " +
         "Pages the user signed in to as a visitor: page_sign_ins lists them with what each author sees; update_page_sign_in changes the nickname or stops sharing; " +
-        "disconnect_page_sign_in signs the user out of one page's list or, with all=true, of every one. Only the user can share more, on BrewPage's own sign-in or profile page.",
+        "disconnect_page_sign_in, only at the user's word, ends one or, with all=true, every one. Only the user can share more, on BrewPage's own pages.",
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
     inputSchema: {
       action: z.enum(actions).default("status"),
@@ -229,11 +229,11 @@ function registerAccount(context: CompactContext): void {
       manageUrl: z.string().optional().describe("Private management link for a claim"),
       kind: z.enum(["html", "site", "file", "json", "kv"]).optional(),
       ...ADDRESS,
-      signInId: z.string().min(1).max(100).optional().describe("id of one sign-in from page_sign_ins"),
+      signInId: z.string().min(1).max(100).optional().describe("id from page_sign_ins"),
       nickname: z.string().max(40).optional().describe("Name the page's author sees; empty: a new random one"),
       stopSharing: z.array(z.enum(["email", "name"])).min(1).max(2).optional().describe("What the page's author no longer sees"),
       all: z.literal(true).optional().describe("Disconnect from every page"),
-      cursor: z.string().min(1).optional().describe("next of the previous page_sign_ins answer"),
+      cursor: z.string().min(1).optional().describe("next of the previous page_sign_ins"),
     },
     oauthScopes: ["account:read", "account:write"],
   }, async ({ action, ownerToken, ...args }) => {
