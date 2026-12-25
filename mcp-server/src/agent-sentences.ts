@@ -333,7 +333,8 @@ export const SENTENCES: Sentences = [
   ["; use a new list name for a shared one.", "; a shared one needs a new list name."],
   ["; use a new list name to let more people read.", "; a list for more readers needs a new list name."],
   ["Use a new list name for the wider version.", "The wider version needs a new list name."],
-  ["Publish the page with a token of your profile, then send the setting again.", "The `signIn` setting was not changed: it needs a token of the profile that holds the page."],
+  ["Send the same publish or setting again with the X-Owner-Token header set to the token the user gave you (or your own), if it belongs to a BrewPage profile.", "It needs a token of the BrewPage profile that holds the page, such as one the user gave."],
+  ["Send the same publish or setting again with ownerToken set to the token the user gave you (or your own), if it belongs to a BrewPage profile.", "It needs a token of the BrewPage profile that holds the page, such as one the user gave."],
   ["Rate limited. Retry after %1 s.", "Rate limited for another %1 s."],
   ["Not found or expired. Publish a new copy with POST %1.", "Not found or expired."],
   ["Not the owner: send the X-Owner-Token used to create it.", "Not the owner: accepted is the owner token of its create."],
@@ -353,4 +354,5 @@ export const SENTENCES: Sentences = [
   ["to store JSON data use %1 (or publish to your own namespace).", "JSON data itself fits kind json."],
   ["Published privately (no namespace): unlisted, not indexed. Meant to be found? Send namespace public: gallery + Google, Bing & AI search; anyone can read it.", "Published privately: unlisted, not indexed."],
   ["Declared lists: %1.", "The page declares %1."],
+  ["Signed-in and invited people: read_page_data users=true.", "Signed-in and invited people: `users` true."],
 ];

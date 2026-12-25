@@ -272,8 +272,8 @@ const SIGN_IN_ANSWERS = [
     "The request has a mistake: an invited person who never signed in can't be blocked. A deleted invitation has the same effect. Nothing was changed."],
   ['This page already has a user list with people. If other pages share it, send your whole state with signIn.users "own" to PATCH /api/{ns}/{id}/state first; else delete its people first. Or keep the list.',
     'This page already has a user list with people. A list other pages share is left with signIn.users "own" in `state`; a list of this page alone ends once its people are deleted.'],
-  ["Publish the page with a token of your profile, then send the setting again.",
-    "The `signIn` setting was not changed: it needs a token of the profile that holds the page."],
+  ["Visitor sign-in was not turned on or changed. Send the same publish or setting again with the X-Owner-Token header set to the token the user gave you (or your own), if it belongs to a BrewPage profile.",
+    "Visitor sign-in was not turned on or changed. It needs a token of the BrewPage profile that holds the page, such as one the user gave."],
   ["This list already has visitors' entries, so more people can't be allowed to read it. Use a new list name for the wider version.",
     "This list already has visitors' entries, so more people can't be allowed to read it. The wider version needs a new list name."],
   ["List grades keeps who can read it (visitor entries exist); use a new list name to let more people read.",
@@ -393,7 +393,7 @@ test("a refusal names tool fields, never HTTP headers, for every client", { time
       answers.forEach(({ result }, column) => { if (/X-(?:Owner-Token|Manage-Key|Password)/.test(JSON.stringify(result))) named.push({ column, name, args, message }); });
     }
   }
-  assert.deepEqual({ texts: texts.length, named }, { texts: 13, named: [] }, "a refusal names an HTTP header");
+  assert.deepEqual({ texts: texts.length, named }, { texts: 14, named: [] }, "a refusal names an HTTP header");
 });
 
 const MISSING = "index.html links to 4 files this site does not hold: delete.svg, docs/b c.pdf, send.js and 1 more. ";
@@ -416,6 +416,13 @@ const TOOL_NOTICES = [
   { code: "state-list-not-declared", message: `${UNDECLARED}Declared lists: send, votes.`,
     calls: [["read_page_data", { ...page, collection: "agenda" }], ["get_page_data", { ...proof, collection: "agenda" }]],
     others: () => `${UNDECLARED}Declared lists: send, votes.`, agents: `${UNDECLARED}The page declares send, votes.` },
+  { code: "state-list-not-declared", message: `${UNDECLARED}Declared lists: send, votes. Signed-in and invited people: GET /api/quiet-word/${ID}/state/_users.`,
+    calls: [["read_page_data", { ...page, collection: "agenda" }]],
+    others: () => `${UNDECLARED}Declared lists: send, votes. Signed-in and invited people: read_page_data users=true.`,
+    agents: `${UNDECLARED}The page declares send, votes. Signed-in and invited people: \`users\` true.` },
+  { code: "state-list-not-declared", message: `${UNDECLARED}Declared lists: send, votes. Signed-in and invited people: GET /api/quiet-word/${ID}/state/_users.`,
+    calls: [["get_page_data", { ...proof, collection: "agenda" }]],
+    others: () => `${UNDECLARED}Declared lists: send, votes.`, agents: `${UNDECLARED}The page declares send, votes.` },
   ...([
     ["state-not-declared", "This page wants to save data, but it doesn't say what to save yet: ", "send `state` in the JSON publish body, or PATCH /api/{ns}/{id}/state with {}.",
       "turn it on with publication_settings state {}, or send `state` with the next update_publication.", "turn it on with configure_page_data state {}, or send `state` with the next update_html.", "`state` {} turns it on."],
@@ -425,6 +432,9 @@ const TOOL_NOTICES = [
       " To update an existing site in place, use update_publication with its owner token.", " To update an existing site in place, use update_html with its owner token.", ""],
     ["content-not-published", "Not published as a new page; a closely matching publication was returned.", ` To update your own page, use PUT /api/html/public/${ID} with its owner token.`,
       " To update your own page, use update_publication with its owner token.", " To update your own page, use update_html with its owner token.", ""],
+    ["sign-in-needs-profile", "Visitor sign-in was not turned on or changed. ", "Send the same publish or setting again with the X-Owner-Token header set to the token the user gave you (or your own), if it belongs to a BrewPage profile.",
+      "Send the same publish or setting again with ownerToken set to the token the user gave you (or your own), if it belongs to a BrewPage profile.",
+      "Send the same publish or setting again with ownerToken set to the token the user gave you (or your own), if it belongs to a BrewPage profile.", "It needs a token of the BrewPage profile that holds the page, such as one the user gave."],
     ["state-users-kept", "This page keeps its user list: it has people and other pages share it.", ' To start a new one, send your whole state with signIn.users "own" to PATCH /api/{ns}/{id}/state.',
       ' To start a new one, send your whole state with signIn.users "own" to publication_settings.', ' To start a new one, send your whole state with signIn.users "own" to configure_page_data.', ""],
     ["lambda-needs-profile", "Server code needs ", "your free BrewPage profile: send X-Owner-Token with a token of the profile that publishes this page (or publish signed in), so `lambda` was not saved.",

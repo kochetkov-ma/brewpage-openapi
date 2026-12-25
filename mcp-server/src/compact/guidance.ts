@@ -35,6 +35,8 @@ const NOTICE_STEPS: ReadonlyArray<readonly [RegExp, string, string?]> = [
   [/ to PATCH \/api\/\S+\/state\b/, " to publication_settings", " to configure_page_data"],
   [/turn it on with PATCH \/api\/\S+\/lambda \{"enabled": true\}/, 'turn it on with publication_settings lambda {"enabled":true}'],
   [/send X-Owner-Token with a token /, "send ownerToken with a token "],
+  [/with the X-Owner-Token header set to /, "with ownerToken set to "],
+  [/ Signed-in and invited people: GET \/api\/\S+\/state\/_users\.$/, " Signed-in and invited people: read_page_data users=true.", ""],
   [/use PUT \/api\/(?:html|sites)\/\S+ with its owner token/, "use update_publication with its owner token", "use update_html with its owner token"],
   [/POST \/api\/\S+\/link-name\b/, "publication_settings linkName"],
   [/POST \/api\/\S+\/extend\b/, "use publication_settings with extend true", "use set_publication with extend true"],
