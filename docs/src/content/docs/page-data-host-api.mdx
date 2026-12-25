@@ -29,7 +29,8 @@ The JSON is exported from the BrewPage backend together with the main contract a
 - Errors are `ErrorResponse` with a `STATE_*` code; an endpoint call also answers `LAMBDA_FAILED` or `LAMBDA_TIMEOUT`.
 - Each visitor reads and writes only their own entries unless a list is shared; the page's owner reads them all.
 - A visitor signed in to BrewPage on the page keeps their entries on every device; a list with `write: "accounts"` takes writes only from signed-in visitors (`STATE_ACCOUNT_REQUIRED` otherwise).
-- On a page with visitor sign-in (`signIn` in its settings) the ping also carries `signIn` and `user`, the signed-in person, and `role` is `owner`, the person's role, `user` (no role) or `visitor` (signed out). A list can name the roles that write it (`STATE_ROLE_REQUIRED` for anyone else) and the roles that read all of it; others get only their own entries. `STATE_SIGN_IN_REFUSED` means that the page's author has not let this person in.
+- On a page with visitor sign-in (`signIn` in its settings) the ping also carries `signIn` and `user`, the signed-in person: `id`, `nickname`, `nicknameAuto` (a random one), `grants`, and `email`, `firstName`, `lastName` when the person shared them. `role` is `owner`, the role the author gave, `user` (no role) or `visitor` (signed out). A list can name the roles that write it (`STATE_ROLE_REQUIRED` for anyone else) and the roles that read all of it; others get only their own entries. `STATE_SIGN_IN_REFUSED` means that the page's author has not let this person in, `STATE_CONSENT_REQUIRED` that the page needs something the person did not agree to share.
+- The page's owner, signed in on the page, manages its people under `_users`; anyone else gets `403` `STATE_OWNER_REQUIRED`. With `scope=all` the owner's listing names in `user` who saved each entry.
 
 ## Operations
 
@@ -42,6 +43,10 @@ The JSON is exported from the BrewPage backend together with the main contract a
 | `POST /_bp/state/v1/_account` | Finish signing in on this page with the one-time code |
 | `DELETE /_bp/state/v1/_account` | Sign out on this page; nothing is deleted |
 | `POST /_bp/state/v1/_account/claim` | Move this browser's guest entries to the account |
+| `GET /_bp/state/v1/_users` | List or search the people of a page with visitor sign-in (owner) |
+| `POST /_bp/state/v1/_users` | Invite people by email or change them (owner) |
+| `PATCH /_bp/state/v1/_users/{id}` | Change a person's role or block them (owner) |
+| `DELETE /_bp/state/v1/_users/{id}` | Remove a person or an invitation (owner) |
 | `GET /_bp/state/v1/{col}` | List entries of a list |
 | `GET /_bp/state/v1/{col}/_stats` | Count the entries of a list |
 | `GET /_bp/state/v1/{col}/{key}` | Read one entry |

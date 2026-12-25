@@ -6,6 +6,16 @@ order: 5
 
 # Changelog
 
+## MCP 3.16.0 — visitors choose what they share, and your own page sign-ins
+
+`state.signIn` on `publish`, `update_publication` and `publication_settings` takes `ask`: `email` (`"optional"` or `"required"`) and `name` (`"optional"`); visitors choose what to share. `signIn.roles` is gone: a role is any text of up to 40 characters except `owner`, `user` and `visitor`, and `write` and `read` of a list take up to 8 of them undeclared. `read_page_data` with `users: true` takes `q` (search in nickname, name, email, role and ID), `role` and `cursor`; a person has `nickname`, `nicknameAuto`, `grants` and what they shared, no longer `name` and `role`. `write_page_data` with `users` takes rows of `email` and `grants`, or of `id` with `grants` or `blocked`; `name` and a bare `role` are no longer accepted. Entries of a page with visitor sign-in name the person who saved them in `user`.
+
+`account` has three new actions for pages where the connected user signed in as a visitor: `page_sign_ins` (`cursor`), `update_page_sign_in` (`signInId` with `nickname`, `stopSharing` or both) and `disconnect_page_sign_in` (`signInId`, or `all: true`). The list needs `account:read`, the changes `account:write`. The guides follow: in a page's code `s.user.nickname`, in server code `event.visitor.nickname` and `event.visitor.email`. Three refusals and notices about visitor sign-in read more clearly in Claude and Meta AI. 13 tools; names unchanged.
+
+## Page data packages 0.5.0 — visitors choose what they share, on your machine too
+
+`npx brewpage-data dev` and `createDev()` follow the new visitor sign-in: `signIn.ask`, nicknames, roles as any text, a required email checked before `onSignIn`, and the owner as a person who can sign in (`dev.signIn("owner")`). `State.users` is new for the signed-in owner: `list` (`q`, `role`, `cursor`), `invite`, `setRole`, `block` and `remove`; anybody else gets `not_owner`. `users.json` rows add `nickname`, `email`, `firstName`, `lastName` and `share`; their `name` is only your handle for the person and never reaches the page. Changed: `PageUser` has `nickname`, `nicknameAuto`, `grants` and the shared `email`, `firstName`, `lastName` in place of `name`; `visitor` in `lambda.js` has the same fields beside `role` and `user`; `signIn.roles` is ignored with a notice. Pages without `signIn` are unchanged.
+
 ## MCP 3.15.0 — sites with images, and answers that name the way on
 
 A site file of `publish` and `update_publication` takes `encoding: "base64"` for images, fonts and other binary files. A file under an image path whose content is not an image refuses the whole call. A connected BrewPage account publishes and updates such a site directly, without `ownerToken`. A failed download from `url` names its cause, an unknown field is answered with the fields that fit, a management link sent as `link` for a change is answered with `manageUrl`, and `link` can come with the matching `kind`. `read_page_data` with `collection` passes on why a list is empty (`state-off`, `state-list-not-declared`). The 13 tools keep their names, and existing calls work as before.

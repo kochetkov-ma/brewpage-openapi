@@ -1,5 +1,28 @@
 # Release Notes
 
+## MCP 3.16.0 — Visitors choose what they share, and you see where you signed in
+
+- Ask your AI app for a page that asks visitors for their email or name. Each visitor sees what the page asks for and chooses what to share. You can require the email; the name is always their choice.
+- Everybody on such a page has a nickname: their own, or a random one.
+- A role can be any text now, for example "class 5B teacher", and you no longer list the roles first.
+- Your AI app finds people on your page by nickname, name, email or role, and shows who saved each entry.
+- New: ask which pages you signed in to and what each author sees. Your AI app can change your nickname there, stop sharing your email or name, or disconnect you from one page or from all of them. Connect your BrewPage account for this.
+- Your AI app can only take sharing away. To share more, you do it yourself on BrewPage.
+- Three answers about visitor sign-in now say more clearly in Claude and Meta AI what is missing: a new list name when more people should read a list, or a page in your profile.
+- Changed names: in a page's code `s.user.name` is now `s.user.nickname`, and in server code `event.visitor.name` is now `event.visitor.nickname`, with `event.visitor.email` when the person shared it. In the settings `signIn.ask` is new and `signIn.roles` is no longer used. If your page has visitor sign-in, ask your AI app to update its code.
+- When your AI app adds people, their role goes into `grants`, and you no longer type a name for them.
+- The 13 tools keep their names. Calls that do not add or change people work as before.
+
+## Page data packages 0.5.0 — Visitors choose what they share, on your machine too
+
+- `npx brewpage-data dev` signs people in as BrewPage does now: your page asks for an email or a name with `signIn.ask`, and it gets only what the person shares.
+- Everybody has a nickname, their own or a random `anon-...` one: `state.user.nickname`.
+- You can sign in locally as the page's owner and manage people from the page: `state.users` lists and searches them, invites by email, gives a role, blocks and removes.
+- A role is any text of up to 40 characters; you no longer list the roles in the settings.
+- In `users.json` you can give your made-up people a nickname, an email, a first and last name, and say what they share. A file with only `name` and `role` still works.
+- Changed names: `state.user.name` is now `state.user.nickname`; in `lambda.js`, `event.visitor.name` is now `event.visitor.nickname`, and `event.visitor.email` is there when the person shared it. `signIn.roles` is ignored with a notice. The TypeScript types show what to change.
+- Pages without `signIn` work as before.
+
 ## MCP 3.15.0 — Sites with images, and answers that name the way on
 
 - Your AI app can publish a site with images and fonts in one call. Before, the call said "Published" and the images were broken.
