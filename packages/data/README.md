@@ -223,7 +223,7 @@ state.onRole(() => show(state.user ? state.user.nickname : "guest"));   // now a
 Signed in on the page, its owner manages people:
 
 ```ts
-const people = await state.users.list({ q: "ann" });   // you first, then 50 a page; more: { cursor: people.next }
+const people = await state.users.list({ q: "ann" });   // you first (if the search finds you), then 50 a page; more: { cursor: people.next }
 await state.users.invite("ann@example.com", "teacher"); // no mail is sent
 await state.users.setRole(id, null);
 await state.users.block(id, true);

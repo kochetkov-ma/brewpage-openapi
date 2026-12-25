@@ -180,7 +180,7 @@ export interface UserListOptions {
 }
 
 export interface Users {
-  /** The owner first, then 50 people a page. */
+  /** The owner first (if the search finds them), then 50 people a page. */
   list(opts?: UserListOptions): Promise<UserList>;
   /** Adds this email to the people of the page, no mail is sent; without `role` a person already there keeps theirs. */
   invite(email: string, role?: string | null): Promise<ListedUser>;
