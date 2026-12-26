@@ -27,7 +27,8 @@ export const DOMAIN_PROBLEMS: Record<string, string> = {
 /** Compact owner recipe from "### Connect a domain with MCP". */
 export const DOMAIN_MCP_GUIDE = [
   "For an owned hostname use `domains` with `action:\"attach\"`, hostname and the HTML or site target,",
-  "or send `domain` on `publish`. Relay exact DNS records, keep mail records and use DNS only at",
-  "Cloudflare. After DNS changes call `domains` with `action:\"check\"` once; read with `action:\"get\"`",
-  "and follow `nextStep`.",
+  "or send `domain` on `publish`. Relay exact DNS records, keep MX (email) records; on a",
+  "root domain, if one points to it, first point it to another name with the old address, or mail stops.",
+  "Use DNS only at Cloudflare. After DNS changes call `domains` with `action:\"check\"` once; read with",
+  "`action:\"get\"` and follow `nextStep`.",
 ].join("\n") + "\n";

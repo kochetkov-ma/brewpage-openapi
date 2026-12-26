@@ -19,8 +19,8 @@ const LAMBDA_SHORT = 'llms-lambda.txt';
 const LAMBDA_SECTION = '## Brew Lambda';
 const LAMBDA_RECIPE = '### Recipe';
 const LAMBDA_MCP = '### Brew Lambda with MCP';
-/** MCP copies swap the cross-block's agent-doc links for the packaged topic; no other llms-lambda link may survive. */
-const LAMBDA_LINKS = 'https://brewpage.app/llms-lambda.txt, https://brewpage.app/llms-lambda-full.txt';
+/** MCP copies swap the cross-block's agent-doc link for the packaged topic; no other llms-lambda link may survive. */
+const LAMBDA_LINKS = 'https://brewpage.app/llms-lambda.txt';
 const LAMBDA_TOPIC = 'get_guide topic=lambda';
 /** The benchmark-gated Brew Lambda recipe (design D46) is its own cap, not trimmed to the shared one. */
 const LAMBDA_MAX_CHARS = 6144;

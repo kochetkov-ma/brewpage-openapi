@@ -393,3 +393,10 @@ You have reached what one visitor can save here. Remove an older file of yours t
 Not extended, the expiry stays as it was. Add your owner token to a free profile (X1), then send this call again.
 Not extended, the expiry stays as it was. Add this publication to a free profile by its manage link at X1, then send this call again.
 If an MX record points to X1 itself, first point it to another name with the old address, such as mail.X1, or mail stops arriving.
+TTL 'X1' was ignored; updates keep the original expiry. To keep it longer, POST /api/{type}/{ns}/{id}/extend with an owner token that is in a free profile.
+Malformed request body: send JSON {"key": "color", "value": "red"}; value is a string
+Malformed request body: send JSON {"value": "red"}; value is a string
+Content-Type 'X1' is not supported; accepted: application/json, application/*+json: send JSON {"key": "color", "value": "red"}; value is a string
+Content-Type 'X1' is not supported; accepted: application/json, application/*+json: send JSON {"value": "red"}; value is a string
+This entry is over X1 bytes, the page's maxDocBytes. Raise maxDocBytes in the page's state (up to X1), or keep a growing list as many entries, not one.
+This entry is over X1 bytes, the highest maxDocBytes. Keep a growing list as many entries, not one.

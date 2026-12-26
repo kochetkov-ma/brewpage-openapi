@@ -32,20 +32,20 @@ export const PAGE_DATA_GUIDE = [
   "Check saves, sign-ins, Telegram/email you, unique slots: lambda.js (Brew Lambda, profile; npx brewpage-data@0.5.0 dev): get_guide topic=lambda",
   "3) Sign-in: same person each time, roles. Needs a profile token, else dropped.",
   "state {\"signIn\":{\"ask\":{\"email\":\"optional\"},\"newRole\":\"student\"},\"collections\":{\"homework\":{\"mode\":\"shared\",\"write\":[\"student\"],\"read\":[\"teacher\"]}}}",
-  "Invitees only: signIn \"who\":\"list\" (else anyone, as newRole); guests still read a shared list without \"read\". Invite:",
+  "Invitees only: signIn \"who\":\"list\" (else anyone, as newRole); guests read a shared list without \"read\". Invite:",
   "same curl to /api/<ns>/<id>/state/_users -d '{\"users\":[{\"email\":\"a@b.co\",\"grants\":{\"role\":\"teacher\"}}]}'",
   "Manage > Users, or:",
   "s.users.list({q, role}) .invite(email, role) .setRole(id, role) .block(id, true) .remove(id)",
   "s.user = {id, nickname, email?, firstName?, lastName?}|null (? = if shared; names repeat: use id)",
   "s.role = \"visitor\" (signed out), \"user\" (no role), \"owner\" or a role. read needs shared; others: own entries.",
   "ask, not own fields: email \"optional\"|\"required\", name \"optional\". HTML is public even so: private text in a list with read.",
-  "s.signIn() only on tap, never at load. No signIn: any name can be typed. Owner: c.list({all: true}), c.removeById(d.id).",
+  "s.signIn() only on tap, not at load. No signIn: any name can be typed. Owner: c.list({all: true}), c.removeById(d.id).",
   "4) Test locally: from disk, http(s)://localhost, 127.0.0.1, [::1], *.localhost: bp.state() = local preview, s.local === true,",
   "no rules or sign-in. ?bp-local=owner, ?bp-local=off.",
   "5) Tell visitors: \"What you enter is saved on BrewPage and can be read by this page's author.\"",
   "Shared: \"Your message is public: everyone who opens this page can read it.\" Never collect passwords, keys, cards.",
   "6) Errors: show e.message. e.code: rate_limited (e.retryAfter s), quota, role_required...",
-  "7) Limits: entry 16 KiB; visitor 20 entries, 32 KiB, 30 writes/min; files 20 of 5 MiB, 20 MiB: images, text, CSV, JSON; PDF: private only.",
+  "7) Limits: entry 16 KiB (maxDocBytes <=65536): many small, not one growing; visitor 20 entries, 32 KiB, 30 writes/min; files 20 of 5 MiB, 20 MiB: images, text, CSV, JSON; PDF: private only.",
 ].join("\n") + "\n";
 /** Page script call shapes: the "bp.state() -> s|null" line of llms-full.txt. */
 export const PAGE_DATA_CALLS = "bp.state() -> s|null (guard it); c=s.col(\"name\"); c.set(key,value) c.get(key) c.remove(key) c.add(value) c.list({order,limit}) c.stats({countBy})";
