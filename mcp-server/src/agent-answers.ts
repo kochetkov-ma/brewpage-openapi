@@ -31,7 +31,7 @@ function sentence(text: string): string {
   const hide = (value: string) => `\u0001${held.push(value) - 1}\u0001`;
   const bare = stated(text.replace(/"(?:\\.|[^"\\])*"/g, hide).replace(/\{[^{}]*\}/g, hide));
   const kept = DIRECTS.test(bare) ? bare.split(/(?<=[;:]) /).filter((clause) => !DIRECTS.test(clause) && clause !== "Accepted:").join(" ").replace(/[;:]$/, ".") : bare;
-  const shown = /^[A-Z]/.test(text) ? kept.replace(/^[a-z]/, (letter) => letter.toUpperCase()) : kept;
+  const shown = /^[A-Z]/.test(text) ? kept.replace(/^[a-z](?!\w*:\/\/)/, (letter) => letter.toUpperCase()) : kept;
   // An object holds quoted parts of its own.
   return held.reduceRight((line, value, index) => line.replace(`\u0001${index}\u0001`, () => value), shown);
 }

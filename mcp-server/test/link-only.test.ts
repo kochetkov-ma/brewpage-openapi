@@ -11,6 +11,7 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import ts from "typescript";
 import { factAnswer, factText } from "../src/agent-answers.js";
 import { noticeInTools } from "../src/compact/guidance.js";
+import { DOMAIN_PROBLEMS } from "../src/guides/custom-domain.js";
 import { createServer } from "../src/tools.js";
 
 const HTTP_ENTRY = fileURLToPath(new URL("../dist/http.js", import.meta.url));
@@ -278,6 +279,15 @@ test("wording of the BrewPage API states facts for Claude and Meta", () => {
   assert.deepEqual(served.filter(({ message, shown }) => losesReason(message, shown)).map(({ message, shown }) => ({ message, shown })), [], "a refused setting or request loses its reason or its outcome");
 });
 
+test("every custom domain problem states facts for Claude and Meta", () => {
+  // GIVEN the problem line of an accepted answer, one per generated row.
+  const lines = Object.entries(DOMAIN_PROBLEMS).map(([problem, fix]) => `Problem: ${problem} (${fix})`);
+  // WHEN it is served to a link-only agent.
+  const shown = lines.map((text) => factAnswer({ content: [{ type: "text", text }] }).content[0].text);
+  // THEN no fix is left as an instruction.
+  assert.deepEqual(shown.filter(instructs), [], "a custom domain problem instructs the model");
+});
+
 /** [answer as other clients read it, the same answer for Claude and Meta] */
 const KEPT_ANSWERS = [
   ["Complete disconnect_page_sign_in in your signed-in BrewPage profile at https://account.brewpage.app/account.",
@@ -319,6 +329,9 @@ const KEPT_ANSWERS = [
     "Managing users needs the BrewPage profile that holds this page. It works signed in there or with its profile token."],
   ["onSignIn is saved but does not run: this page has no sign-in. Turn it on with `signIn` in `state`.",
     "onSignIn is saved but does not run: this page has no sign-in. `signIn` in `state` turns it on."],
+  ["Publishing refused: hiding, removing or changing the BrewPage badge is not allowed. Remove the code that hides the badge, then publish again; the same content will be refused again. To hide the badge, publish without that code first, then turn the badge off for that publication with a free profile (up to 5): https://brewpage.app/help#hide-badge",
+    "Publishing refused: hiding, removing or changing the BrewPage badge is not allowed. Accepted: the content without the code that hides the badge; unchanged content will be refused again. Once it is published that way, the badge can be turned off for that publication in a free profile (up to 5): https://brewpage.app/help#hide-badge"],
+  ["The page was not accepted, so nothing changed. Remove that part: https://brewpage.app/help", "The page was not accepted, so nothing changed. https://brewpage.app/help"],
 ] as const;
 
 test("refusals keep their reason and the way out for Claude and Meta", () => {
@@ -416,8 +429,8 @@ test("every answer states facts for Claude and Meta and stays as it was for ever
   assert.deepEqual({ wrong, guided: guidedByOutcome }, { wrong: [], guided: { none: 1752, not_found: 81, owner_proof_needed: 136 } },
     "an answer instructs the model, is empty or differs between the two agents");
   // THEN every other client gets its pinned bytes; a text changed for all clients on purpose moves this digest.
-  // 3.15.0: moved by header names that became tool fields in refusals, the longer list of backend messages, the notices of a Page data list and tool names in notices; 3.16.0: sign-in texts, the token notice of 2.143.2.
-  assert.equal(others.digest("hex"), "cd5768f5865f94b54c169bddf1efaffa1c153526feef323d80eff95d3ea974e3", "answers of other clients are unchanged");
+  // 3.15.0: moved by header names that became tool fields in refusals, the longer list of backend messages, the notices of a Page data list and tool names in notices; 3.16.0: sign-in texts, the token notice of 2.143.2; 3.16.1: an MX record of a root domain.
+  assert.equal(others.digest("hex"), "ec1701c2897c4257227f65d316f959839fc287bd27d479f894b51d4cf74d0a6f", "answers of other clients are unchanged");
 });
 
 test("a refusal names tool fields, never HTTP headers, for every client", { timeout: 60_000 }, async (t) => {
@@ -478,7 +491,7 @@ const TOOL_NOTICES = [
       "Send the same publish or setting again with ownerToken set to the token the user gave you (or your own), if it belongs to a BrewPage profile.",
       "Send the same publish or setting again with ownerToken set to the token the user gave you (or your own), if it belongs to a BrewPage profile.", "It needs a token of the BrewPage profile that holds the page, such as one the user gave."],
     ["sign-in-users-kept", "This page keeps its user list: it has people and other pages share it.", ' To start a new one, send your whole state with signIn.users "own" to PATCH /api/{ns}/{id}/state.',
-      ' To start a new one, send your whole state with signIn.users "own" to publication_settings.', ' To start a new one, send your whole state with signIn.users "own" to configure_page_data.', ""],
+      ' To start a new one, send your whole state with signIn.users "own" to publication_settings.', ' To start a new one, send your whole state with signIn.users "own" to configure_page_data.', ' A new one starts with signIn.users "own" in `state`.'],
     ["sign-in-users-kept", "This page already has a user list with people. ", 'If other pages share it, send your whole state with signIn.users "own" to PATCH /api/{ns}/{id}/state first; else delete its people first. Or keep the list.',
       'If other pages share it, send your whole state with signIn.users "own" to publication_settings first; else delete its people first. Or keep the list.',
       'If other pages share it, send your whole state with signIn.users "own" to configure_page_data first; else delete its people first. Or keep the list.',
@@ -499,6 +512,14 @@ const TOOL_NOTICES = [
       "to store JSON data use publish with kind json (or publish to your own namespace).", "to store JSON data use publish_json (or publish to your own namespace).", "JSON data itself fits kind json."],
   ] as const).map(([code, lead, rest, now, older, fact]) => ({ code, message: lead + rest, calls: [["publish", PAGE], ["publish_html", PAGE]] as const,
     others: (tool: string) => lead + (tool === "publish" ? now : older), agents: lead + fact })),
+  ...([
+    ["Add your owner token to a free profile (https://account.brewpage.app), then send this call again.",
+      "Extending needs a free BrewPage profile: the publication's owner token is added to one at https://account.brewpage.app under \"Add existing token\"; the same call works after that."],
+    ["Add this publication to a free profile by its manage link at https://account.brewpage.app/claim, then send this call again.",
+      "Extending needs a free BrewPage profile: the publication joins one at https://account.brewpage.app/claim, signed in, with its management link; the same call works after that."],
+  ] as const).map(([step, fact]) => ({ code: "extend-needs-profile", message: `Not extended, the expiry stays as it was. ${step}`,
+    calls: [["publication_settings", { ...page, extend: true }], ["set_publication", { ...old, extend: true }]] as const,
+    others: () => `Not extended, the expiry stays as it was. ${step}`, agents: `Not extended, the expiry stays as it was. ${fact}` })),
 ];
 
 test("a notice names tools and fields, never a REST path or a ZIP, and keeps its names for every client", { timeout: 20_000 }, async (t) => {
@@ -512,7 +533,7 @@ test("a notice names tools and fields, never a REST path or a ZIP, and keeps its
     const { result } = await call(headers, "tools/call", { name, arguments: args });
     // THEN the notice stands in its text, as a line or in the receipt object, in the client's form.
     const text: string = result.content[0].text;
-    const receipt = text.split("\n").find((line) => line.startsWith("{"));
+    const receipt = text.split("\n").map((line) => line.replace(/^extend: /, "")).find((line) => line.startsWith("{"));
     const line = text.split("\n").find((row) => row.startsWith("Notice ("));
     assert.deepEqual({ isError: result.isError, shown: receipt ? JSON.parse(receipt).notices : line },
       { isError: undefined, shown: receipt ? [{ code, message: linkOnly ? agents : others(name) }] : `Notice (${code}): ${linkOnly ? agents : others(name)}` }, `${name} ${code} for ${caller}`);
