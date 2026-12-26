@@ -6,6 +6,12 @@ order: 5
 
 # Changelog
 
+## API contract 2.145.3 — why visitors could not save
+
+`StateConfigResponse` of `GET /api/{ns}/{id}/state` has an optional `visitorSizeLimitReached` (`at`, `setting`, `limit`): visitors could not save at `maxDocBytes` or `maxBytesPerVisitor` in the last 7 days, and `setting` names the one to raise. It is absent otherwise. 89 paths and 122 operations; Page data host 21 operations, all unchanged.
+
+Answers of the same release that the schema does not list: a KV call with a wrong body shows the expected one, and `ttl` sent with an update names the call that keeps a page longer.
+
 ## MCP 3.16.0 — visitors choose what they share, and your own page sign-ins
 
 `state.signIn` on `publish`, `update_publication` and `publication_settings` takes `ask`: `email` (`"optional"` or `"required"`) and `name` (`"optional"`); visitors choose what to share. `signIn.roles` is gone: a role is any text of up to 40 characters except `owner`, `user` and `visitor`, and `write` and `read` of a list take up to 8 of them undeclared. `read_page_data` with `users: true` takes `q` (search in nickname, name, email, role and ID), `role` and `cursor`; a person has `nickname`, `nicknameAuto`, `grants` and what they shared, no longer `name` and `role`. `write_page_data` with `users` takes rows of `email` and `grants`, or of `id` with `grants` or `blocked`; `name` and a bare `role` are no longer accepted. Entries of a page with visitor sign-in name the person who saved them in `user`.

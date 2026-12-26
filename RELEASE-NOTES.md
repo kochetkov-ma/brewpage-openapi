@@ -14,6 +14,12 @@
 - When your AI app adds people, their role goes into `grants`, and you no longer type a name for them.
 - The 13 tools keep their names. Calls that do not add or change people work as before.
 
+## API contract 2.145.3 — 2026-12-26
+
+- Synced from the integration-tested contract of brewpage-app release v2.145.3 (source `ce7e46113edce54475614d981ad55f2f47890367`), clean tree. 89 paths and 122 operations, unchanged; Page data host 21 operations, unchanged.
+- When visitors cannot save because an entry or their entries are too big, the page data settings say so: `visitorSizeLimitReached` names the setting to raise.
+- A key-value call with a wrong body now shows the right one, and `ttl` sent with an update says how to keep the page longer.
+
 ## API contract 2.144.0 — 2026-12-25
 
 - Synced from the integration-tested contract of brewpage-app release v2.144.0 (source `5835165080ba407b91010ec97d3d028674e86541`), clean tree. 89 paths and 122 operations, unchanged; Page data host 21 operations, four new.

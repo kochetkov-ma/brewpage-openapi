@@ -4511,6 +4511,12 @@ components:
             raised
           oneOf:
             - $ref: '#/components/schemas/StateVisitorLimitReached'
+        visitorSizeLimitReached:
+          description: >-
+            Visitors could not save at maxDocBytes or maxBytesPerVisitor in the last 7 days; absent otherwise or once
+            that setting changed
+          oneOf:
+            - $ref: '#/components/schemas/StateVisitorSizeLimitReached'
       required:
         - alert
         - caps
@@ -5147,6 +5153,27 @@ components:
         - at
         - limit
       type: object
+    StateVisitorSizeLimitReached:
+      properties:
+        at:
+          description: Last refused save (at most one mark per UTC day)
+          format: date-time
+          type: string
+        limit:
+          description: Value of that setting in bytes when it was refused
+          format: int32
+          type: integer
+        setting:
+          description: 'Setting to raise: size of one entry, or of everything one visitor keeps'
+          enum:
+            - maxDocBytes
+            - maxBytesPerVisitor
+          type: string
+      required:
+        - at
+        - limit
+        - setting
+      type: object
     StateWriteResponse:
       properties:
         createdAt:
@@ -5757,7 +5784,7 @@ info:
     url: https://www.apache.org/licenses/LICENSE-2.0
   termsOfService: https://brewpage.app/terms
   title: BrewPage API
-  version: 2.145.2
+  version: 2.145.3
 openapi: 3.1.0
 paths:
   /api/convert:
