@@ -299,7 +299,7 @@ const KEPT_ANSWERS = [
   ["The request has a mistake: an invited person who never signed in can't be blocked. Delete the invitation instead. Nothing was changed.",
     "The request has a mistake: an invited person who never signed in can't be blocked. A deleted invitation has the same effect. Nothing was changed."],
   ['This page already has a user list with people. If other pages share it, send your whole state with signIn.users "own" to PATCH /api/{ns}/{id}/state first; else delete its people first. Or keep the list.',
-    'This page already has a user list with people. A list other pages share is left with signIn.users "own" in `state`; a list of this page alone ends once its people are deleted.'],
+    'This page already has a user list with people. A list other pages share is left only in the page\'s settings, with the complete `signIn` and users "own" in it; a list of this page alone ends once its people are deleted.'],
   ["Visitor sign-in was not turned on or changed. Send the same publish or setting again with the X-Owner-Token header set to the token the user gave you (or your own), if it belongs to a BrewPage profile.",
     "Visitor sign-in was not turned on or changed. It needs a token of the BrewPage profile that holds the page, such as one the user gave."],
   ["This list already has visitors' entries, so more people can't be allowed to read it. Use a new list name for the wider version.",
@@ -333,6 +333,8 @@ const KEPT_ANSWERS = [
     "Publishing refused: hiding, removing or changing the BrewPage badge is not allowed. Accepted: the content without the code that hides the badge; unchanged content will be refused again. Once it is published that way, the badge can be turned off for that publication in a free profile (up to 5): https://brewpage.app/help#hide-badge"],
   ['{"applied":[{"field":"state","result":{"declared":true,"notices":[{"code":"state-off","message":"visitors cannot save entries. Turn it on with PATCH /api/a/b/state."}]}}]}',
     '{"applied":[{"field":"state","result":{"declared":true,"notices":[{"code":"state-off","message":"visitors cannot save entries; `state` turns it on."}]}}]}'],
+  ["If an MX record points to example.com itself, first point it to another name with the old address, such as mail.example.com, or mail stops arriving. Read GET /api/domains/example.com until status is active, usually within 30 minutes.",
+    "An MX record that points to example.com itself needs another name with the old address first, such as mail.example.com, or mail stops arriving. It is usually active within 30 minutes."],
   ["The page was not accepted, so nothing changed. Remove that part: https://brewpage.app/help", "The page was not accepted, so nothing changed. https://brewpage.app/help"],
 ] as const;
 
@@ -432,7 +434,7 @@ test("every answer states facts for Claude and Meta and stays as it was for ever
     "an answer instructs the model, is empty or differs between the two agents");
   // THEN every other client gets its pinned bytes; a text changed for all clients on purpose moves this digest.
   // 3.15.0: moved by header names that became tool fields in refusals, the longer list of backend messages, the notices of a Page data list and tool names in notices; 3.16.0: sign-in texts, the token notice of 2.143.2; 3.16.1: an MX record of a root domain.
-  assert.equal(others.digest("hex"), "ec1701c2897c4257227f65d316f959839fc287bd27d479f894b51d4cf74d0a6f", "answers of other clients are unchanged");
+  assert.equal(others.digest("hex"), "56615bc9595bc03bc85b11b5bf97a6567d976ac093143647b624725327384558", "answers of other clients are unchanged");
 });
 
 test("a refusal names tool fields, never HTTP headers, for every client", { timeout: 60_000 }, async (t) => {
@@ -493,11 +495,11 @@ const TOOL_NOTICES = [
       "Send the same publish or setting again with ownerToken set to the token the user gave you (or your own), if it belongs to a BrewPage profile.",
       "Send the same publish or setting again with ownerToken set to the token the user gave you (or your own), if it belongs to a BrewPage profile.", "It needs a token of the BrewPage profile that holds the page, such as one the user gave."],
     ["sign-in-users-kept", "This page keeps its user list: it has people and other pages share it.", ' To start a new one, send your whole state with signIn.users "own" to PATCH /api/{ns}/{id}/state.',
-      ' To start a new one, send your whole state with signIn.users "own" to publication_settings.', ' To start a new one, send your whole state with signIn.users "own" to configure_page_data.', ' A new one starts with signIn.users "own" in `state`.'],
+      ' To start a new one, send your whole state with signIn.users "own" to publication_settings.', ' To start a new one, send your whole state with signIn.users "own" to configure_page_data.', ' A publish keeps it; the page\'s settings start a new one, with the complete `signIn` and users "own" in it.'],
     ["sign-in-users-kept", "This page already has a user list with people. ", 'If other pages share it, send your whole state with signIn.users "own" to PATCH /api/{ns}/{id}/state first; else delete its people first. Or keep the list.',
       'If other pages share it, send your whole state with signIn.users "own" to publication_settings first; else delete its people first. Or keep the list.',
       'If other pages share it, send your whole state with signIn.users "own" to configure_page_data first; else delete its people first. Or keep the list.',
-      'A list other pages share is left with signIn.users "own" in `state`; a list of this page alone ends once its people are deleted.'],
+      'A list other pages share is left only in the page\'s settings, with the complete `signIn` and users "own" in it; a list of this page alone ends once its people are deleted.'],
     ["lambda-needs-profile", "Server code needs ", "your free BrewPage profile: send X-Owner-Token with a token of the profile that publishes this page (or publish signed in), so `lambda` was not saved.",
       "your free BrewPage profile: send ownerToken with a token of the profile that publishes this page (or publish signed in), so `lambda` was not saved.",
       "your free BrewPage profile: send ownerToken with a token of the profile that publishes this page (or publish signed in), so `lambda` was not saved.",
@@ -516,7 +518,7 @@ const TOOL_NOTICES = [
     others: (tool: string) => lead + (tool === "publish" ? now : older), agents: lead + fact })),
   ...([
     ["Add your owner token to a free profile (https://account.brewpage.app), then send this call again.",
-      "Extending needs a free BrewPage profile: the publication's owner token is added to one at https://account.brewpage.app under \"Add existing token\"; the same call works after that."],
+      "Extending needs a free BrewPage profile: the publication's owner token is added to one at https://account.brewpage.app/tokens under \"Add existing token\"; the same call works after that."],
     ["Add this publication to a free profile by its manage link at https://account.brewpage.app/claim, then send this call again.",
       "Extending needs a free BrewPage profile: the publication joins one at https://account.brewpage.app/claim, signed in, with its management link; the same call works after that."],
   ] as const).map(([step, fact]) => ({ code: "extend-needs-profile", message: `Not extended, the expiry stays as it was. ${step}`,

@@ -392,3 +392,4 @@ You have reached what one visitor can save here. Remove an older entry of yours 
 You have reached what one visitor can save here. Remove an older file of yours to make room.
 Not extended, the expiry stays as it was. Add your owner token to a free profile (X1), then send this call again.
 Not extended, the expiry stays as it was. Add this publication to a free profile by its manage link at X1, then send this call again.
+If an MX record points to X1 itself, first point it to another name with the old address, such as mail.X1, or mail stops arriving.

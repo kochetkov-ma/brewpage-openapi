@@ -432,7 +432,7 @@ const DOMAIN_REASONS: Record<string, string> = {
 };
 const DOMAIN_READ_STATUS = "read the status with list_domains (same type, namespace and id, or hostname)";
 const DOMAIN_NEXT_CREATE = "Next: give the user exactly these DNS records to create at their DNS provider (`host` is the name DNS panels ask for). " +
-  "MX/mail records stay, but an MX record that points to the root domain itself first moves to another name with the old address, or mail stops; an A, AAAA or CNAME record at the same name is replaced. When the user says the records exist, call check_domain once, then " +
+  "MX/mail records stay, but when the root domain itself is connected, an MX record that points to it first moves to another name with the old address, or mail stops; an A, AAAA or CNAME record at the same name is replaced. When the user says the records exist, call check_domain once, then " +
   DOMAIN_READ_STATUS + " until it is active: BrewPage checks on its own (first full check about 15 minutes after adding), " +
   "usually live within 30 minutes, HTTPS is automatic. Call check_domain again only after a DNS change.";
 const DOMAIN_NEXT_VERIFYING = "Next: DNS records are found and HTTPS is being issued. To follow it, " + DOMAIN_READ_STATUS +
@@ -448,7 +448,7 @@ const CUSTOM_DOMAIN_GUIDE = [
   "Steps:",
   "1) set_domain (type, namespace, id, hostname), or `domain` on publish_html. The hostname is bare: www.example.com or example.com, no scheme or path.",
   "2) Give the user exactly the DNS records of the result to create at their DNS provider (`host` is the name DNS panels ask for); never values from memory.",
-  "   MX/mail records stay, but an MX record that points to the root domain itself first moves to another name with the old address, or mail stops; an A, AAAA or CNAME record at the same name is replaced. At Cloudflare set Proxy status to DNS only.",
+  "   MX/mail records stay, but when the root domain itself is connected, an MX record that points to it first moves to another name with the old address, or mail stops; an A, AAAA or CNAME record at the same name is replaced. At Cloudflare set Proxy status to DNS only.",
   "3) When the user says the records exist: check_domain once.",
   "4) Read the status with list_domains (type, namespace, id) until it is active. BrewPage checks on its own (first full check about 15 minutes after adding);",
   "   usually live within 30 minutes, HTTPS is issued automatically. check_domain again only after a DNS change; on 429 wait Retry-After and read instead.",
