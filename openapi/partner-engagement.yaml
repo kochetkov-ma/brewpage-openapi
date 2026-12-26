@@ -13,6 +13,7 @@ info:
     - Errors: the standard `ErrorResponse` (F7). Match on HTTP status plus `code`; messages of new codes are illustrative. Every `429` carries `Retry-After` (= `retryAfterSeconds`).
     - Scope (F13): rows whose owner is this partner's common owner or one of its users (`X-Partner-User` values), any namespace; anything else, and a row not eligible for the call, answers the same `404` `PUBLICATION_UNAVAILABLE`. Badge and likes exist on `html` and `site`; comments on `html`, `site`, `file`, `json`; `kv` answers `404`.
     - E10 (visitor like) came after the freeze, agreed with the partner: `X-Partner-Client-Ip` names the visitor, one vote per visitor network per window (the UTC day for campaign entries); a vote is final, shared with the badge's own vote; the partner verifies the visitor (no BrewPage human check).
+    - `liveUntil` (E1) came after the freeze: until when a page may open live rooms for its visitors. Live rooms are not available to every partner; the notice `live-not-available` says so.
     - Vote API v1 (V1-V8, version `bp1`): source brewpage-app spec `.claude/features/workspaces/vote-ledger/spec.md` (frozen 2026-12-06, commit `aaab44110`); on any difference that spec wins; changes after the freeze are additive only. The v1 routes, campaign windows, `405` `VOTE_FINAL` on DELETE and the new answer fields ship behind the BrewPage switch `app.engagement.votes.enabled`, booted off until announced: while it is off every v1 route answers like an unknown route (`404`, no `code`), E3/E10 DELETE unlike as before and E2/E3/E10 answer without the vote fields.
     - Votes: a vote is final (DELETE on E3, E10, V2 and the badge answers `405` `VOTE_FINAL` while votes are on); removal is a void only. `window` is `day` (UTC calendar day, `windowId` = `YYYY-MM-DD`, `nextAt` = next 00:00Z, null from campaign `endsAt`) or `season` (`windowId:"season"`, `nextAt:null`; non-campaign likes). Only BrewPage computes windows; no time zone field. Keys returned (`actorKey`, `networkKey`) are per-partner HMAC hex, never joinable across partners; no IP, prefix, ASN, user agent, BrewPage account id, human-check data, thresholds or scores are returned (only `net{orgClass, country}`).
     - Open lists: enum-like answer fields marked `x-extensible-enum` may gain values; clients accept unknown values. v1 answers carry `Cache-Control: private, no-store`; JSON keys are camelCase.
@@ -57,6 +58,7 @@ paths:
       description: |-
         Sets only the fields sent. `comments`: `off` (or `null`), `signed_in`, `everyone` (F12); rows in namespace `public` take only `everyone`.
         `keepUntil` is write-only and moves `expiresAt` forward only, up to the partner's keep limit; an expired row answers `404` and is never revived.
+        `liveUntil` says until when this page may open live rooms for its visitors: a date-time with an offset, or `null`. It may be sent alone and again, with a later or an earlier time; `null` or a past time ends it, and without the field it stays as it is. More than 31 days ahead is stored as 31 days ahead, with the notice `live-until-lowered`. The notice `live-not-available` means that live rooms are not available to you now: the time is stored, but no room will open. `html` and `site` only: on a `file` or `json` row the field, `null` included, is `400` `ENGAGEMENT_INVALID`.
         `badge`/`likes` on a `file` or `json` row, and a resulting state `badge:false` with `likes:true`, are refused (F15); one PATCH may set both false.
         `campaign` (v1) binds the entry to one of your campaigns (V1) or unbinds it (`null`); binding attaches the entry's existing votes with `at` in [startsAt, endsAt) to the campaign, never re-counting or dropping one. An unknown or foreign slug answers `404` `CAMPAIGN_UNAVAILABLE`.
         `campaign: null` = withdraw: votes already attached stay with the campaign and stay counted; new votes on the page are outside the campaign; binding again attaches the page's votes inside the campaign window, and a same-window clash keeps the campaign vote; the vote outside the campaign is voided merged_duplicate; if one of them is already voided, nothing more is voided.
@@ -76,6 +78,12 @@ paths:
               withdraw:
                 summary: Withdraw (badge back to the per-app switch)
                 value: {likes: false, comments: 'off'}
+              live:
+                summary: Let the page open live rooms until this time
+                value: {liveUntil: '2026-12-08T12:00:00Z'}
+              liveEnd:
+                summary: No more live rooms on the page
+                value: {liveUntil: null}
       responses:
         '200':
           description: Settings after the change
@@ -94,8 +102,38 @@ paths:
                     likes: true
                     comments: signed_in
                     expiresAt: '2027-03-06T12:00:00Z'
+                    liveUntil: null
                     notices:
                       - {code: keep-clamped, message: keepUntil was lowered to the longest keep allowed.}
+                live:
+                  summary: liveUntil stored as sent
+                  value: {type: site, namespace: yasna, id: Ab3dE5gH9k, badge: true, likes: true, comments: signed_in, expiresAt: '2027-01-07T00:00:00Z', liveUntil: '2026-12-08T12:00:00Z'}
+                liveLowered:
+                  summary: liveUntil more than 31 days ahead
+                  value:
+                    type: site
+                    namespace: yasna
+                    id: Ab3dE5gH9k
+                    badge: true
+                    likes: true
+                    comments: signed_in
+                    expiresAt: '2027-03-06T12:00:00Z'
+                    liveUntil: '2027-01-06T12:00:00Z'
+                    notices:
+                      - {code: live-until-lowered, message: liveUntil was lowered to 31 days from now.}
+                liveNotAvailable:
+                  summary: Live rooms not available to this partner now
+                  value:
+                    type: site
+                    namespace: yasna
+                    id: Ab3dE5gH9k
+                    badge: true
+                    likes: true
+                    comments: signed_in
+                    expiresAt: '2027-01-07T00:00:00Z'
+                    liveUntil: '2026-12-08T12:00:00Z'
+                    notices:
+                      - {code: live-not-available, message: 'Live rooms are not available to this partner now; liveUntil was stored, but no room will open.'}
         '400':
           description: Invalid settings
           content:
@@ -103,6 +141,12 @@ paths:
               schema: {$ref: '#/components/schemas/ErrorResponse'}
               examples:
                 engagementInvalid: {$ref: '#/components/examples/EngagementInvalid'}
+                liveUntilInvalid:
+                  value: {status: 400, error: Bad Request, message: liveUntil must be an ISO 8601 date-time or null., timestamp: '2026-12-06T12:00:00Z', code: ENGAGEMENT_INVALID}
+                liveUntilType:
+                  value: {status: 400, error: Bad Request, message: Live rooms exist only on html pages and sites., timestamp: '2026-12-06T12:00:00Z', code: ENGAGEMENT_INVALID}
+                nothingSent:
+                  value: {status: 400, error: Bad Request, message: 'Send at least one of badge, likes, comments, keepUntil, liveUntil.', timestamp: '2026-12-06T12:00:00Z', code: ENGAGEMENT_INVALID}
         '401': {$ref: '#/components/responses/AuthFailed'}
         '403': {$ref: '#/components/responses/PartnerDisabled'}
         '404':
@@ -118,7 +162,7 @@ paths:
     delete:
       operationId: resetPartnerEngagement
       summary: E1 reset to the partner defaults
-      description: Removes the row's own settings and answers the resulting settings, the partner defaults (F25); stored likes are kept and stay hidden while `likes` is false.
+      description: Removes the row's own settings and answers the resulting settings, the partner defaults (F25); stored likes are kept and stay hidden while `likes` is false. `liveUntil` stays as it is.
       tags: [partner-engagement]
       responses:
         '200':
@@ -128,7 +172,7 @@ paths:
               schema: {$ref: '#/components/schemas/Engagement'}
               examples:
                 defaults:
-                  value: {type: site, namespace: yasna, id: Ab3dE5gH9k, badge: true, likes: false, comments: 'off', expiresAt: '2027-01-07T00:00:00Z'}
+                  value: {type: site, namespace: yasna, id: Ab3dE5gH9k, badge: true, likes: false, comments: 'off', expiresAt: '2027-01-07T00:00:00Z', liveUntil: '2026-12-08T12:00:00Z'}
         '401': {$ref: '#/components/responses/AuthFailed'}
         '403': {$ref: '#/components/responses/PartnerDisabled'}
         '404': {$ref: '#/components/responses/TargetNotFound'}
@@ -1140,7 +1184,7 @@ components:
       description: Who may comment besides the owner (API names; `off` = only the owner)
     Engagement:
       type: object
-      required: [type, namespace, id, badge, likes, comments, expiresAt]
+      required: [type, namespace, id, badge, likes, comments, expiresAt, liveUntil]
       properties:
         type: {type: string, enum: [html, site, file, json]}
         namespace: {type: string}
@@ -1149,9 +1193,10 @@ components:
         likes: {type: boolean, description: Likes open (the row is entered)}
         comments: {$ref: '#/components/schemas/CommentsMode'}
         expiresAt: {type: string, format: date-time}
+        liveUntil: {type: [string, 'null'], format: date-time, description: 'Until when this page may open live rooms for its visitors, as stored (UTC); always present, null when not set or ended by a PATCH; a stored time that has passed has ended too'}
         notices:
           type: array
-          description: Advisories, e.g. keep-clamped, keep-not-allowed; omitted when none
+          description: Advisories, e.g. keep-clamped, keep-not-allowed, live-until-lowered, live-not-available; omitted when none
           items: {$ref: '#/components/schemas/PublishNotice'}
     EngagementPatch:
       type: object
@@ -1165,6 +1210,7 @@ components:
             - {type: 'null'}
           description: '`null` = `off`'
         keepUntil: {type: string, format: date-time, description: Write-only forward keep target}
+        liveUntil: {type: [string, 'null'], format: date-time, description: 'Until when this page may open live rooms for its visitors: a date-time with an offset, at most 31 days ahead (a later one is lowered); may be shortened. `null` or a past time ends it; `html` and `site` only'}
         campaign:
           oneOf:
             - {$ref: '#/components/schemas/CampaignSlug'}
@@ -1760,7 +1806,7 @@ components:
       type: object
   examples:
     EngagementEntered:
-      value: {type: site, namespace: yasna, id: Ab3dE5gH9k, badge: true, likes: true, comments: signed_in, expiresAt: '2027-01-07T00:00:00Z'}
+      value: {type: site, namespace: yasna, id: Ab3dE5gH9k, badge: true, likes: true, comments: signed_in, expiresAt: '2027-01-07T00:00:00Z', liveUntil: null}
     Defaults:
       value: {badge: true, likes: false, comments: null}
     DefaultsAnswer:
