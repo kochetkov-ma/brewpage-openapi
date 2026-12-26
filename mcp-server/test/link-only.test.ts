@@ -331,6 +331,8 @@ const KEPT_ANSWERS = [
     "onSignIn is saved but does not run: this page has no sign-in. `signIn` in `state` turns it on."],
   ["Publishing refused: hiding, removing or changing the BrewPage badge is not allowed. Remove the code that hides the badge, then publish again; the same content will be refused again. To hide the badge, publish without that code first, then turn the badge off for that publication with a free profile (up to 5): https://brewpage.app/help#hide-badge",
     "Publishing refused: hiding, removing or changing the BrewPage badge is not allowed. Accepted: the content without the code that hides the badge; unchanged content will be refused again. Once it is published that way, the badge can be turned off for that publication in a free profile (up to 5): https://brewpage.app/help#hide-badge"],
+  ['{"applied":[{"field":"state","result":{"declared":true,"notices":[{"code":"state-off","message":"visitors cannot save entries. Turn it on with PATCH /api/a/b/state."}]}}]}',
+    '{"applied":[{"field":"state","result":{"declared":true,"notices":[{"code":"state-off","message":"visitors cannot save entries; `state` turns it on."}]}}]}'],
   ["The page was not accepted, so nothing changed. Remove that part: https://brewpage.app/help", "The page was not accepted, so nothing changed. https://brewpage.app/help"],
 ] as const;
 
