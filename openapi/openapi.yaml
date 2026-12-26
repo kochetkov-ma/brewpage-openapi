@@ -5757,7 +5757,7 @@ info:
     url: https://www.apache.org/licenses/LICENSE-2.0
   termsOfService: https://brewpage.app/terms
   title: BrewPage API
-  version: 2.144.0
+  version: 2.145.2
 openapi: 3.1.0
 paths:
   /api/convert:

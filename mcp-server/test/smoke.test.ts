@@ -1223,7 +1223,8 @@ for (const scenario of [
 
 const NO_ANSWER_HEADERS: Record<string, string> = {};
 const BADGE_REFUSAL_MESSAGE = "Publishing refused: hiding, removing or changing the BrewPage badge is not allowed. " +
-  "Remove the CSS or script that targets the badge and publish again. Signed in, you can turn the badge off on up to 5 publications.";
+  "Remove the code that hides the badge, then publish again; the same content will be refused again. " +
+  "To hide the badge, publish without that code first, then turn the badge off for that publication with a free profile (up to 5): https://brewpage.app/help#hide-badge";
 const BADGE_TAMPERING = { status: 403, error: "Forbidden", message: BADGE_REFUSAL_MESSAGE,
   result: { action: "unavailable", code: "failed", reason: BADGE_REFUSAL_MESSAGE }, code: "BADGE_TAMPERING" };
 const BADGE_LIMIT_MESSAGE = "Badge hidden on 5 of 5 publications. Show it on one of them first.";

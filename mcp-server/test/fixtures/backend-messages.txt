@@ -105,7 +105,7 @@ anchor.exact must be 1-X1 characters.
 anchor.X1 must be 1-X1 characters.
 limit must be 1-X1.
 cursor must be the next value of an earlier page.
-Publishing refused: hiding, removing or changing the BrewPage badge is not allowed. Remove the CSS or script that targets the badge and publish again. Signed in, you can turn the badge off on up to 5 publications.
+Publishing refused: hiding, removing or changing the BrewPage badge is not allowed. Remove the code that hides the badge, then publish again; the same content will be refused again. To hide the badge, publish without that code first, then turn the badge off for that publication with a free profile (up to 5): https://brewpage.app/help#hide-badge
 Encrypted pages are not accepted: content that is encrypted inside the page and decrypted in the browser cannot be checked, so it is not published. To protect a page, publish it unencrypted and use BrewPage's own page password: send the X-Password header with the publish request, or fill in Password under More settings when you publish; readers enter it before the page opens. To send a secret, create a one-time secret link instead: https://brewpage.app/one-time-secret (API: POST /api/secrets). Help: https://brewpage.app/help
 This page was not accepted: the automatic check could not approve it, so it was not published. Try again later. If it is refused again, contact us: info@brewpage.app.
 Not found or expired. Publish a new copy with POST /api/X1.
@@ -390,3 +390,5 @@ The author of this page has not given you access.
 Your role can't change this list.
 You have reached what one visitor can save here. Remove an older entry of yours to make room.
 You have reached what one visitor can save here. Remove an older file of yours to make room.
+Not extended, the expiry stays as it was. Add your owner token to a free profile (X1), then send this call again.
+Not extended, the expiry stays as it was. Add this publication to a free profile by its manage link at X1, then send this call again.
