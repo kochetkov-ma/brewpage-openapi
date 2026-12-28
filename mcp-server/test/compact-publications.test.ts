@@ -1783,7 +1783,7 @@ test("A source that does not arrive names its cause and the next call", async (t
     { name: "not found", source: failing(new SourceStatus(404)), why: "The source answered 404: there is no file at this link.",
       next: `Check the address, then send the correct direct link as \`url\`. ${disk}` },
     { name: "sign-in", source: failing(new SourceStatus(403)), why: "The source answered 403: the file needs sign-in, or its host refuses downloads.",
-      next: `Send a public link that opens without sign-in as \`url\`. ${disk}` },
+      next: `Send a public link that opens without sign-in as \`url\`, or the text itself as kind=html with \`content\`. ${disk}` },
     { name: "another status", source: failing(new SourceStatus(500)), why: "The source answered 500 instead of the file.",
       next: `Repeat the same call once later, or send another public link as \`url\`. ${disk}` },
     { name: "too large", source: failing(new SourceTooLarge(5)), why: "The file is over 5 MiB, the limit for this call.",

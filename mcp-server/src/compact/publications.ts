@@ -472,7 +472,7 @@ function sourceFailed(status: number | undefined, origin: string): Refusal {
   if (status === 404 || status === 410) return { why: `The source answered ${status}: there is no file at this link.`,
     next: `Check the address, then send the correct direct link as \`url\`. ${other}`, code: "source_not_found" };
   if (status === 401 || status === 403) return { why: `The source answered ${status}: the file needs sign-in, or its host refuses downloads.`,
-    next: `Send a public link that opens without sign-in as \`url\`. ${other}`, code: "source_needs_sign_in" };
+    next: `Send a public link that opens without sign-in as \`url\`, or the text itself as kind=html with \`content\`. ${other}`, code: "source_needs_sign_in" };
   if (status !== undefined) return { why: `The source answered ${status} instead of the file.`,
     next: `Repeat the same call once later, or send another public link as \`url\`. ${other}`, code: "source_status" };
   return { why: "The source download failed.", next: `Supply a public HTTP(S) file link that opens without sign-in. ${other}`, code: "source_download_failed" };

@@ -337,6 +337,8 @@ const KEPT_ANSWERS = [
     "An MX record that points to example.com itself needs another name with the old address first, such as mail.example.com, or mail stops arriving. It is usually active within 30 minutes."],
   ["`title` was not applied: a file is named by its filename. To name the file, send its `url` and a `filename` with update_publication; do not publish it again.",
     "`title` was not applied: a file is named by its filename. An update with its `url` and a `filename` names it."],
+  ["Next: Send a public link that opens without sign-in as `url`, or the text itself as kind=html with `content`.",
+    "Accepted: a public link that opens without sign-in as `url`, or the text itself as kind=html with `content`."],
   ["The page was not accepted, so nothing changed. Remove that part: https://brewpage.app/help", "The page was not accepted, so nothing changed. https://brewpage.app/help"],
 ] as const;
 
