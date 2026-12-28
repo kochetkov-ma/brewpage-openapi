@@ -5789,7 +5789,7 @@ info:
     url: https://www.apache.org/licenses/LICENSE-2.0
   termsOfService: https://brewpage.app/terms
   title: BrewPage API
-  version: 2.147.6
+  version: 2.147.9
 openapi: 3.1.0
 paths:
   /api/convert:
@@ -6621,6 +6621,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Public publication deleted or expired
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'Rate limited: wait Retry-After (= retryAfterSeconds)'
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'PUBLICATION_OPENS_SOON: busy, retry after Retry-After seconds'
       security:
         - {}
         - OwnerToken: []
@@ -7281,6 +7293,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Public publication deleted or expired
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'Rate limited: wait Retry-After (= retryAfterSeconds)'
         '503':
           content:
             application/json:
@@ -7288,7 +7306,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
           description: >-
             PUBLICATION_OPENS_SOON: the page or site opens in about a minute; send the same request again after
-            `Retry-After` seconds
+            `Retry-After` seconds; or PUBLICATION_OPENS_SOON: busy, retry after Retry-After seconds
       security:
         - {}
         - OwnerToken: []
@@ -7822,6 +7840,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Public publication deleted or expired
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'Rate limited: wait Retry-After (= retryAfterSeconds)'
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'PUBLICATION_OPENS_SOON: busy, retry after Retry-After seconds'
       security:
         - {}
         - OwnerToken: []
@@ -8141,6 +8171,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Public publication deleted or expired
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'Rate limited: wait Retry-After (= retryAfterSeconds)'
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'PUBLICATION_OPENS_SOON: busy, retry after Retry-After seconds'
       security:
         - {}
         - OwnerToken: []
@@ -8272,6 +8314,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Public publication deleted or expired
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'Rate limited: wait Retry-After (= retryAfterSeconds)'
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'PUBLICATION_OPENS_SOON: busy, retry after Retry-After seconds'
       security:
         - {}
         - OwnerToken: []
@@ -11242,6 +11296,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Public publication deleted or expired
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'Rate limited: wait Retry-After (= retryAfterSeconds)'
         '503':
           content:
             application/json:
@@ -11249,7 +11309,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
           description: >-
             PUBLICATION_OPENS_SOON: the page or site opens in about a minute; send the same request again after
-            `Retry-After` seconds
+            `Retry-After` seconds; or PUBLICATION_OPENS_SOON: busy, retry after Retry-After seconds
       security:
         - {}
         - OwnerToken: []
@@ -14159,7 +14219,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: 'With `as=markdown`: too many conversions, retry after Retry-After seconds'
+          description: >-
+            With `as=markdown`: too many conversions, retry after Retry-After seconds; or Rate limited: wait Retry-After
+            (= retryAfterSeconds)
         '503':
           content:
             application/json:
@@ -14168,7 +14230,7 @@ paths:
           description: >-
             PUBLICATION_OPENS_SOON: the page or site opens in about a minute; send the same request again after
             `Retry-After` seconds. With `as=markdown` also CONVERT_BUSY (other documents are being converted) or
-            CONVERT_UNAVAILABLE
+            CONVERT_UNAVAILABLE; or PUBLICATION_OPENS_SOON: busy, retry after Retry-After seconds
       security:
         - {}
         - OwnerToken: []
@@ -14281,7 +14343,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: 'With `as=markdown`: too many conversions, retry after Retry-After seconds'
+          description: >-
+            With `as=markdown`: too many conversions, retry after Retry-After seconds; or Rate limited: wait Retry-After
+            (= retryAfterSeconds)
         '503':
           content:
             application/json:
@@ -14290,7 +14354,7 @@ paths:
           description: >-
             PUBLICATION_OPENS_SOON: the page or site opens in about a minute; send the same request again after
             `Retry-After` seconds. With `as=markdown` also CONVERT_BUSY (other documents are being converted) or
-            CONVERT_UNAVAILABLE
+            CONVERT_UNAVAILABLE; or PUBLICATION_OPENS_SOON: busy, retry after Retry-After seconds
       security:
         - {}
         - OwnerToken: []

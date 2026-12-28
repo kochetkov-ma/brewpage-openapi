@@ -7412,7 +7412,7 @@
     },
     "termsOfService": "https://brewpage.app/terms",
     "title": "BrewPage API",
-    "version": "2.147.6"
+    "version": "2.147.9"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -8565,6 +8565,26 @@
               }
             },
             "description": "Public publication deleted or expired"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Rate limited: wait Retry-After (= retryAfterSeconds)"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "PUBLICATION_OPENS_SOON: busy, retry after Retry-After seconds"
           }
         },
         "security": [
@@ -9466,6 +9486,16 @@
             },
             "description": "Public publication deleted or expired"
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Rate limited: wait Retry-After (= retryAfterSeconds)"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -9474,7 +9504,7 @@
                 }
               }
             },
-            "description": "PUBLICATION_OPENS_SOON: the page or site opens in about a minute; send the same request again after `Retry-After` seconds"
+            "description": "PUBLICATION_OPENS_SOON: the page or site opens in about a minute; send the same request again after `Retry-After` seconds; or PUBLICATION_OPENS_SOON: busy, retry after Retry-After seconds"
           }
         },
         "security": [
@@ -10284,6 +10314,26 @@
               }
             },
             "description": "Public publication deleted or expired"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Rate limited: wait Retry-After (= retryAfterSeconds)"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "PUBLICATION_OPENS_SOON: busy, retry after Retry-After seconds"
           }
         },
         "security": [
@@ -10771,6 +10821,26 @@
               }
             },
             "description": "Public publication deleted or expired"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Rate limited: wait Retry-After (= retryAfterSeconds)"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "PUBLICATION_OPENS_SOON: busy, retry after Retry-After seconds"
           }
         },
         "security": [
@@ -10982,6 +11052,26 @@
               }
             },
             "description": "Public publication deleted or expired"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Rate limited: wait Retry-After (= retryAfterSeconds)"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "PUBLICATION_OPENS_SOON: busy, retry after Retry-After seconds"
           }
         },
         "security": [
@@ -15417,6 +15507,16 @@
             },
             "description": "Public publication deleted or expired"
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Rate limited: wait Retry-After (= retryAfterSeconds)"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -15425,7 +15525,7 @@
                 }
               }
             },
-            "description": "PUBLICATION_OPENS_SOON: the page or site opens in about a minute; send the same request again after `Retry-After` seconds"
+            "description": "PUBLICATION_OPENS_SOON: the page or site opens in about a minute; send the same request again after `Retry-After` seconds; or PUBLICATION_OPENS_SOON: busy, retry after Retry-After seconds"
           }
         },
         "security": [
@@ -19893,7 +19993,7 @@
                 }
               }
             },
-            "description": "With `as=markdown`: too many conversions, retry after Retry-After seconds"
+            "description": "With `as=markdown`: too many conversions, retry after Retry-After seconds; or Rate limited: wait Retry-After (= retryAfterSeconds)"
           },
           "503": {
             "content": {
@@ -19903,7 +20003,7 @@
                 }
               }
             },
-            "description": "PUBLICATION_OPENS_SOON: the page or site opens in about a minute; send the same request again after `Retry-After` seconds. With `as=markdown` also CONVERT_BUSY (other documents are being converted) or CONVERT_UNAVAILABLE"
+            "description": "PUBLICATION_OPENS_SOON: the page or site opens in about a minute; send the same request again after `Retry-After` seconds. With `as=markdown` also CONVERT_BUSY (other documents are being converted) or CONVERT_UNAVAILABLE; or PUBLICATION_OPENS_SOON: busy, retry after Retry-After seconds"
           }
         },
         "security": [
@@ -20076,7 +20176,7 @@
                 }
               }
             },
-            "description": "With `as=markdown`: too many conversions, retry after Retry-After seconds"
+            "description": "With `as=markdown`: too many conversions, retry after Retry-After seconds; or Rate limited: wait Retry-After (= retryAfterSeconds)"
           },
           "503": {
             "content": {
@@ -20086,7 +20186,7 @@
                 }
               }
             },
-            "description": "PUBLICATION_OPENS_SOON: the page or site opens in about a minute; send the same request again after `Retry-After` seconds. With `as=markdown` also CONVERT_BUSY (other documents are being converted) or CONVERT_UNAVAILABLE"
+            "description": "PUBLICATION_OPENS_SOON: the page or site opens in about a minute; send the same request again after `Retry-After` seconds. With `as=markdown` also CONVERT_BUSY (other documents are being converted) or CONVERT_UNAVAILABLE; or PUBLICATION_OPENS_SOON: busy, retry after Retry-After seconds"
           }
         },
         "security": [
