@@ -1,3 +1,8 @@
+---
+last_updated: "2026-12-22"
+update_every: 7d
+---
+
 # release-ci: release steps and their traps
 
 Read this before a version bump, a tag or a dispatch, and when a run of Release, Packages, Docker Hub, Yandex or Mirrors failed or only warned. Every step that pushes a tag or starts a publishing run needs an explicit request in the task.

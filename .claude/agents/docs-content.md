@@ -1,5 +1,6 @@
 ---
 name: docs-content
+update_every: 10d
 description: "Writes the public docs site and repository texts: docs pages, README, Russian readme, llms.txt, wiki, Gemini context, modules. Triggers: docs page, root README, MCP README, readme.ru, wiki, llms.txt, Apple Shortcut."
 model: inherit
 tools: Read, Write, Edit, Bash, WebFetch, ToolSearch, mcp__semble_code__search, mcp__semble_code__find_related, mcp__plugin_context7_context7__*

@@ -1,5 +1,6 @@
 ---
 name: page-data-sdk
+update_every: 10d
 description: "Builds the brewpage-data npm package in packages/data: Page data types, framework wrappers, Brew Lambda dev server and CLI. Triggers: brewpage-data, usePageData, SDK wrapper, local lambda.js, dev server, npx publish."
 model: inherit
 tools: Read, Write, Edit, Bash, ToolSearch, mcp__semble_code__search, mcp__semble_code__find_related, mcp__plugin_context7_context7__*

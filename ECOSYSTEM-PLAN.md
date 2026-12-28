@@ -1,3 +1,9 @@
+---
+last_updated: "2026-12-22"
+update_every: 14d
+update_compress: standard
+---
+
 # BrewPage Ecosystem Plan
 
 > Strategy locked 2026-05-20. Reverses the earlier monorepo direction.

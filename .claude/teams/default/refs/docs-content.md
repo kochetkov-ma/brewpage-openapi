@@ -1,3 +1,8 @@
+---
+last_updated: "2026-12-22"
+update_every: 7d
+---
+
 # docs-content: where a value repeats
 
 Read this before you change a version, a limit, a tool count, a sign-in text or the note for a new API contract. Except for the pins in `docs/src`, no check finds a place you forgot. The lists show where to look; confirm them with the search in each section, because texts move.
