@@ -69,37 +69,45 @@ type Operation = "publish" | "update";
 /** Material as the account connection carries it. */
 const bridgeMaterial = (material: Exclude<Material, FileSource>) => material.kind === "site" ? { ...material, files: material.files.map(bridgeFile) } : material;
 
-const TITLE_DIFFERS = { why: "`title` differs from the <title> in the HTML (case-sensitive).",
-  next: "Publish again with `title` equal to that <title>, or omit `title`: the page keeps the <title> in its HTML." };
-const TITLE_UNCHECKED = { why: "`title` could not be checked: a <title> in the HTML is not closed, or starts after the first 16,384 characters.",
-  next: "Publish again without `title`, or with a closed <title> near the start of the HTML." };
-/** A create's `title`, kept for the receipt; `own` = the HTML carries it as its <title>. */
-interface GivenTitle { text: string; own: boolean }
+/** A create's `title`, kept for the receipt. `own` = the HTML carries it as its <title>; `asSent` = the content is stored as sent. */
+interface GivenTitle { text: string; own: boolean; asSent: boolean }
 
-const DROP_TITLE = "Send the call again without `title`.";
 const RENAME = "To name the page, use publication_settings with `title` (a BrewPage profile is needed); do not publish it again.";
-/** [what names such a page, the step that changes it]; BrewPage derives every name from the content. */
-const NAMED_BY = {
+/** By stored page format: [what names such a page, the step that changes it]; BrewPage derives every name from the content. */
+const PAGE_NAMED_BY = {
   html: ["an HTML page is named by its <title>, else by its first heading",
     "To name the page, set <title> in the HTML with update_publication; do not publish it again."],
-  site: ["a site is named by the <title> of its entry page, else by that page's first heading",
-    "To name the site, set <title> in the entry page with update_publication; do not publish it again."],
   markdown: ["a Markdown page is named by its top heading", "To name the page, add a `# ` heading with update_publication; do not publish it again."],
   json: ["a JSON page is named by its root `title` or `name`, else by `filename`", RENAME],
   code: ["a page in this format is named by `filename`", RENAME],
+} as const;
+/** The same for the other kinds; JSON and KV publications have no name, so no step. */
+const NAMED_BY = {
+  site: ["a site is named by the <title> of its entry page, else by that page's first heading",
+    "To name the site, set <title> in the entry page with update_publication; do not publish it again."],
+  file: ["a file is named by its filename", "To name the file, send its `url` and a `filename` with update_publication; do not publish it again."],
+  json: ["a JSON publication has no title", ""],
+  kv: ["a KV store has no title", ""],
 } as const;
 
 /** Notices of a create that stored nothing of the request, or a site without some of its files: "published unchanged" would be false. */
 const NOT_STORED_AS_SENT = /^(?:content-not-published|site-(?:files|path)-.+|reserved-path-skipped|lambda-member-skipped)$/;
 
-/** What became of a given title; undefined = the page has that name. An account receipt reports no stored name, so nothing is claimed about it. */
-function titleNotice(kind: PublicationKind, { text, own }: GivenTitle, data: Record<string, unknown>): string | undefined {
+/** Page format of a receipt; a file published as a page names it only by a notice code. */
+function storedFormat(data: Record<string, unknown>, notices: Array<{ code: unknown }>): string {
+  if (typeof data.format === "string") return data.format;
+  const codes = notices.map(({ code }) => code);
+  return codes.includes("markdown-file-as-page") ? "markdown" : codes.includes("file-format-applied") ? "code" : "html";
+}
+
+/** What became of a given title; undefined = the publication has that name. An account receipt reports no page name, so nothing is claimed about it. */
+function titleNotice(kind: PublicationKind, { text, own, asSent }: GivenTitle, data: Record<string, unknown>, format: string): string | undefined {
   if (own) return;
-  const format = kind === "site" ? "site" : String(data.format ?? "html");
-  const [named, step] = NAMED_BY[format in NAMED_BY ? format as keyof typeof NAMED_BY : "code"];
-  if (typeof data.title !== "string") return `The content was published unchanged and \`title\` itself is not stored: ${named}.`;
-  if (normalizeTitle(data.title) === normalizeTitle(text)) return;
-  return `\`title\` was not applied: ${named}, and the content was published unchanged. ${step}`;
+  const [named, step] = kind === "html" ? PAGE_NAMED_BY[format in PAGE_NAMED_BY ? format as keyof typeof PAGE_NAMED_BY : "code"] : NAMED_BY[kind];
+  const name = kind === "file" ? data.filename : data.title;
+  if (typeof name !== "string") return `${asSent ? "The content was published unchanged and `title`" : "`title`"} itself is not stored: ${named}.`;
+  if (normalizeTitle(name) === normalizeTitle(text)) return;
+  return `\`title\` was not applied: ${named}${asSent ? ", and the content was published unchanged" : ""}. ${step}`;
 }
 
 const EXAMPLES: Record<PublicationKind, string> = {
@@ -118,23 +126,14 @@ function readsAsHtml(format?: string, filename?: string): boolean {
   return !name || HTML_NAME.test(name);
 }
 
-/** Checks a create's `title`: only an HTML page whose own one differs or is broken refuses, every other content goes out as sent. */
-function checkTitle(kind: PublicationKind, { title, content, format, filename, verbatim }: MaterialFields & { title?: string }): Refusal | { given?: GivenTitle } {
-  // Missing content has its own refusal in materialFor.
-  if (title === undefined || kind === "html" && content === undefined) return {};
+/** A create's `title` never stops it: the receipt says what names the publication. */
+function givenTitle(kind: PublicationKind, { title, content, format, filename, verbatim }: MaterialFields & { title?: string }): GivenTitle | undefined {
+  if (title === undefined) return;
+  // Paste repair may change the HTML, and BrewPage may read a file as a page: neither is called unchanged.
+  const asSent = kind === "site" || kind === "html" && verbatim !== false;
   // The server picks the entry page, so a site's title is never compared here.
-  if (kind === "site") return { given: { text: title, own: false } };
-  if (kind !== "html") {
-    return { why: "`title` checks submitted HTML source on create only.", next: DROP_TITLE };
-  }
-  if (verbatim === false) {
-    return { why: "`title` cannot check source while paste repair is requested.", next: DROP_TITLE };
-  }
-  const check = checkHtmlTitle(content!, title);
-  const html = readsAsHtml(format, filename);
-  if (html && check === "different") return TITLE_DIFFERS;
-  if (html && check === "unchecked") return TITLE_UNCHECKED;
-  return { given: { text: title, own: html && check === "match" } };
+  const own = asSent && kind === "html" && content !== undefined && readsAsHtml(format, filename) && checkHtmlTitle(content, title) === "match";
+  return { text: title, own, asSent };
 }
 
 /** Content fields each kind takes. */
@@ -399,7 +398,7 @@ function receipt(ctx: CompactContext, operation: Operation, kind: PublicationKin
   out.say(JSON.stringify(structuredContent));
   // A merge into another owner's publication created nothing; the account receipt also says it by `contentDropped`.
   const storedAsSent = isOwner && data.contentDropped !== true && !notices.some(({ code }) => NOT_STORED_AS_SENT.test(String(code)));
-  const unnamed = given && storedAsSent ? titleNotice(kind, given, data) : undefined;
+  const unnamed = given && storedAsSent ? titleNotice(actualKind, given, data, storedFormat(data, notices)) : undefined;
   if (unnamed) both(unnamed);
   if (pageDataApplied) {
     both(`Page data: ${state === null ? "off; saved entries kept" : "on"}.`);
@@ -566,7 +565,7 @@ export function registerPublications(ctx: CompactContext): void {
       note: z.string().max(SECRET_NOTE_MAX).optional().describe("kind=secret only. Your own note; the recipient never sees it"),
       title: z.string().refine((value) => value.length <= 400 && [...value].length <= 200, "Use at most 200 Unicode code points").optional()
         .describe("At most 200 Unicode code points. kind=secret: required, one line the recipient sees before opening; never the secret itself. " +
-          "HTML create: checks the existing static document head title before publishing, not stored metadata or script changes; omit when no check is needed."),
+          "Other kinds: not stored; a page is named by its own <title>, a file by its filename. A different title is reported, never refused."),
       public: z.boolean().optional().describe("True selects the shared public namespace. Conflicting namespace refuses. Omit for existing defaults; false disallows namespace=public."),
       namespace: z.string().refine((value) => value === "" || NAMESPACES.test(value), "Use an empty string or a valid namespace")
         .optional().describe("Use public for the shared public namespace, or a custom namespace. Omit for existing defaults."),
@@ -604,8 +603,6 @@ export function registerPublications(ctx: CompactContext): void {
     }
     const namespace = args.public === true ? "public" : requestedNamespace;
     const selectedKind = args.kind ?? "html";
-    const titled = checkTitle(selectedKind, args);
-    if ("why" in titled) return ctx.refuse("publish", titled);
     const material = materialFor(ctx, selectedKind, args, "publish");
     if ("why" in material) return ctx.refuse("publish", material);
     const { ttlDays, password, deliveryMode, tags, state, domain, linkName, ownerToken } = args;
@@ -644,7 +641,7 @@ export function registerPublications(ctx: CompactContext): void {
       answer = await attemptWrite(() => ctx.authority === "account" ? ctx.bridge("publish", { ...bridgeMaterial(material), ...options })
         : writeMaterial(ctx, "POST", material, path, headers, state, query, lambda));
     }
-    return receipt(ctx, "publish", selectedKind, answer, headers, state, domain, linkName, selectedToken?.fromEnv ?? false, lambda, titled.given);
+    return receipt(ctx, "publish", selectedKind, answer, headers, state, domain, linkName, selectedToken?.fromEnv ?? false, lambda, givenTitle(selectedKind, args));
   });
 
   ctx.register("list_publications", {

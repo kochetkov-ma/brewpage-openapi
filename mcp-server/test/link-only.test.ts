@@ -335,6 +335,8 @@ const KEPT_ANSWERS = [
     '{"applied":[{"field":"state","result":{"declared":true,"notices":[{"code":"state-off","message":"visitors cannot save entries; `state` turns it on."}]}}]}'],
   ["If an MX record points to example.com itself, first point it to another name with the old address, such as mail.example.com, or mail stops arriving. Read GET /api/domains/example.com until status is active, usually within 30 minutes.",
     "An MX record that points to example.com itself needs another name with the old address first, such as mail.example.com, or mail stops arriving. It is usually active within 30 minutes."],
+  ["`title` was not applied: a file is named by its filename. To name the file, send its `url` and a `filename` with update_publication; do not publish it again.",
+    "`title` was not applied: a file is named by its filename. An update with its `url` and a `filename` names it."],
   ["The page was not accepted, so nothing changed. Remove that part: https://brewpage.app/help", "The page was not accepted, so nothing changed. https://brewpage.app/help"],
 ] as const;
 
@@ -430,11 +432,11 @@ test("every answer states facts for Claude and Meta and stays as it was for ever
     });
   }
   // Guided answers (done false) are among them: their text and guidance state facts too.
-  assert.deepEqual({ wrong, guided: guidedByOutcome }, { wrong: [], guided: { none: 1752, not_found: 81, owner_proof_needed: 136 } },
+  assert.deepEqual({ wrong, guided: guidedByOutcome }, { wrong: [], guided: { none: 1751, not_found: 82, owner_proof_needed: 136 } },
     "an answer instructs the model, is empty or differs between the two agents");
   // THEN every other client gets its pinned bytes; a text changed for all clients on purpose moves this digest.
-  // 3.15.0: moved by header names that became tool fields in refusals, the longer list of backend messages, the notices of a Page data list and tool names in notices; 3.16.0: sign-in texts, the token notice of 2.143.2; 3.16.1: an MX record of a root domain.
-  assert.equal(others.digest("hex"), "56615bc9595bc03bc85b11b5bf97a6567d976ac093143647b624725327384558", "answers of other clients are unchanged");
+  // 3.15.0: moved by header names that became tool fields in refusals, the longer list of backend messages, the notices of a Page data list and tool names in notices; 3.16.0: sign-in texts, the token notice of 2.143.2; after it: an MX record of a root domain, a `title` that never refuses.
+  assert.equal(others.digest("hex"), "52f5f8d0b1abed7ee9954c377502ab3803be9d9039d3bc0cdcb05465d5b23864", "answers of other clients are unchanged");
 });
 
 test("a refusal names tool fields, never HTTP headers, for every client", { timeout: 60_000 }, async (t) => {

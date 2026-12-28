@@ -65,7 +65,7 @@ const TEXTS: Partial<Record<CompactToolName, ToolTexts>> = {
       "A page made without an account also returns its private ownerToken and manageUrl.",
     fields: {
       ...MATERIAL_FIELDS,
-      title: "At most 200 characters. kind=secret: required, one line the recipient sees before opening. HTML: compared with the document's own <title>; a mismatch is refused.",
+      title: "At most 200 characters. kind=secret: required, one line the recipient sees before opening. Other kinds: not stored; a page is named by its own <title>, a file by its filename. A different title is reported, never refused.",
       public: "true asks for public listing, which takes a connected BrewPage account; without one the page is link-only. Omitted or false: link-only.",
       namespace: "public asks for public listing, which takes a connected BrewPage account; without one the page is link-only. Omitted: link-only.",
       password: "Reader password, set exactly as sent. Omitted: no password.",
