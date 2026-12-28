@@ -1,3 +1,8 @@
+---
+last_updated: "2026-12-13"
+update_every: 10d
+---
+
 # BrewPage MCP
 
 - Use the [package manifest](package.json) for the current build and test commands, and the [MCP README](README.md) for installation and client setup. Pinned legacy examples are not the current tool contract.

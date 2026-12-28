@@ -1,5 +1,6 @@
 ---
 name: mcp-tools
+update_every: 10d
 description: "Builds and fixes what an AI model sees and calls in the BrewPage MCP server: tools, arguments, descriptions, answers, refusals and guides. Triggers: mcp tool, tool description, refusal text, get_guide, sync guides, link-only, legacy call."
 model: inherit
 tools: Read, Write, Edit, Bash, mcp__semble_code__search, mcp__semble_code__find_related

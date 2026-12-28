@@ -1,3 +1,8 @@
+---
+last_updated: "2026-12-22"
+update_every: 7d
+---
+
 # mcp-tools: new tool, new argument, regenerated files
 
 Paths without a folder are in `mcp-server/src/`.

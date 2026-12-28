@@ -1,5 +1,6 @@
 ---
 name: mcp-runtime
+update_every: 10d
 description: "Runs the BrewPage MCP process: stdio and HTTP transports, OAuth login and stored credentials, request slots, download guard, logs, metrics and self-hosting. Triggers: stdio, http mode, mcp login, 401 challenge, 503 busy, metrics, self-hosted, self-hosting on Yandex Cloud."
 model: inherit
 tools: Read, Write, Edit, Bash, ToolSearch, mcp__semble_code__search, mcp__semble_code__find_related, mcp__plugin_context7_context7__*

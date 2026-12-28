@@ -1,5 +1,6 @@
 ---
 name: api-contract
+update_every: 10d
 description: "Imports the BrewPage OpenAPI and Page Data contracts, checks their copies and provenance, and maintains the partner contract. Triggers: sync openapi, import backend export, openapi.yaml, page-data-host, provenance, partner engagement."
 model: inherit
 tools: Read, Write, Edit, Bash, mcp__semble_code__search, mcp__semble_code__find_related

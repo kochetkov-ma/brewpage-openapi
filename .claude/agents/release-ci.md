@@ -1,5 +1,6 @@
 ---
 name: release-ci
+update_every: 10d
 description: "Maintains CI, version numbers and releases: GitHub workflows, server manifests, Dockerfile, release notes, smoke checks. Triggers: release, version bump, CI red, workflow, tag, Docker Hub, Yandex registry copy."
 model: inherit
 tools: Read, Write, Edit, Bash, mcp__semble_code__search, mcp__semble_code__find_related
