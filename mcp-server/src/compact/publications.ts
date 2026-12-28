@@ -75,29 +75,29 @@ interface GivenTitle { text: string; own: boolean; asSent: boolean }
 const RENAME = "To name the page, use publication_settings with `title` (a BrewPage profile is needed); do not publish it again.";
 /** By stored page format: [what names such a page, the step that changes it]; BrewPage derives every name from the content. */
 const PAGE_NAMED_BY = {
-  html: ["an HTML page is named by its <title>, else by its first heading",
+  html: ["an HTML page is named by its <title>, else by its first heading or text",
     "To name the page, set <title> in the HTML with update_publication; do not publish it again."],
-  markdown: ["a Markdown page is named by its top heading", "To name the page, add a `# ` heading with update_publication; do not publish it again."],
+  markdown: ["a Markdown page is named by its top heading, else by its text", "To name the page, add a `# ` heading with update_publication; do not publish it again."],
   json: ["a JSON page is named by its root `title` or `name`, else by `filename`", RENAME],
   code: ["a page in this format is named by `filename`", RENAME],
 } as const;
 /** The same for the other kinds; JSON and KV publications have no name, so no step. */
 const NAMED_BY = {
-  site: ["a site is named by the <title> of its entry page, else by that page's first heading",
+  site: ["a site is named by the <title> of its entry page, else by that page's first heading or text",
     "To name the site, set <title> in the entry page with update_publication; do not publish it again."],
   file: ["a file is named by its filename", "To name the file, send its `url` and a `filename` with update_publication; do not publish it again."],
   json: ["a JSON publication has no title", ""],
   kv: ["a KV store has no title", ""],
 } as const;
 
-/** Notices of a create that stored nothing of the request, or a site without some of its files: "published unchanged" would be false. */
-const NOT_STORED_AS_SENT = /^(?:content-not-published|site-(?:files|path)-.+|reserved-path-skipped|lambda-member-skipped)$/;
+/** Notices of a site published with changed paths or without some files: "published unchanged" would be false. */
+const SITE_ADJUSTED = /^(?:site-(?:files|path)-.+|reserved-path-skipped|lambda-member-skipped)$/;
 
-/** Page format of a receipt; a file published as a page names it only by a notice code. */
-function storedFormat(data: Record<string, unknown>, notices: Array<{ code: unknown }>): string {
-  if (typeof data.format === "string") return data.format;
-  const codes = notices.map(({ code }) => code);
-  return codes.includes("markdown-file-as-page") ? "markdown" : codes.includes("file-format-applied") ? "code" : "html";
+/** Page format of a receipt; the REST receipt of a file published as a page has only its `contentType`. */
+function storedFormat({ format, contentType }: Record<string, unknown>): string {
+  if (typeof format === "string") return format;
+  const type = typeof contentType === "string" ? contentType.split(";")[0] : "text/html";
+  return /^(?:text|application)\/(html|markdown|json)$/.exec(type)?.[1] ?? "code";
 }
 
 /** What became of a given title; undefined = the publication has that name. An account receipt reports no page name, so nothing is claimed about it. */
@@ -126,7 +126,7 @@ function readsAsHtml(format?: string, filename?: string): boolean {
   return !name || HTML_NAME.test(name);
 }
 
-/** A create's `title` never stops it: the receipt says what names the publication. */
+/** A create's `title` within its limit never stops it: the receipt says what names the publication. */
 function givenTitle(kind: PublicationKind, { title, content, format, filename, verbatim }: MaterialFields & { title?: string }): GivenTitle | undefined {
   if (title === undefined) return;
   // Paste repair may change the HTML, and BrewPage may read a file as a page: neither is called unchanged.
@@ -149,7 +149,7 @@ const isKind = (value: unknown): value is PublicationKind => KINDS.includes(valu
 function publishFields({ kind = "html" }: Record<string, unknown>) {
   if (kind === "secret") return { of: "kind=secret", fields: SECRET_FIELDS.filter((field) => field !== "url") };
   if (!isKind(kind)) return;
-  return { of: `kind=${kind}`, fields: ["kind", ...fieldsPerKind("publish")[kind], ...(kind === "html" || kind === "site" ? ["title", "domain"] : []),
+  return { of: `kind=${kind}`, fields: ["kind", ...fieldsPerKind("publish")[kind], "title", ...(kind === "html" || kind === "site" ? ["domain"] : []),
     "public", "namespace", ...(LINK_NAME_KINDS.includes(kind) ? ["linkName"] : []), "password", "ttlDays", "deliveryMode", "ownerToken", "requireAccount"] };
 }
 
@@ -397,8 +397,9 @@ function receipt(ctx: CompactContext, operation: Operation, kind: PublicationKin
   out.say(RECEIPT_NOTE.text, RECEIPT_NOTE.guide);
   out.say(JSON.stringify(structuredContent));
   // A merge into another owner's publication created nothing; the account receipt also says it by `contentDropped`.
-  const storedAsSent = isOwner && data.contentDropped !== true && !notices.some(({ code }) => NOT_STORED_AS_SENT.test(String(code)));
-  const unnamed = given && storedAsSent ? titleNotice(actualKind, given, data, storedFormat(data, notices)) : undefined;
+  const stored = isOwner && data.contentDropped !== true && !notices.some(({ code }) => code === "content-not-published");
+  const asSent = given?.asSent === true && !notices.some(({ code }) => SITE_ADJUSTED.test(String(code)));
+  const unnamed = given && stored ? titleNotice(actualKind, { ...given, asSent }, data, storedFormat(data)) : undefined;
   if (unnamed) both(unnamed);
   if (pageDataApplied) {
     both(`Page data: ${state === null ? "off; saved entries kept" : "on"}.`);

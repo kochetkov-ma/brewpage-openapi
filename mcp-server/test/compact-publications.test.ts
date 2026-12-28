@@ -615,9 +615,9 @@ test("A title that names nothing publishes the content as without it and says wh
   const title = "Workshop notes";
   const site = (content: string) => ({ kind: "site", files: [{ path: "index.html", content }] });
   const names = {
-    html: ["an HTML page is named by its <title>, else by its first heading", "To name the page, set <title> in the HTML with update_publication"],
-    site: ["a site is named by the <title> of its entry page, else by that page's first heading", "To name the site, set <title> in the entry page with update_publication"],
-    markdown: ["a Markdown page is named by its top heading", "To name the page, add a `# ` heading with update_publication"],
+    html: ["an HTML page is named by its <title>, else by its first heading or text", "To name the page, set <title> in the HTML with update_publication"],
+    site: ["a site is named by the <title> of its entry page, else by that page's first heading or text", "To name the site, set <title> in the entry page with update_publication"],
+    markdown: ["a Markdown page is named by its top heading, else by its text", "To name the page, add a `# ` heading with update_publication"],
     json: ["a JSON page is named by its root `title` or `name`, else by `filename`", "To name the page, use publication_settings with `title` (a BrewPage profile is needed)"],
     code: ["a page in this format is named by `filename`", "To name the page, use publication_settings with `title` (a BrewPage profile is needed)"],
   } as const;
@@ -671,28 +671,34 @@ test("A title that names nothing publishes the content as without it and says wh
     return { name, authority, errors: [titled.isError, plain.isError], sameWrite: writes.length === 2 && isDeepStrictEqual(writes[0], writes[1]),
       guidance: titled.structuredContent?.guidance, plain: plain.structuredContent?.guidance };
   })));
-  // THEN the write is the one sent without a title; no notice when the page has the name or the content was not stored as sent, and an unreported name is never called wrong.
+  // THEN the write is the one sent without a title; no notice when the page has the name or nothing was stored, "unchanged" only for content stored as sent, and an unreported name is never called wrong.
   const expected = rows.flatMap(({ name, args, stored, by, own, outcome = "new" }) => ([undefined, "account"] as const).map((authority) => {
     const reported = authority ? undefined : stored;
     const [named, step] = names[by];
-    const notice = own || outcome !== "new" || reported === (args.title ?? title) ? ""
-      : reported === undefined ? ` The content was published unchanged and \`title\` itself is not stored: ${named}.`
-        : ` \`title\` was not applied: ${named}, and the content was published unchanged. ${step}; do not publish it again.`;
+    const asSent = outcome === "new";
+    const notice = own || outcome === "identical" || outcome === "dropped" || reported === (args.title ?? title) ? ""
+      : reported === undefined ? ` ${asSent ? "The content was published unchanged and `title`" : "`title`"} itself is not stored: ${named}.`
+        : ` \`title\` was not applied: ${named}${asSent ? ", and the content was published unchanged" : ""}. ${step}; do not publish it again.`;
     const rest = outcome === "identical" || outcome === "dropped" ? " The selected credential does not manage this publication." : authority ? "" : ` ${SAVE_ISSUED}`;
     return { name, authority, errors: [undefined, undefined], sameWrite: true, guidance: RECEIPT_NOTE + notice + rest, plain: RECEIPT_NOTE + rest };
   }));
   assert.deepEqual(results, expected, "A title that cannot apply must not change or stop the publication, nor be called missing without evidence");
 });
 
-test("A title never stops a publish: the write is the one without it and the receipt says what names the publication", async () => {
+test("A title within its limit never stops a publish: the write is the one without it and the receipt says what names the publication", async () => {
   // GIVEN titles that differ from the content's own name, cannot be compared, or belong to a kind without titles.
   const title = "Workshop notes";
   const content = `<title>${title}</title><p>Read the schedule.</p>`;
-  const htmlName = "an HTML page is named by its <title>, else by its first heading";
+  const htmlName = "an HTML page is named by its <title>, else by its first heading or text";
   const setTitle = "To name the page, set <title> in the HTML with update_publication; do not publish it again.";
   const differs = ` \`title\` was not applied: ${htmlName}, and the content was published unchanged. ${setTitle}`;
   const unreported = ` The content was published unchanged and \`title\` itself is not stored: ${htmlName}.`;
   const file = { kind: "file", url: "https://example.org/notes.pdf" };
+  const siteName = "a site is named by the <title> of its entry page, else by that page's first heading or text";
+  const siteDiffers = ` \`title\` was not applied: ${siteName}. To name the site, set <title> in the entry page with update_publication; do not publish it again.`;
+  const jsonName = "a JSON page is named by its root `title` or `name`, else by `filename`";
+  const sitePublish = (path: string) => ({ kind: "site", files: [{ path, content: "<title>Plan</title>" }], title });
+  const applied = (format: string) => [{ code: "file-format-applied", message: `This file was published as ${format}.` }];
   const page = (args: Record<string, unknown>, stored: string | undefined, notice: string) => ({ args, data: { format: "html", ...(stored === undefined ? {} : { title: stored }) }, notice });
   const rows: Array<{ name: string; args: Record<string, unknown>; data: Record<string, unknown>; notice: string; authority?: "account" }> = [
     { name: "case mismatch", ...page({ content, title: "workshop notes" }, title, differs) },
@@ -712,18 +718,37 @@ test("A title never stops a publish: the write is the one without it and the rec
     { name: "paste repair and the page's own title", ...page({ content, title, verbatim: false }, title, "") },
     { name: "paste repair and a different title", ...page({ content, title: "Other notes", verbatim: false }, title, ` \`title\` was not applied: ${htmlName}. ${setTitle}`) },
     { name: "Markdown with paste repair", args: { content: "# Plan", title, format: "markdown", verbatim: false }, data: { format: "markdown", title: "Plan" },
-      notice: " `title` was not applied: a Markdown page is named by its top heading. To name the page, add a `# ` heading with update_publication; do not publish it again." },
+      notice: " `title` was not applied: a Markdown page is named by its top heading, else by its text. To name the page, add a `# ` heading with update_publication; do not publish it again." },
     { name: "file with another filename", args: { ...file, title, ownerToken: owner }, data: { filename: "notes.pdf" },
       notice: " `title` was not applied: a file is named by its filename. To name the file, send its `url` and a `filename` with update_publication; do not publish it again." },
     { name: "file whose filename is the title", args: { ...file, title: "notes.pdf" }, data: { filename: "notes.pdf" }, notice: "" },
     { name: "HTML file published as a page", args: { kind: "file", url: "https://example.org/plan.html", title },
-      data: { filename: "plan.html", notices: [{ code: "html-file-as-page", message: "This HTML file was published as a page." }] }, notice: ` \`title\` itself is not stored: ${htmlName}.` },
+      data: { filename: "plan.html", contentType: "text/html", notices: [{ code: "html-file-as-page", message: "This HTML file was published as a page." }] }, notice: ` \`title\` itself is not stored: ${htmlName}.` },
     { name: "Markdown file published as a page", args: { kind: "file", url: "https://example.org/plan.md", title },
-      data: { filename: "plan.md", notices: [{ code: "markdown-file-as-page", message: "This Markdown file was published as a page." }] },
-      notice: " `title` itself is not stored: a Markdown page is named by its top heading." },
+      data: { filename: "plan.md", contentType: "text/markdown", notices: [{ code: "markdown-file-as-page", message: "This Markdown file was published as a page." }] },
+      notice: " `title` itself is not stored: a Markdown page is named by its top heading, else by its text." },
     { name: "code file published as a page", args: { kind: "file", url: "https://example.org/plan", title },
-      data: { filename: "plan", notices: [{ code: "file-format-applied", message: "This file was published as yaml." }] },
+      data: { filename: "plan", contentType: "text/plain;charset=utf-8", notices: [{ code: "file-format-applied", message: "This file was published as yaml." }] },
       notice: " `title` itself is not stored: a page in this format is named by `filename`." },
+    { name: "JSON download published as a page", args: { kind: "file", url: "https://api.example.org/v1/items", title },
+      data: { filename: "items", contentType: "application/json;charset=utf-8", notices: applied("json") }, notice: ` \`title\` itself is not stored: ${jsonName}.` },
+    { name: "signed JSON download published as a page", authority: "account", args: { kind: "file", url: "https://api.example.org/v1/items", title },
+      data: { kind: "html", format: "json", filename: "items", contentType: "application/json;charset=utf-8", notices: applied("json") }, notice: ` \`title\` itself is not stored: ${jsonName}.` },
+    { name: "CSV download published as a page", args: { kind: "file", url: "https://api.example.org/v1/items", title },
+      data: { filename: "items", contentType: "text/csv;charset=utf-8", notices: applied("csv") }, notice: " `title` itself is not stored: a page in this format is named by `filename`." },
+    { name: "site with a normalized path", args: sitePublish("./index.html"),
+      data: { title: "Plan", notices: [{ code: "site-path-normalized", message: "Normalized the path of 1 file." }] }, notice: siteDiffers },
+    { name: "site with a skipped file and a reserved path", args: sitePublish("index.html"),
+      data: { title: "Plan", notices: [{ code: "site-files-skipped", message: "Skipped 1 file." }, { code: "reserved-path-skipped", message: "Those files were skipped." }] }, notice: siteDiffers },
+    { name: "signed site with a normalized path", authority: "account", args: sitePublish("./index.html"),
+      data: { notices: [{ code: "site-path-normalized", message: "Normalized the path of 1 file." }] }, notice: ` \`title\` itself is not stored: ${siteName}.` },
+    { name: "adjusted site that already has the name", args: sitePublish("./index.html"),
+      data: { title, notices: [{ code: "site-path-normalized", message: "Normalized the path of 1 file." }] }, notice: "" },
+    { name: "site with a notice about something else", args: sitePublish("index.html"),
+      data: { title: "Plan", notices: [{ code: "namespace-defaulted", message: "Published privately." }] },
+      notice: siteDiffers.replace(". To name", ", and the content was published unchanged. To name") },
+    { name: "own site whose content was not stored", args: sitePublish("index.html"),
+      data: { title: "Plan", notices: [{ code: "content-not-published", message: "Not published as a new site." }] }, notice: "" },
     { name: "JSON kind", args: { kind: "json", json: { title }, title }, data: {}, notice: " `title` itself is not stored: a JSON publication has no title." },
     { name: "KV kind", args: { kind: "kv", key: "a", value: "b", title }, data: { key: "a" }, notice: " `title` itself is not stored: a KV store has no title." },
     { name: "signed mismatch", authority: "account", args: { content, title: "Other notes", requireAccount: true }, data: { format: "html" }, notice: unreported },
@@ -1744,7 +1769,11 @@ test("A guessed `ttl` is read with a notice, every other unknown field is refuse
     { name: "html changes nothing on update", tool: "update_publication", args: { kind: "html", namespace: "public", id, ownerToken: owner, html: "<p>x</p>" },
       expected: invalid("update_publication", 'Unrecognized key: "html". Fields of kind=html: link, kind, namespace, id, manageUrl, ownerToken, content, format, verbatim, tags, state, lambda') },
     { name: "an unknown field of a file", args: { kind: "file", path: "a.pdf" }, expected: invalid("publish",
-      `Unrecognized key: "path". Fields of kind=file: kind, url, filename, tags, ${COMMON}`) },
+      `Unrecognized key: "path". Fields of kind=file: kind, url, filename, tags, title, ${COMMON}`) },
+    { name: "an unknown field of JSON", args: { kind: "json", json: 1, name: "a" }, expected: invalid("publish",
+      `Unrecognized key: "name". Fields of kind=json: kind, json, tags, title, ${COMMON.replace("linkName, ", "")}`) },
+    { name: "an unknown field of a KV create", args: { kind: "kv", key: "a", value: "b", name: "a" }, expected: invalid("publish",
+      `Unrecognized key: "name". Fields of kind=kv: kind, key, value, tags, title, ${COMMON.replace("linkName, ", "")}`) },
     { name: "an unknown field of a secret", args: { kind: "secret", title: "a", secret: "b" }, expected: invalid("publish",
       'Unrecognized key: "secret". Fields of kind=secret: kind, text, ttl, maxViews, title, note, tags, filename, ownerToken, requireAccount') },
     { name: "an unknown field of a KV update", tool: "update_publication", args: { kind: "kv", namespace: "public", id, data: "b" }, expected: invalid("update_publication",

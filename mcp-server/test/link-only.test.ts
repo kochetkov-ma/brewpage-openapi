@@ -437,8 +437,8 @@ test("every answer states facts for Claude and Meta and stays as it was for ever
   assert.deepEqual({ wrong, guided: guidedByOutcome }, { wrong: [], guided: { none: 1751, not_found: 82, owner_proof_needed: 136 } },
     "an answer instructs the model, is empty or differs between the two agents");
   // THEN every other client gets its pinned bytes; a text changed for all clients on purpose moves this digest.
-  // 3.15.0: moved by header names that became tool fields in refusals, the longer list of backend messages, the notices of a Page data list and tool names in notices; 3.16.0: sign-in texts, the token notice of 2.143.2; after it: an MX record of a root domain, a `title` that never refuses.
-  assert.equal(others.digest("hex"), "52f5f8d0b1abed7ee9954c377502ab3803be9d9039d3bc0cdcb05465d5b23864", "answers of other clients are unchanged");
+  // 3.15.0: moved by header names that became tool fields in refusals, the longer list of backend messages, the notices of a Page data list and tool names in notices; 3.16.0: sign-in texts, the token notice of 2.143.2; after it: an MX record of a root domain, a different `title` that is reported, a page named by its text.
+  assert.equal(others.digest("hex"), "a837bf9eb78070493c921b032ea0f4cb5051546a893622776dd9390e200dabce", "answers of other clients are unchanged");
 });
 
 test("a refusal names tool fields, never HTTP headers, for every client", { timeout: 60_000 }, async (t) => {
