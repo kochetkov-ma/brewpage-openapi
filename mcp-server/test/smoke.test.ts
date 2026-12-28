@@ -1711,7 +1711,7 @@ const STATE_PATH = "/api/priv-abc123/aBcDeFgHiJ/state";
 const PAGE_SECRETS = [MANAGE_KEY, "#k=", "/manage/", PAGE_TOKEN, ENV_TOKEN];
 const listRule = (mode: string, extra: Record<string, unknown> = {}) =>
   ({ mode, write: "visitors", ownerView: false, choices: {}, index: null, maxDocsPerVisitor: null, ...extra });
-const STORED_SETTINGS = { captcha: "auto", maxDocBytes: 16384, maxDocsPerVisitor: 50, maxBytesPerVisitor: 32768,
+const STORED_SETTINGS = { captcha: "auto", maxDocBytes: 16384, maxDocsPerVisitor: 50, maxBytesPerVisitor: 65536,
   collections: { guestbook: listRule("shared", { maxDocsPerVisitor: 5 }), wall: listRule("shared"), drafts: listRule("private") } };
 const OVERVIEW = {
   alert: true, caps: { docs: 5000, bytes: 1048576, files: 50, fileBytes: 104857600 }, usage: { docs: 132, bytes: 49152, files: 2, fileBytes: 2048 },

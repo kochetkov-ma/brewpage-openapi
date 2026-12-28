@@ -45,7 +45,7 @@ export const PAGE_DATA_GUIDE = [
   "5) Tell visitors: \"What you enter is saved on BrewPage and can be read by this page's author.\"",
   "Shared: \"Your message is public: everyone who opens this page can read it.\" Never collect passwords, keys, cards",
   "6) Errors: show e.message. e.code: rate_limited (e.retryAfter s), quota, role_required...",
-  "7) Limits: entry 16 KiB (maxDocBytes <=65536): many small, not one growing; visitor 50 entries (maxDocsPerVisitor <=200), 32 KiB, 30 writes/min; files 20 of 5 MiB, 20 MiB: images, text, CSV, JSON, private PDF",
+  "7) Limits: entry 16 KiB (maxDocBytes <=65536): many small, not one growing; visitor 50 entries (maxDocsPerVisitor <=200), 64 KiB, 30 writes/min; files 20 of 5 MiB, 20 MiB: images, text, CSV, JSON, private PDF",
 ].join("\n") + "\n";
 /** Page script call shapes: the "bp.state() -> s|null" line of llms-full.txt. */
 export const PAGE_DATA_CALLS = "bp.state() -> s|null (guard it); c=s.col(\"name\"); c.set(key,value) c.get(key) c.remove(key) c.add(value) c.list({order,limit}) c.stats({countBy})";
