@@ -1,5 +1,11 @@
 # Release Notes
 
+## API contract 2.147.6 — 2026-12-28
+
+- Synced from the integration-tested contract of brewpage-app release v2.147.6 (source `c6b05d45db685aeb3c4255fb5466e44a2f7911f3`), clean tree. 89 paths and 122 operations, unchanged; Page data host 21 operations, unchanged.
+- `GET /api/limits` lists the file types you can upload: `files.allowedExtensions`.
+- When a file is refused for its type, the answer now says where to find the allowed types. It no longer carries `supportedTypes`, which listed page formats, not file types.
+
 ## MCP 3.16.0 — Visitors choose what they share, and you see where you signed in
 
 - Ask your AI app for a page that asks visitors for their email or name. Each visitor sees what the page asks for and chooses what to share. You can require the email; the name is always their choice.

@@ -633,6 +633,12 @@
             "format": "int64",
             "type": "integer"
           },
+          "allowedExtensions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "defaultTtlDays": {
             "format": "int32",
             "type": "integer"
@@ -667,6 +673,7 @@
         "required": [
           "accountMaxVideoBytes",
           "accountMaxVideoBytesPerDay",
+          "allowedExtensions",
           "defaultTtlDays",
           "maxAudioBytes",
           "maxFileBytes",
@@ -7405,7 +7412,7 @@
     },
     "termsOfService": "https://brewpage.app/terms",
     "title": "BrewPage API",
-    "version": "2.145.3"
+    "version": "2.147.6"
   },
   "openapi": "3.1.0",
   "paths": {

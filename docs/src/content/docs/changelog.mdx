@@ -6,6 +6,12 @@ order: 5
 
 # Changelog
 
+## API contract 2.147.6 — which file types can be uploaded
+
+`FileLimitsResponse` of `GET /api/limits` has a new required `allowedExtensions`: the file extensions `POST /api/files` and `PUT /api/files/{ns}/{id}` accept, without the dot. 89 paths and 122 operations; Page data host 21 operations, all unchanged.
+
+Changed answer of the same release that the schema does not show: `422` for a refused file type on these two routes no longer has `supportedTypes`, which listed page formats, not file types. Its `message` ends with "Allowed file types: GET /api/limits."; a refused app package keeps its own message. `422` of `POST /api/html` and `415` keep `supportedTypes`.
+
 ## API contract 2.145.3 — why visitors could not save
 
 `StateConfigResponse` of `GET /api/{ns}/{id}/state` has an optional `visitorSizeLimitReached` (`at`, `setting`, `limit`): visitors could not save at `maxDocBytes` or `maxBytesPerVisitor` in the last 7 days, and `setting` names the one to raise. It is absent otherwise. 89 paths and 122 operations; Page data host 21 operations, all unchanged.
@@ -612,6 +618,6 @@ MCP 1.9.0: `publish_html` and `update_html` print `deliveryModeReason` and a `De
 
 `POST /api/html` and `PUT /api/html/{ns}/{id}` now accept raw `text/*` bodies and (POST only) `application/octet-stream`. Binary payloads sniffed as PNG, JPEG, GIF, WEBP, MP4, PDF or ZIP auto-route to `/api/files` and return a 201 with the file resource location. The existing `application/json` contract is unchanged — JSON clients see no difference.
 
-`UnsupportedFileTypeException` now responds with **422 Unprocessable Entity** (was 415). Both 415 and 422 error bodies expose a `supportedTypes` array on `ErrorResponse` listing the MIME types the endpoint accepts, so clients can surface actionable guidance.
+`UnsupportedFileTypeException` now responds with **422 Unprocessable Entity** (was 415). Both 415 and 422 error bodies expose a `supportedTypes` array on `ErrorResponse` listing the MIME types the endpoint accepts, so clients can surface actionable guidance. Since 2.147.6 a `422` for a refused file on `POST /api/files` and `PUT /api/files/{ns}/{id}` has no `supportedTypes`: read `files.allowedExtensions` of `GET /api/limits`.
 
 For the full MIME → format dispatch table and ready-to-paste `curl` examples, see the live BrewPage [`/llms-full.txt`](https://brewpage.app/llms-full.txt). The interactive OpenAPI explorer is published at [kochetkov-ma.github.io/brewpage-openapi](https://kochetkov-ma.github.io/brewpage-openapi/).
