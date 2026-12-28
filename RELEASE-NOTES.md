@@ -1,5 +1,17 @@
 # Release Notes
 
+## MCP 3.17.0 — A title of up to 200 characters never stops a publish
+
+- Ask your AI app to publish something under a title, and it is published at once. Before, the call was refused when the page had another title, and for files, JSON and key-value stores.
+- BrewPage names a page by its own title or first heading, and a file by its filename. When that is not the title you asked for, the answer says what names the publication and, where it can, how to change it.
+- When a file link needs a sign-in, the answer now also offers to publish the text itself.
+- When BrewPage refuses a page because its code hides the badge, Claude and Meta AI now say what is accepted and where you can turn the badge off.
+- When a page cannot be extended because it is in no BrewPage profile, Claude and Meta AI now say how it gets into one.
+- When you connect a root domain, the instructions now say what to do with a mail (MX) record that points to it, so that your mail keeps arriving.
+- When pages share one list of people, Claude and Meta AI now say more exactly how a page gets a list of its own.
+- The built-in guide names the current room for one visitor: 50 entries and 64 KiB.
+- The 13 tools keep their names and arguments. Calls that worked before work as before.
+
 ## API contract 2.147.6 — 2026-12-28
 
 - Synced from the integration-tested contract of brewpage-app release v2.147.6 (source `c6b05d45db685aeb3c4255fb5466e44a2f7911f3`), clean tree. 89 paths and 122 operations, unchanged; Page data host 21 operations, unchanged.

@@ -6,6 +6,12 @@ order: 5
 
 # Changelog
 
+## MCP 3.17.0 — a title of up to 200 characters never stops a publish
+
+`title` on `publish` no longer refuses a call when the HTML has another `<title>` or one that cannot be read, with `verbatim: false`, or with `kind` `file`, `json` or `kv`. It is not stored, except for `kind: "secret"`, where it works as before. When it differs from the name BrewPage gives the publication, or the receipt does not report that name, a notice says what names it: the page's own `<title>`, else its first heading or text; the top heading of a Markdown page; the entry page of a site; the filename of a file. JSON and KV publications have no title. Only a title over 200 Unicode code points is refused.
+
+A download from `url` that answers `401` or `403` also offers `kind: "html"` with `content`. Refused badge changes and extensions keep their next step in Claude and Meta AI, and the answer about a shared list of people names the page's settings. The DNS steps for a root domain cover an MX record that points to it. The `page-data` guide names the current visitor defaults: 50 entries and 64 KiB. 13 tools; names and arguments unchanged, and calls that worked before work as before.
+
 ## API contract 2.147.6 — which file types can be uploaded
 
 `FileLimitsResponse` of `GET /api/limits` has a new required `allowedExtensions`: the file extensions `POST /api/files` and `PUT /api/files/{ns}/{id}` accept, without the dot. 89 paths and 122 operations; Page data host 21 operations, all unchanged.
