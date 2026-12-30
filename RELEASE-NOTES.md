@@ -1,5 +1,14 @@
 # Release Notes
 
+## MCP 3.18.0 — Clear steps for your own domain, and no double publishing
+
+- Connecting your own domain: your AI app now passes on BrewPage's own short instruction, with only the DNS records you need to add. When the address is already in use, it first offers another one and tells you what would stop working.
+- When a domain already shows one of your pages, your AI app asks you before connecting it to another one. Before, it could move the domain without asking. Publishing a new page together with a domain still moves it at once.
+- Your AI app no longer suggests removing a page's password to connect a domain, and gives no advice of its own about mail or other DNS records.
+- When the connection breaks while a page is being published, older AI app connections now say that the page may already exist. Before, they suggested publishing again, which could leave you with two pages.
+- When the connection breaks while page data is read, changed or deleted, you see an error. Before, the answer could look empty or say that nothing was deleted, and a settings change could lose the lists you had.
+- The 13 tools keep their names. `domains` takes one new optional setting, `move`; calls that worked before work as before, except that moving a domain now needs it.
+
 ## MCP 3.17.0 — A title of up to 200 characters never stops a publish
 
 - Ask your AI app to publish something under a title, and it is published at once. Before, the call was refused when the page had another title, and for files, JSON and key-value stores.

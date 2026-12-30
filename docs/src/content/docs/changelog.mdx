@@ -6,6 +6,14 @@ order: 5
 
 # Changelog
 
+## MCP 3.18.0 — domain steps come from BrewPage, and a cut answer is never a success
+
+`domains` answers carry the server's `hint` (`text`, `action`, `records`, `way`, `alternative`) and `nextStep` unchanged; the package adds no DNS advice of its own. Only the record types in `hint.records` are to be added, and with `hint.way` only after the owner accepts its warning. An older BrewPage without `hint` answers as before with `records` and `nextStep`.
+
+`domains` with `action: "attach"` (and the older `set_domain`) takes an optional `move`. Without `move: true` a hostname that shows another publication is refused with `DOMAIN_ATTACHED` and a question for the owner. On a connected account an older BrewPage without `move` refuses the attach with `400` and moves nothing. `domain` on `publish` still takes the hostname over.
+
+An answer cut midway is an error: a read never looks empty, and a create, a page data change or a deletion says `WRITE_OUTCOME_UNKNOWN` instead of asking for a repeat. 13 tools; names unchanged.
+
 ## MCP 3.17.0 — a title of up to 200 characters never stops a publish
 
 `title` on `publish` no longer refuses a call when the HTML has another `<title>` or one that cannot be read, with `verbatim: false`, or with `kind` `file`, `json` or `kv`. It is not stored, except for `kind: "secret"`, where it works as before. When it differs from the name BrewPage gives the publication, or the receipt does not report that name, a notice says what names it: the page's own `<title>`, else its first heading or text; the top heading of a Markdown page; the entry page of a site; the filename of a file. JSON and KV publications have no title. Only a title over 200 Unicode code points is refused.

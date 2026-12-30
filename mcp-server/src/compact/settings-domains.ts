@@ -444,6 +444,11 @@ function registerSettings(context: CompactContext) {
   });
 }
 
+export const DOMAIN_MOVE_ARGUMENT = "true only after the user agreed to take the hostname from the publication it shows now";
+/** 409 DOMAIN_ATTACHED as a question to the owner; the title is author text. */
+export const domainMoveQuestion = (title: unknown): string => "Nothing was changed. Ask the user whether to move the hostname here from " +
+  `${typeof title === "string" && title ? JSON.stringify(title) : "the publication it shows now"}; only after a yes repeat the call with move:true.`;
+
 const domainSchema = {
   action: z.enum(["list", "get", "add", "attach", "check", "detach", "remove"]).default("list"),
   link: ownerAddress.link,
@@ -452,6 +457,7 @@ const domainSchema = {
   id: ownerAddress.id,
   hostname: z.string().min(1).max(254).regex(/^[^\s:/?#@\\]+$/u).optional()
     .describe("Bare hostname, e.g. schedule.example.org. Required to add, attach or detach"),
+  move: z.boolean().optional().describe(`attach: ${DOMAIN_MOVE_ARGUMENT}`),
   ownerToken: ownerAddress.ownerToken,
   manageUrl: ownerAddress.manageUrl,
 };
@@ -464,12 +470,12 @@ function registerDomains(context: CompactContext) {
   context.register("domains", {
     title: "Manage custom domains",
     description: "List, add, attach, check, detach or remove custom domains. Attach requires a hostname and an HTML page or site target. " +
-      "Set the returned DNS records at the provider, then check once and read status with get. Detach keeps the hostname registered. Steps: get_guide topic=custom-domain.",
+      "Give the user hint.text and only the records hint.records names, then check once and read status with get. Detach keeps the hostname registered. Steps: get_guide topic=custom-domain.",
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
     inputSchema: domainSchema,
     hidden: ["manageUrl"],
     oauthScopes: ["domains:read", "domains:write"],
-  }, async ({ action, link, kind, namespace, id, hostname, ownerToken, manageUrl }) => {
+  }, async ({ action, link, kind, namespace, id, hostname, move, ownerToken, manageUrl }) => {
     if (manageUrl !== undefined) return context.refuse(`${action} custom domain`, MANAGE_LINK_NO_PROFILE);
     const conflict = linkConflict({ link, kind, namespace, id });
     if (conflict) return context.refuse(`${action} custom domain`, conflict);
@@ -506,6 +512,9 @@ function registerDomains(context: CompactContext) {
 
     const result = (answer: ApiAnswer) => {
       if (!answer.ok) {
+        if (record(answer.data).code === "DOMAIN_ATTACHED") {
+          return context.text(`attach custom domain: HTTP 409 · DOMAIN_ATTACHED\nNext: ${domainMoveQuestion(record(answer.data).attachedTitle)}`, true);
+        }
         const next = answer.status === 429 && action === "check" ? "\nRead the status with domains(action=get) after Retry-After." : "";
         return context.text(`${action} custom domain: ${apiError(answer).replace(OWNER_KEY_HELP, MANAGE_LINK_NO_PROFILE.next)}${next}`, true);
       }
@@ -515,7 +524,7 @@ function registerDomains(context: CompactContext) {
         : `Removed the custom domain${hostname ? ` ${hostname}` : " on this publication"}. The BrewPage link stays available.`);
     };
     if (ownerToken === undefined && context.authority === "account") {
-      const answer = await context.bridge("domains", { action, ...target, hostname });
+      const answer = await context.bridge("domains", { action, ...target, hostname, ...(action === "attach" ? { move: move === true } : {}) });
       const data = record(answer.data);
       const attached = record(data.attachedTo);
       const confirmedItem = typeof data.hostname === "string" && Boolean(data.hostname) && typeof data.status === "string" &&
@@ -538,7 +547,7 @@ function registerDomains(context: CompactContext) {
       : hostname ? context.apiPath("domains", hostname) : context.apiPath("domains");
     switch (action) {
       case "add": return result(await context.api("POST", context.apiPath("domains"), { hostname }, headers));
-      case "attach": return result(await context.api("PUT", path, { hostname }, headers));
+      case "attach": return result(await context.api("PUT", path, { hostname, move: move === true }, headers));
       case "check": return result(await context.api("POST", `${path}/check`, undefined, headers));
       case "detach": return result(await context.api("DELETE", `${path}/attachment`, undefined, headers));
       case "remove": return result(await context.api("DELETE", path, undefined, headers));

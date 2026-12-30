@@ -171,7 +171,7 @@ export async function signedLegacyCall(context: CompactContext, dispatch: Compac
       const actions = { set_domain: "attach", list_domains: args.type || args.namespace || args.id || args.hostname ? "get" : "list",
         check_domain: "check", remove_domain: "remove" };
       return dispatch("domains", { action: actions[name], kind: args.type, namespace: args.namespace || undefined,
-        id: args.id || undefined, hostname: args.hostname || undefined });
+        id: args.id || undefined, hostname: args.hostname || undefined, move: args.move });
     }
     case "get_page_data":
       return dispatch("read_page_data", { ...address, ...fields(args, ["collection", "order", "limit", "cursor", "countBy", "include"]) });

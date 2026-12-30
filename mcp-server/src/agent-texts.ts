@@ -125,9 +125,9 @@ const TEXTS: Partial<Record<CompactToolName, ToolTexts>> = {
     fields: { ...PAGE_FIELDS, userId: `Id of a person of the page's sign-in list; their entries stay. With who "anyone" a removed person can join again, a blocked one can't. ${USERS_PROOF}` },
   },
   domains: {
-    description: "Lists, adds, attaches, checks, detaches or removes custom domains of a BrewPage profile. attach takes a hostname and an HTML page or site. add and attach return the DNS records the domain owner creates at the DNS provider; " +
+    description: "Lists, adds, attaches, checks, detaches or removes custom domains of a BrewPage profile. attach takes a hostname and an HTML page or site. add and attach return `hint` (a sentence for the domain owner and, in `records`, the types of DNS records to add) and the records; " +
       "check looks them up, get returns the status. detach keeps the hostname registered.",
-    fields: PAGE_FIELDS,
+    fields: { ...PAGE_FIELDS, move: "attach: true takes the hostname from the publication it shows now, with the user's agreement" },
   },
   account: {
     description: "Shows the connection status and masked tokens, or changes the publishing access of a BrewPage account. status with requireAccount=true asks for a BrewPage sign-in. " +

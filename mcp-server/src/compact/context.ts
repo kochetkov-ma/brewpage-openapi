@@ -171,7 +171,7 @@ export interface BridgeInputs {
   merge_page_data: PageAddress & { state: StateConfig };
   search_gallery: { page?: number; size?: number; sort?: "date" | "views"; q?: string };
   limits: Record<string, never>;
-  domains: Partial<Target> & { action?: "list" | "get" | "add" | "attach" | "check" | "detach" | "remove"; hostname?: string };
+  domains: Partial<Target> & { action?: "list" | "get" | "add" | "attach" | "check" | "detach" | "remove"; hostname?: string; move?: boolean };
   account: (Partial<Target> & { action?: "status" | "tokens" | "bind_token" | "mint_token" | "rename_token" | "revoke_token" | "revoke_others" | "claim" | "unclaim";
     tokenId?: string; label?: string; scope?: "publish" | "admin"; expiresIn?: "30d" | "90d" | "1y" | "never"; keep?: string[] }) | PageSignInRequest;
   notifications: Partial<Target> & { action?: "list" | "unread_count" | "mark_read" | "get_settings" | "set_settings" | "get_page_switch" | "set_page_switch";

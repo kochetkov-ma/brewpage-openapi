@@ -1601,8 +1601,8 @@ test("GET /metrics counts guided calls apart and labels the new failure reasons"
   ], "guided outcome, new reasons and the two Claude classes");
 });
 
-/** sha256 of every served instructions text and tools/list below. After 3.16.0 one text moved it: `title` of `publish` is reported, never refused. */
-const CATALOG_DIGEST = "354c4268680738353df250e11dbe6bad10815a36138704ee6d3565752551fbb1";
+/** sha256 of every served instructions text and tools/list below. After 3.16.0 one text moved it: `title` of `publish` is reported, never refused; then `move` and the server's `hint` of domains. */
+const CATALOG_DIGEST = "d7b9420d37fefc67af708ab08c379efd7a07567f40a5c42bdd7da47f0d79ce4c";
 
 test("instructions and tools/list keep their pinned bytes for every catalog, address and caller", { timeout: 30_000 }, async (t) => {
   // GIVEN the hosted entry with Anthropic egress and a bridge that verifies one grant, plus the stdio server in process.

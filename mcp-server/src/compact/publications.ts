@@ -443,7 +443,7 @@ async function responseRecord(response: Response): Promise<ApiAnswer> {
   return { ok: response.ok, status: response.status, data: await response.json().catch(() => null), headers: response.headers };
 }
 
-function writeOutcomeUnknown(): ApiAnswer {
+export function writeOutcomeUnknown(): ApiAnswer {
   return { ok: false, status: 502, headers: new Headers(), data: { code: "WRITE_OUTCOME_UNKNOWN",
     message: "Check the current publication or owner listing before retrying. BrewPage did not return a write receipt." } };
 }

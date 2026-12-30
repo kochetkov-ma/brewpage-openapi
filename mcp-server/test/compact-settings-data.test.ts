@@ -293,19 +293,26 @@ test("Compact comment modes change only with account credentials, report otherwi
   ]);
 });
 
+const MOVE_QUESTION = "attach custom domain: HTTP 409 · DOMAIN_ATTACHED\nNext: Nothing was changed. Ask the user whether to move the hostname here from \"Trip notes\"; " +
+  "only after a yes repeat the call with move:true.";
+
 test("Compact domains do one requested operation and return the observed DNS state", async (t) => {
   const hostname = "schedule.example.org";
   const pending = { hostname, status: "pending_dns", serving: false, records: [{ type: "TXT", value: "bp-verify=fixture" }],
     nextStep: "Set the TXT record, then check once.", nextCheckAt: "2026-11-19T09:00:00Z" };
   const rows = [
     { action: "attach", args: { ...target, hostname }, method: "PUT", url: `/api/publications/html/public/${id}/domain`,
-      body: { hostname }, response: Response.json(pending, { status: 201 }), result: JSON.stringify(pending) },
+      body: { hostname, move: false }, response: Response.json(pending, { status: 201 }), result: JSON.stringify(pending) },
+    { action: "attach", label: "attach with move", args: { ...target, hostname, move: true }, method: "PUT", url: `/api/publications/html/public/${id}/domain`,
+      body: { hostname, move: true }, response: Response.json(pending), result: JSON.stringify(pending) },
+    { action: "attach", label: "attach refused", args: { ...target, hostname }, method: "PUT", url: `/api/publications/html/public/${id}/domain`,
+      body: { hostname, move: false }, response: Response.json({ code: "DOMAIN_ATTACHED", attachedTitle: "Trip notes" }, { status: 409 }), isError: true, result: MOVE_QUESTION },
     { action: "check", args: { hostname, ownerToken }, method: "POST", url: `/api/domains/${hostname}/check`,
       body: undefined, response: Response.json(pending), result: JSON.stringify(pending) },
     { action: "detach", args: { hostname, ownerToken }, method: "DELETE", url: `/api/domains/${hostname}/attachment`,
       body: undefined, response: new Response(null, { status: 204 }), result: `Detached ${hostname}; it remains registered in the profile.` },
   ];
-  await Promise.all(rows.map((row) => t.test(row.action, async (subtest) => {
+  await Promise.all(rows.map((row) => t.test(row.label ?? row.action, async (subtest) => {
     // GIVEN BrewPage's pending or detached result
     const { fetch, calls } = fixture(row.response);
     // WHEN the compact tool runs one domain action
@@ -313,7 +320,32 @@ test("Compact domains do one requested operation and return the observed DNS sta
     // THEN the effect and receipt match the selected API operation
     assert.deepEqual(calls, [{ method: row.method, url: row.url, body: row.body, proof: owner, ifMatch: null }],
       "The request should target exactly the selected domain operation");
-    assert.deepEqual(result, { content: [{ type: "text", text: row.result }] }, "The receipt should preserve the actual DNS result");
+    assert.deepEqual(result, { content: [{ type: "text", text: row.result }], ...(row.isError ? { isError: true } : {}) }, "The receipt should preserve the actual DNS result");
+  })));
+});
+
+test("A signed-in attach sends one call that never moves a hostname unasked", async (t) => {
+  const hostname = "schedule.example.org";
+  const attached = { hostname, status: "active", records: [], nextStep: "Live.", attachedTo: { type: "html", namespace: target.namespace, id: target.id, title: "Mine" } };
+  const answer = (status: number, data: unknown) => ({ ok: status < 400, status, data, headers: new Headers() });
+  const done = { content: [{ type: "text", text: JSON.stringify(attached) }] };
+  const refused = (text: string) => ({ content: [{ type: "text", text }], isError: true });
+  await Promise.all([
+    { label: "no move", args: {}, move: false, answer: answer(200, attached), result: done },
+    { label: "the user agreed", args: { move: true }, move: true, answer: answer(200, attached), result: done },
+    { label: "shows another publication", args: {}, move: false, answer: answer(409, { code: "DOMAIN_ATTACHED", attachedTitle: "Trip notes" }), result: refused(MOVE_QUESTION) },
+    { label: "an older BrewPage without move", args: {}, move: false, answer: answer(400, { message: "Unsupported publishing field." }),
+      result: refused("attach custom domain: HTTP 400 · Unsupported publishing field.") },
+  ].map((row) => t.test(row.label, async (subtest) => {
+    // GIVEN the account bridge's answer.
+    const sent: unknown[] = [];
+    const bridge = async (operation: string, args: unknown) => { sent.push({ operation, args }); return row.answer; };
+    // WHEN the signed-in caller attaches the hostname.
+    const address = { kind: "html", namespace: target.namespace, id: target.id };
+    const result = await call(subtest, "domains", { action: "attach", ...address, hostname, ...row.args }, { authority: "account", bridge });
+    // THEN one call carries `move` and its answer is final: no read before it, no retry after it.
+    assert.deepEqual({ sent, result }, { sent: [{ operation: "domains", args: { action: "attach", ...address, hostname, move: row.move } }], result: row.result },
+      "the hostname moves only on agreement");
   })));
 });
 

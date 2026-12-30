@@ -11,7 +11,6 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import ts from "typescript";
 import { factAnswer, factText } from "../src/agent-answers.js";
 import { noticeInTools } from "../src/compact/guidance.js";
-import { DOMAIN_PROBLEMS } from "../src/guides/custom-domain.js";
 import { createServer } from "../src/tools.js";
 
 const HTTP_ENTRY = fileURLToPath(new URL("../dist/http.js", import.meta.url));
@@ -279,13 +278,17 @@ test("wording of the BrewPage API states facts for Claude and Meta", () => {
   assert.deepEqual(served.filter(({ message, shown }) => losesReason(message, shown)).map(({ message, shown }) => ({ message, shown })), [], "a refused setting or request loses its reason or its outcome");
 });
 
-test("every custom domain problem states facts for Claude and Meta", () => {
-  // GIVEN the problem line of an accepted answer, one per generated row.
-  const lines = Object.entries(DOMAIN_PROBLEMS).map(([problem, fix]) => `Problem: ${problem} (${fix})`);
+test("the next step of a custom domain keeps its records and the user's agreement for Claude and Meta", () => {
+  // GIVEN the answer of a BrewPage with `hint`: a hostname in use, whose records break the current site.
+  const nextStep = "This address is already in use. To connect another hostname call POST /api/domains with {\"hostname\":\"<hostname the user chose>\"}. " +
+    "To remove this one instead call DELETE /api/domains/www.example.org. Only if the user accepts losing the current site at this address, add TXT, CNAME of records[], " +
+    "exactly as given (host is the name DNS panels ask for), then call POST /api/domains/www.example.org/check once and read GET /api/domains/www.example.org until status is active. Do not change or delete other DNS records.";
   // WHEN it is served to a link-only agent.
-  const shown = lines.map((text) => factAnswer({ content: [{ type: "text", text }] }).content[0].text);
-  // THEN no fix is left as an instruction.
-  assert.deepEqual(shown.filter(instructs), [], "a custom domain problem instructs the model");
+  const shown = JSON.parse(factAnswer({ content: [{ type: "text", text: JSON.stringify({ nextStep }) }] }).content[0].text!);
+  // THEN the condition and the records stay, and nothing instructs the model.
+  assert.deepEqual({ shown, instructs: instructs(shown.nextStep) }, { shown: { nextStep: "This address is already in use. To connect another hostname call POST /api/domains with {\"hostname\":\"<hostname the user chose>\"}. " +
+    "To remove this one instead call DELETE /api/domains/www.example.org. Connecting this address anyway loses the current site there and needs the user's agreement; the domain then takes TXT, CNAME of records[], " +
+    "exactly as given (host is the name DNS panels ask for). Other DNS records stay as they are." }, instructs: false }, "the agreement and the records reach the user");
 });
 
 /** [answer as other clients read it, the same answer for Claude and Meta] */
@@ -390,7 +393,7 @@ const STORED = { kind: "html", type: "html", namespace: "quiet-word", id: ID, re
   items: [{ kind: "html", type: "html", namespace: "public", id: ID, title: "Ask the user", value: { message: "Send it now." } }], runs: [], nextOffset: 20, token: "B".repeat(32), hidden: true, custom: true };
 const ACCEPTED = { ...STORED, ...DNS, customDomain: DNS, deliveryNotice: "Republishing keeps the address mode; change it in Manage." };
 const CODES = { 400: ["INVALID_HOSTNAME", "DOMAIN_NOT_REGISTERED", "STATE_TOO_LARGE"], 401: ["OWNER_TOKEN_REVOKED", "ADMIN_TOKEN_REQUIRED"], 403: ["OWNER_AUTHORIZATION_FAILED", "DOMAIN_NEEDS_ACCOUNT", "LINK_NAME_NEEDS_ACCOUNT", "ADMIN_TOKEN_REQUIRED", "LAMBDA_PROFILE_REQUIRED"],
-  404: ["STATE_UNAVAILABLE", "STATE_NOT_FOUND", "DOMAIN_NOT_FOUND", "WRONG_RESOURCE_TYPE"], 409: ["OLD_PUBLICATION_READ_ONLY", "DOMAIN_LIMIT", "NOT_ELIGIBLE", "LINK_NAME_UNAVAILABLE", "DOMAIN_PROFILE_AMBIGUOUS"], 413: ["PAYLOAD_TOO_LARGE"],
+  404: ["STATE_UNAVAILABLE", "STATE_NOT_FOUND", "DOMAIN_NOT_FOUND", "WRONG_RESOURCE_TYPE"], 409: ["OLD_PUBLICATION_READ_ONLY", "DOMAIN_LIMIT", "NOT_ELIGIBLE", "LINK_NAME_UNAVAILABLE", "DOMAIN_PROFILE_AMBIGUOUS", "DOMAIN_ATTACHED"], 413: ["PAYLOAD_TOO_LARGE"],
   429: ["DOMAIN_CHECK_TOO_SOON", "LINK_NAME_PAUSED", "RATE_LIMITED"], 503: ["FEATURE_DISABLED"] };
 
 test("every answer states facts for Claude and Meta and stays as it was for everybody else", { timeout: 240_000 }, async (t) => {
@@ -434,11 +437,11 @@ test("every answer states facts for Claude and Meta and stays as it was for ever
     });
   }
   // Guided answers (done false) are among them: their text and guidance state facts too.
-  assert.deepEqual({ wrong, guided: guidedByOutcome }, { wrong: [], guided: { none: 1751, not_found: 82, owner_proof_needed: 136 } },
+  assert.deepEqual({ wrong, guided: guidedByOutcome }, { wrong: [], guided: { none: 1802, not_found: 82, owner_proof_needed: 140 } },
     "an answer instructs the model, is empty or differs between the two agents");
   // THEN every other client gets its pinned bytes; a text changed for all clients on purpose moves this digest.
-  // 3.15.0: moved by header names that became tool fields in refusals, the longer list of backend messages, the notices of a Page data list and tool names in notices; 3.16.0: sign-in texts, the token notice of 2.143.2; after it: an MX record of a root domain, a different `title` that is reported, a page named by its text.
-  assert.equal(others.digest("hex"), "a837bf9eb78070493c921b032ea0f4cb5051546a893622776dd9390e200dabce", "answers of other clients are unchanged");
+  // 3.15.0: moved by header names that became tool fields in refusals, the longer list of backend messages, the notices of a Page data list and tool names in notices; 3.16.0: sign-in texts, the token notice of 2.143.2; after it: an MX record of a root domain, a different `title` that is reported, a page named by its text; with `hint`: domain answers relay the server, a cut write is an unknown outcome.
+  assert.equal(others.digest("hex"), "cd34f8095b733ddd6c5d58a9f4d4eacc1cd62288b94af74c2892362b134fd115", "answers of other clients are unchanged");
 });
 
 test("a refusal names tool fields, never HTTP headers, for every client", { timeout: 60_000 }, async (t) => {

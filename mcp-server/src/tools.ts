@@ -10,15 +10,15 @@ import { connectionRequired, localSignIn, toolAuthority, type Bridge } from "./c
 import { fixableMiss, listNoticeLines, notDone, notDoneOrFailed, noticeInTools, OWNER_KEY_HELP, refusalInFields } from "./compact/guidance.js";
 import { holdsInfinity, jsonBody } from "./json-body.js";
 import { fetchApi } from "./multipart.js";
-import { bridgeOutcomeUnknown, COMPACT_TOOL_NAMES, isClientAbort, isTimeout, sourceRefusal, SourceStatus, SourceTooLarge, SourceTooSlow, type CompactContext, type CompactToolName, type FailureDetail, type FailureReason, type Refusal as CompactRefusal, type Scope, type SelfHostedAccount, type Target, type ToolAnswer, type ToolShape, type ToolSpec } from "./compact/context.js";
+import { bridgeOutcomeUnknown, type ApiAnswer, COMPACT_TOOL_NAMES, isClientAbort, isTimeout, sourceRefusal, SourceStatus, SourceTooLarge, SourceTooSlow, type CompactContext, type CompactToolName, type FailureDetail, type FailureReason, type Refusal as CompactRefusal, type Scope, type SelfHostedAccount, type Target, type ToolAnswer, type ToolShape, type ToolSpec } from "./compact/context.js";
 import { registerAccountGuides, selfHostedSignInHint } from "./compact/account-guides.js";
 import { ACCOUNT_LINK_NEEDS_ACCOUNT, DEFAULT_ACCOUNT_ORIGIN, fromAccountLink } from "./compact/account-url.js";
 import { legacyAccountScopes, signedLegacyCall, type CompactDispatch } from "./compact/legacy-account.js";
 import { NO_GUESSING, NO_PROOF_NO_CALL, READ_MISS } from "./compact/links.js";
 import { linkFromTargetFields, MANAGE_URL_WINS, publicDefaultAllowed, settleTarget } from "./compact/target-tolerance.js";
 import { registerPageData } from "./compact/page-data.js";
-import { registerPublications } from "./compact/publications.js";
-import { registerSettingsDomains, settingsConfirmed, SETTINGS_OUTCOME_UNKNOWN } from "./compact/settings-domains.js";
+import { registerPublications, writeOutcomeUnknown } from "./compact/publications.js";
+import { DOMAIN_MOVE_ARGUMENT, domainMoveQuestion, registerSettingsDomains, settingsConfirmed, SETTINGS_OUTCOME_UNKNOWN } from "./compact/settings-domains.js";
 import { DOMAIN_PROBLEMS, DOMAIN_STATUSES } from "./guides/custom-domain.js";
 import { PAGE_DATA_GUIDE } from "./guides/page-data.js";
 import { withGuideReference } from "./guides/reference.js";
@@ -412,7 +412,6 @@ function configuredListLine(name: string, named: unknown, before: unknown, after
 
 const DOMAIN_TOKENS_PAGE = "https://account.brewpage.app/tokens";
 const DOMAIN_PROFILE_TEXT = `Free with a BrewPage profile, up to 5 custom domains: a profile token works at once, an owner token after it is added to a profile (sign-in at ${DOMAIN_TOKENS_PAGE}, "Add existing token").`;
-const DOMAIN_PROVIDER_TEXT = "Any registrar or DNS host works; if the user is buying a domain, Cloudflare and Porkbun are the quickest to set up.";
 const DOMAIN_ADDRESS_ERROR: Refusal = { why: "the call names the custom domain in two ways, or only in part.",
   next: "pass either `hostname` (an admin profile token) or `type`, `namespace` and `id` (a profile token or an owner token added to the profile)." };
 const DOMAIN_HOSTNAME = "Instead of type, namespace and id";
@@ -426,29 +425,25 @@ const DOMAIN_REASONS: Record<string, string> = {
   RETIRED: "its address was retired: connect the custom domain to a live publication",
   TYPE: "only HTML pages and sites can",
   FORMAT: "the page is not format html: publish it as format html",
-  PASSWORD: "remove the password (set_publication with `password: null`, or the user removes it on the management link)",
+  PASSWORD: "it has a password: connect a page or site without one",
   EXPIRED: "it has expired and cannot come back: connect the custom domain to another publication",
   MODE: "it is not on its own subdomain: set the domain on it again (set_domain with the same hostname), which moves it to its own subdomain",
 };
 const DOMAIN_READ_STATUS = "read the status with list_domains (same type, namespace and id, or hostname)";
-const DOMAIN_NEXT_CREATE = "Next: give the user exactly these DNS records to create at their DNS provider (`host` is the name DNS panels ask for). " +
-  "MX/mail records stay, but when the root domain itself is connected, an MX record that points to it first moves to another name with the old address, or mail stops; an A, AAAA or CNAME record at the same name is replaced. When the user says the records exist, call check_domain once, then " +
-  DOMAIN_READ_STATUS + " until it is active: BrewPage checks on its own (first full check about 15 minutes after adding), " +
-  "usually live within 30 minutes, HTTPS is automatic. Call check_domain again only after a DNS change.";
-const DOMAIN_NEXT_VERIFYING = "Next: DNS records are found and HTTPS is being issued. To follow it, " + DOMAIN_READ_STATUS +
-  " until it is active; call check_domain again only if the Problem line says so or DNS changed.";
-const DOMAIN_NEXT_LOST = "Next: DNS records broke after going live. Ask the user to restore exactly these DNS records at their DNS provider, then call check_domain once.";
+/** After a create whose answer was lost: a repeat could make a second publication. */
+const CREATE_UNCONFIRMED_NEXT = "do not repeat the call: the publication may exist already. With an owner token, search_gallery with `mine: true` lists pages, sites and files; " +
+  "otherwise tell the user and publish again only if they agree.";
+const STATE_UNCONFIRMED_NEXT = "read the page data with get_page_data before deciding whether to repeat the change.";
 const DOMAIN_SUSPENDED_TEXT = "BrewPage suspended this custom domain: the user writes to info@brewpage.app; repeating a call does not help.";
 /** Custom-domain guide: the flow in tool words, then the status and problem tables generated from llms-full.txt. */
 const CUSTOM_DOMAIN_GUIDE = [
   "BrewPage custom domain: a hostname the user owns (example.com, docs.example.com) shows one HTML page of format html or one site, without a password. Only when the user asks for their own domain.",
   `Who: ${DOMAIN_PROFILE_TEXT}`,
   "  403 DOMAIN_NEEDS_ACCOUNT = the owner token is in no profile: give the user the owner token (it is theirs) to add there, then repeat the call. With an admin profile token bind_token adds it instead.",
-  `Domain: ${DOMAIN_PROVIDER_TEXT}`,
   "Steps:",
   "1) set_domain (type, namespace, id, hostname), or `domain` on publish_html. The hostname is bare: www.example.com or example.com, no scheme or path.",
-  "2) Give the user exactly the DNS records of the result to create at their DNS provider (`host` is the name DNS panels ask for); never values from memory.",
-  "   MX/mail records stay, but when the root domain itself is connected, an MX record that points to it first moves to another name with the old address, or mail stops; an A, AAAA or CNAME record at the same name is replaced. At Cloudflare set Proxy status to DNS only.",
+  "2) Relay the result: its `For the user:` line (the `hint`) and exactly the DNS records it allows (`host` is the name DNS panels ask for); no DNS advice of your own.",
+  "   When the hostname is in use already, offer another one first; give the records only after the user accepts the warning.",
   "3) When the user says the records exist: check_domain once.",
   "4) Read the status with list_domains (type, namespace, id) until it is active. BrewPage checks on its own (first full check about 15 minutes after adding);",
   "   usually live within 30 minutes, HTTPS is issued automatically. check_domain again only after a DNS change; on 429 wait Retry-After and read instead.",
@@ -456,18 +451,17 @@ const CUSTOM_DOMAIN_GUIDE = [
   ...Object.entries(DOMAIN_STATUSES).map(([status, text]) => `  ${status} - ${text}`),
   "Problems (`Problem:` line) and the fix:",
   ...Object.entries(DOMAIN_PROBLEMS).map(([problem, fix]) => `  ${problem} - ${fix}`),
-  "  NOT_ELIGIBLE_<reason> - the publication cannot take a custom domain now; the line names the fix",
-  "A refusal names its next step. The BrewPage link keeps working throughout. set_domain with the same hostname on another publication of the profile moves it; remove_domain removes it.",
+  "  NOT_ELIGIBLE_<reason> - the publication cannot take a custom domain now: follow the `Next:` line",
+  "A refusal names its next step. The BrewPage link keeps working throughout. A hostname that shows another publication moves only with `move: true`, after the user agrees; remove_domain removes it.",
 ].join("\n") + "\n";
 
-/** `Problem:` value: the code plus its fix (generated table, or the reason of a `NOT_ELIGIBLE_<reason>` code); other codes print bare. */
-function domainProblemText(problem: string): string {
-  const reason = problem.startsWith("NOT_ELIGIBLE_") ? DOMAIN_REASONS[problem.slice("NOT_ELIGIBLE_".length)] : undefined;
-  const fix = reason ? `the publication cannot take a custom domain now: ${reason}` : DOMAIN_PROBLEMS[problem];
-  return fix ? `${problem} (${fix})` : problem;
-}
+/** The REST routes of the server's `nextStep` as the older tools. */
+const domainStepInTools = (step: string): string => step
+  .replace(/POST \/api\/\S+\/check\b/g, "check_domain").replace(/GET \/api\/(?:publications|domains)\/\S+/g, "list_domains")
+  .replace(/DELETE \/api\/(?:publications|domains)\/\S*[^\s.,;]/g, "remove_domain")
+  .replace(/PUT \/api\/publications\/\S+\/domain\b|POST \/api\/domains\b/g, "set_domain");
 
-/** One custom domain (`DomainItem`): status, `records[]` verbatim and the next step. */
+/** One custom domain (`DomainItem`): status, then the server's own `hint`, the records it allows and `nextStep`. */
 function domainLines(item: Record<string, unknown>): string[] {
   const { hostname, displayHostname, problem, url } = item;
   const records = Array.isArray(item.records) ? item.records as Array<Record<string, unknown>> : [];
@@ -475,7 +469,7 @@ function domainLines(item: Record<string, unknown>): string[] {
     `Domain: ${hostname}${typeof displayHostname === "string" && displayHostname !== hostname ? ` (${displayHostname})` : ""}`,
     `Status: ${item.status}`,
   ];
-  if (typeof problem === "string" && problem) lines.push(`Problem: ${domainProblemText(problem)}`);
+  if (typeof problem === "string" && problem) lines.push(`Problem: ${problem}`);
   lines.push(`Serving: ${item.serving === true}`);
   if (item.suspended === true) lines.push(`suspended: true`);
   if (typeof url === "string" && url) lines.push(`Domain URL: ${url}`);
@@ -487,17 +481,17 @@ function domainLines(item: Record<string, unknown>): string[] {
   for (const [field, label] of [["checkedAt", "Checked"], ["nextCheckAt", "Next automatic check"], ["graceEndsAt", "Served until (graceEndsAt)"]]) {
     if (typeof item[field] === "string") lines.push(`${label}: ${item[field]}`);
   }
-  lines.push(`DNS records (records[], verbatim):`, ...records.map((record) => `  ${JSON.stringify(record)}`));
-  if (records.some((record) => record.optional === true)) lines.push(`A row with "optional":true is an alternative to the A record: one of the two is enough.`);
-  if (records.some((record) => record.type === "AAAA")) lines.push(`An AAAA row is a record to delete, not to create.`);
-  if (item.provider === "cloudflare") lines.push(`Cloudflare: Proxy status "DNS only" on the CNAME or A record.`);
-  if (item.suspended === true) return [...lines, DOMAIN_SUSPENDED_TEXT];
-  if (problem === "DOMAIN_NOT_REGISTERED") lines.push(DOMAIN_PROVIDER_TEXT);
-  // The DNS provider is unknown until a check names it, so the Cloudflare rule travels with the step.
-  if (item.status === "pending_dns") lines.push(DOMAIN_NEXT_CREATE + (typeof item.provider === "string" && item.provider ? "" : " At Cloudflare set Proxy status to DNS only."));
-  if (item.status === "verifying") lines.push(DOMAIN_NEXT_VERIFYING);
-  if (item.status === "active") lines.push(`Live: the custom domain shows the publication over HTTPS. The BrewPage link keeps working.`);
-  if (item.status === "lost") lines.push(DOMAIN_NEXT_LOST);
+  // An older BrewPage sends no `hint`: every record is shown, as before.
+  const hint = isPlainObject(item.hint) ? item.hint : undefined;
+  const way = isPlainObject(hint?.way) ? hint.way : undefined;
+  const allowed = Array.isArray(hint?.records) ? hint.records : undefined;
+  const rows = allowed ? records.filter((record) => allowed.includes(record.type)) : records;
+  if (typeof hint?.text === "string") lines.push(`For the user: ${hint.text}`);
+  if (isPlainObject(hint?.alternative)) lines.push(`Another hostname, an unchecked example: ${hint.alternative.hostname}`);
+  if (rows.length === 0) lines.push(`DNS records to add now: none`);
+  else lines.push(way ? `DNS records, only after the user accepts ${typeof way.text === "string" ? `this: ${way.text}` : "the warning above"}`
+    : allowed ? `DNS records to add now, verbatim:` : `DNS records (records[], verbatim):`, ...rows.map((record) => `  ${JSON.stringify(record)}`));
+  if (typeof item.nextStep === "string" && item.nextStep) lines.push(`Next: ${domainStepInTools(item.nextStep)}`);
   return lines;
 }
 
@@ -507,9 +501,9 @@ function domainNeedsProfile(fromEnv: boolean, then: string): string {
     `and ask them to sign in at ${DOMAIN_TOKENS_PAGE} (free), press "Add existing token" and paste it; then ${then}. With an admin profile token bind_token adds it instead.`;
 }
 
-const DOMAIN_LIMIT_NEXT = "remove_domain frees one; a hostname already in the profile moves here with set_domain.";
+const DOMAIN_LIMIT_NEXT = "remove_domain frees one; a hostname already in the profile can move here: set_domain, after the user agrees.";
 /** 400 `DOMAIN_NOT_REGISTERED` and its create notice; the caller appends the call to make next. */
-const DOMAIN_NOT_REGISTERED_NEXT = "The domain is not registered yet: ask the user to buy it from a domain registrar first (BrewPage does not sell domains), or check its spelling;";
+const DOMAIN_NOT_REGISTERED_NEXT = "Tell the user what the message says and check the spelling of the hostname;";
 /** 409 `DOMAIN_PROFILE_AMBIGUOUS` and its create notice; `then` = the call to make with the profile token. */
 function domainAmbiguous(then: string): string {
   return `The token is in several profiles: ${then} with a profile token of the profile that should hold the custom domain (minted at ${DOMAIN_TOKENS_PAGE}).`;
@@ -538,8 +532,9 @@ function publishDomainLines(data: Record<string, unknown>, requested?: string, f
 
 /** Next step after a custom-domain refusal; `address` = how the call named the domain. Other codes keep the server answer alone. */
 function domainHints(data: unknown, address: "publication" | "hostname" | "list", fromEnv = false): string[] {
-  const { code, limit, used, reason } = (data ?? {}) as { code?: unknown; limit?: unknown; used?: unknown; reason?: unknown };
+  const { code, limit, used, reason, attachedTitle } = (data ?? {}) as { code?: unknown; limit?: unknown; used?: unknown; reason?: unknown; attachedTitle?: unknown };
   switch (code) {
+    case "DOMAIN_ATTACHED": return [domainMoveQuestion(attachedTitle)];
     case "DOMAIN_NEEDS_ACCOUNT": return [domainNeedsProfile(fromEnv, "repeat this call")];
     case "DOMAIN_LIMIT": return typeof limit === "number" && limit > 0
       ? [`The profile uses ${typeof used === "number" ? used : limit} of ${limit} custom domains: ${DOMAIN_LIMIT_NEXT}`] : [];
@@ -1258,6 +1253,25 @@ export function createServer(options: ServerOptions = {}): McpServer {
     ];
   }
 
+  const jsonAnswer = async (res: Response): Promise<ApiAnswer> =>
+    ({ ok: res.ok, status: res.status, data: await res.json().catch(() => null), headers: res.headers });
+
+  /** Answer of a write; undefined when it never came or was cut, so the write may have happened. */
+  async function writeReceipt(send: () => Promise<ApiAnswer>): Promise<ApiAnswer | undefined> {
+    try {
+      const answer = await send();
+      return answer.ok && !isPlainObject(answer.data) ? undefined : answer;
+    } catch (error) {
+      if (isClientAbort(error)) throw error;
+      return undefined;
+    }
+  }
+
+  function writeUnconfirmed(operation: string, next: string): ToolAnswer {
+    const { status, data } = writeOutcomeUnknown();
+    return failure(operation, status, data, next);
+  }
+
   async function apiRequest(
     method: string,
     path: string,
@@ -1420,11 +1434,12 @@ export function createServer(options: ServerOptions = {}): McpServer {
         const url = baseUrl + withQuery(apiPath("sites"),
           [["entry", entry || undefined], ["ns", effectiveNamespace], ["ttl", ttlDays || undefined],
             ["tags", tags?.length ? tags.join(",") : undefined], ["domain", domain || undefined]]);
-        const res = await bpFetch(url, { method: "POST", headers, body: form });
-        const data = await res.json().catch(() => null) as Record<string, unknown> | null;
-        if (!res.ok) return failure(operation, res.status, data, undefined, res.headers);
-        return textResult(formatPublishResponse(data!, { ...answer, headers: res.headers,
-          site: { lead: `Site published successfully!`, details: siteDetailLines(data!), purpose: "view info or delete this site" } }));
+        const created = await writeReceipt(async () => jsonAnswer(await bpFetch(url, { method: "POST", headers, body: form })));
+        if (!created) return writeUnconfirmed(operation, CREATE_UNCONFIRMED_NEXT);
+        if (!created.ok) return failure(operation, created.status, created.data, undefined, created.headers);
+        const data = created.data as Record<string, unknown>;
+        return textResult(formatPublishResponse(data, { ...answer, headers: created.headers,
+          site: { lead: `Site published successfully!`, details: siteDetailLines(data), purpose: "view info or delete this site" } }));
       }
 
       const path = withQuery(apiPath("html"), [["ns", effectiveNamespace], ["format", format?.toLowerCase()], ["ttl", ttlDays],
@@ -1433,7 +1448,9 @@ export function createServer(options: ServerOptions = {}): McpServer {
       if (filename) body.filename = filename;
       if (showTopBar !== undefined) body.showTopBar = showTopBar;
       if (sentState?.value) body.state = sentState.value;
-      const { ok, status, data, headers: answerHeaders } = await apiRequest("POST", path, body, headers);
+      const created = await writeReceipt(() => apiRequest("POST", path, body, headers));
+      if (!created) return writeUnconfirmed("publish", CREATE_UNCONFIRMED_NEXT);
+      const { ok, status, data, headers: answerHeaders } = created;
 
       if (!ok) return failure("publish", status, data, undefined, answerHeaders);
       return textResult(formatPublishResponse(data as Record<string, unknown>, { ...answer, headers: answerHeaders }));
@@ -1482,13 +1499,10 @@ export function createServer(options: ServerOptions = {}): McpServer {
       if (deliveryMode) headers["X-Delivery-Mode"] = deliveryMode;
       const owner = ownerTokenFor(ownerToken).token;
       if (owner) headers["X-Owner-Token"] = owner;
-      const res = await bpFetch(`${baseUrl}${withQuery(apiPath("files"), [["ns", effectiveNamespace], ["ttl", ttlDays]])}`, {
-        method: "POST",
-        headers,
-        body: formData,
-      });
-
-      const data = await res.json().catch(() => null);
+      const res = await writeReceipt(async () => jsonAnswer(await bpFetch(
+        `${baseUrl}${withQuery(apiPath("files"), [["ns", effectiveNamespace], ["ttl", ttlDays]])}`, { method: "POST", headers, body: formData })));
+      if (!res) return writeUnconfirmed("upload file", CREATE_UNCONFIRMED_NEXT);
+      const { data } = res;
 
       if (!res.ok) return failure("upload file", res.status, data, undefined, res.headers);
       return textResult(formatPublishResponse(data as Record<string, unknown>, { effectiveNamespace, sentOwnerToken: owner, headers: res.headers }));
@@ -1712,12 +1726,9 @@ export function createServer(options: ServerOptions = {}): McpServer {
       if (owner) headers["X-Owner-Token"] = owner;
       if (deliveryMode) headers["X-Delivery-Mode"] = deliveryMode;
 
-      const res = await bpFetch(`${baseUrl}${path}`, {
-        method: "POST",
-        headers,
-        body: jsonString,
-      });
-      const data = await res.json().catch(() => null);
+      const res = await writeReceipt(async () => jsonAnswer(await bpFetch(`${baseUrl}${path}`, { method: "POST", headers, body: jsonString })));
+      if (!res) return writeUnconfirmed("publish JSON", CREATE_UNCONFIRMED_NEXT);
+      const { data } = res;
 
       if (!res.ok) return failure("publish JSON", res.status, data, undefined, res.headers);
       return textResult(formatPublishResponse(data as Record<string, unknown>, { effectiveNamespace, sentOwnerToken: owner, listable: false, headers: res.headers }));
@@ -1797,12 +1808,9 @@ export function createServer(options: ServerOptions = {}): McpServer {
       if (owner) headers["X-Owner-Token"] = owner;
       if (deliveryMode) headers["X-Delivery-Mode"] = deliveryMode;
 
-      const { ok, status, data, headers: answerHeaders } = await apiRequest(
-        "POST",
-        path,
-        body,
-        headers
-      );
+      const created = await writeReceipt(() => apiRequest("POST", path, body, headers));
+      if (!created) return writeUnconfirmed("publish KV", CREATE_UNCONFIRMED_NEXT);
+      const { ok, status, data, headers: answerHeaders } = created;
 
       if (!ok) return failure("publish KV", status, data, undefined, answerHeaders);
       return textResult(formatPublishResponse(data as Record<string, unknown>, { effectiveNamespace, sentOwnerToken: owner, listable: false, headers: answerHeaders }));
@@ -2141,22 +2149,24 @@ export function createServer(options: ServerOptions = {}): McpServer {
       ...toolMeta("Connect custom domain", SETTING),
       description: "Connect a custom domain the user owns to an HTML page of format html or a site, without a password. " +
         "Needs a profile token, or an owner token added to a free BrewPage profile (up to 5 domains). " +
-        "Returns the DNS records for the user to create exactly as returned.",
+        "Returns what to tell the user and the DNS records to add, exactly as returned.",
       inputSchema: {
         type: z.enum(["html", "site"]),
         namespace: z.string(),
         id: z.string(),
         hostname: z.string().describe("Bare hostname: www.example.com"),
+        move: z.boolean().optional().describe(DOMAIN_MOVE_ARGUMENT),
         ownerToken: z.string().optional(),
       },
     },
-    async ({ type, namespace, id, hostname, ownerToken }) => {
+    async ({ type, namespace, id, hostname, move = false, ownerToken }) => {
       const auth = ownerTokenFor(ownerToken);
       if (!auth.token) return refused("set domain", NO_OWNER_TOKEN);
       const path = apiPath("publications", type, namespace, id, "domain");
-      const { ok, status, data, headers: answerHeaders } = await apiRequest("PUT", path, { hostname }, { "X-Owner-Token": auth.token });
+      const { ok, status, data, headers: answerHeaders } = await apiRequest("PUT", path, { hostname, move }, { "X-Owner-Token": auth.token });
+      if (ok && !isPlainObject(data)) return writeUnconfirmed("set domain", `${DOMAIN_READ_STATUS} before deciding whether to set it again.`);
       if (!ok) return ownerFailure("set domain", status, data, auth.fromEnv, answerHeaders, domainHints(data, "publication", auth.fromEnv));
-      const lead = status === 201 ? "Custom domain added. It is not live until the DNS records below exist."
+      const lead = status === 201 ? "Custom domain added. It is not live yet."
         : "Custom domain set: it was already in the profile (moved here or unchanged).";
       return textResult([lead, ``, ...domainLines(data as Record<string, unknown>)].join("\n"));
     }
@@ -2389,7 +2399,9 @@ export function createServer(options: ServerOptions = {}): McpServer {
       if ("refusal" in change) return refused("change page data settings", change.refusal);
       const path = apiPath(target.namespace, target.id, "state");
       if (change.value === null) {
-        const { ok, status, data, headers } = await stateRequest("PATCH", path, target, "null");
+        const answer = await writeReceipt(() => stateRequest("PATCH", path, target, "null"));
+        if (!answer) return writeUnconfirmed("change page data settings", STATE_UNCONFIRMED_NEXT);
+        const { ok, status, data, headers } = answer;
         if (!ok) return pageDataFailure("change page data settings", status, data, target.viaManageUrl, headers);
         return textResult([`Page data turned off; saved entries are kept.`,
           ...noticeLines((data ?? {}) as Record<string, unknown>, target.viaManageUrl)].join("\n"));
@@ -2399,7 +2411,10 @@ export function createServer(options: ServerOptions = {}): McpServer {
       if (!read.ok) return pageDataFailure("read page data settings", read.status, read.data, target.viaManageUrl, read.headers);
       const stored = (read.data as { config?: unknown } | null)?.config;
       const before = isPlainObject(stored) ? stored : {};
-      const { ok, status, data, headers } = await stateRequest("PATCH", path, target, JSON.stringify(mergeStateSettings(before, change.value)));
+      const merged = JSON.stringify(mergeStateSettings(before, change.value));
+      const written = await writeReceipt(() => stateRequest("PATCH", path, target, merged));
+      if (!written) return writeUnconfirmed("change page data settings", STATE_UNCONFIRMED_NEXT);
+      const { ok, status, data, headers } = written;
       if (!ok) return pageDataFailure("change page data settings", status, data, target.viaManageUrl, headers);
       const answer = (data ?? {}) as Record<string, unknown>;
       const listsBefore = isPlainObject(before.collections) ? before.collections : {};
@@ -2441,7 +2456,9 @@ export function createServer(options: ServerOptions = {}): McpServer {
       }
       if (byRange || all === true) {
         const bounds: Array<[string, string | undefined]> = all === true ? [["before", DELETE_ALL_BEFORE]] : [["after", after || undefined], ["before", before || undefined]];
-        const { ok, status, data, headers } = await stateRequest("DELETE", withQuery(apiPath(target.namespace, target.id, "state", collection), bounds), target);
+        const answer = await writeReceipt(() => stateRequest("DELETE", withQuery(apiPath(target.namespace, target.id, "state", collection), bounds), target));
+        if (!answer) return writeUnconfirmed("delete page data entries", STATE_UNCONFIRMED_NEXT);
+        const { ok, status, data, headers } = answer;
         if (!ok) return pageDataFailure("delete page data entries", status, data, target.viaManageUrl, headers);
         const count = (data as { deleted?: unknown } | null)?.deleted;
         // The API counts entries and files of the range together.
