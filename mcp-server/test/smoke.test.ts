@@ -1861,6 +1861,24 @@ for (const scenario of [
   });
 }
 
+for (const scenario of [
+  { tool: "configure_page_data", label: "stored settings", args: { state: { collections: { poll: { mode: "shared" } } } }, url: STATE_PATH },
+  { tool: "get_page_data", label: "the overview", args: {}, url: STATE_PATH },
+  { tool: "get_page_data", label: "entries", args: { collection: "guestbook" }, url: `${STATE_PATH}/guestbook?order=-createdAt&limit=20` },
+  { tool: "get_page_data", label: "totals", args: { collection: "guestbook", countBy: "choice" }, url: `${STATE_PATH}/guestbook/_stats?countBy=choice` },
+]) {
+  test(`${scenario.tool} fails when the answer with ${scenario.label} is cut midway`, { timeout: 10_000 }, async (t) => {
+    // GIVEN an API whose 200 answer ends before its announced length.
+    const f = await fixture(t);
+    f.routeWith(answer(200, OVERVIEW, { "Content-Length": "99999", Connection: "close" }));
+    // WHEN the owner calls the tool.
+    const result = await f.call(scenario.tool, { ...PAGE, ...scenario.args });
+    // THEN the call is an error after that one read: no empty list is reported and no settings are written.
+    assert.deepEqual({ isError: result.isError, requests: pageRequests(f.requests), said: result.content[0].text.split(":")[0] },
+      { isError: true, requests: [byToken("GET", scenario.url)], said: `Failed to run ${scenario.tool} (error)` }, `cut answer with ${scenario.label}`);
+  });
+}
+
 const PAGE_DATA_TOOL_CALLS = [
   { tool: "get_page_data", args: {}, requests: [["GET", ""]] },
   { tool: "set_page_data", args: { collection: "menu", docs: [{ key: "today", value: { soup: "pea" } }] }, requests: [["PUT", "/menu/today"]] },
