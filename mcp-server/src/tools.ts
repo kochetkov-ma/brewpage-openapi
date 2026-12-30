@@ -2252,7 +2252,9 @@ export function createServer(options: ServerOptions = {}): McpServer {
   async function stateRequest(method: string, path: string, target: PageTarget, jsonText?: string) {
     const headers = jsonText === undefined ? target.headers : { "Content-Type": "application/json", ...target.headers };
     const res = await bpFetch(`${baseUrl}${path}`, { method, headers, body: jsonText });
-    return { ok: res.ok, status: res.status, data: await res.json().catch(() => null) as unknown, headers: res.headers };
+    // A read that is cut or not JSON throws: taken as empty, it would hide entries and let a PATCH drop stored settings.
+    const data: unknown = method === "GET" && res.ok ? await res.json() : await res.json().catch(() => null);
+    return { ok: res.ok, status: res.status, data, headers: res.headers };
   }
 
   /** Names the credential header of a direct download; its value is never printed. */
