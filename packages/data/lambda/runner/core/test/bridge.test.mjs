@@ -101,6 +101,8 @@ const TRIGGERS = [
     { outcome: "threw", result: null, error: "TypeError: lambda.js has no onComment handler.", logs: [] }],
   ["before_write", "export function beforeWrite(event) { return { value: { ...event.value, email: event.value.email.trim().toLowerCase() } }; }", { value: { email: " Ana@Example.org " } },
     { outcome: "ok", result: { value: { email: "ana@example.org" } }, error: null, logs: [] }],
+  ["sign_in", "export function onSignIn(event) { return event.visitor.nickname === 'Ana' ? { role: 'teacher' } : { refuse: 'Ask your teacher.' }; }", { visitor: { nickname: "Ana" } },
+    { outcome: "ok", result: { role: "teacher" }, error: null, logs: [] }],
   ["endpoint", "export const endpoints = { other() {} };", { body: null },
     { outcome: "threw", result: null, error: "TypeError: lambda.js has no endpoint go in export const endpoints.", logs: [] }],
 ];
@@ -112,16 +114,41 @@ for (const [trigger, source, event, expected] of TRIGGERS) {
   });
 }
 
+// The host lets in on null and {} only: a return JSON cannot carry must not turn into one of them.
+const SIGN_IN_RETURNS = [
+  ["", null],
+  ["null", null],
+  ["{}", {}],
+  ["{ role: null }", { role: null }],
+  ["NaN", false],
+  ["() => {}", false],
+  ["Symbol('no')", false],
+  ["new Error('no')", false],
+  ["new Map([['refuse', 'no']])", false],
+  ["{ refuse: undefined }", { refuse: false }],
+  ["{ role: NaN }", { role: false }],
+];
+
+test("GIVEN a return of onSignIn WHEN the run ends THEN only nothing and an empty object read as allowed", async () => {
+  const seen = [];
+  for (const [value] of SIGN_IN_RETURNS) {
+    const { done } = await run(`export function onSignIn() { return ${value}; }`, { trigger: "sign_in", event: {} });
+    seen.push([value, done.outcome, done.result]);
+  }
+  assert.deepEqual(seen, SIGN_IN_RETURNS.map(([value, result]) => [value, "ok", result]), "value returned, outcome, result given to the host");
+});
+
 // Publish check (A1, A2, S-10): exports or the exact refusal with its position.
 const CHECKS = [
   ["export function onEntry() {}\nexport const beforeWrite = async () => {};\nexport const endpoints = { book() {}, cancel_2: async () => {} };", { exports: { handlers: ["onEntry", "beforeWrite"], endpoints: ["book", "cancel_2"] } }],
+  ["export function onSignIn() {}", { exports: { handlers: ["onSignIn"], endpoints: [] } }],
   ["export const x = ;", { syntaxError: { message: "unexpected token in expression: ';'", line: 1, column: 18 } }],
   ["export function onEntry() {}\n\nthrow new Error('top');", { error: { outcome: "threw", name: "Error", message: "top", stack: "    at <anonymous> (lambda.js:3:11)\n", line: 3, column: 11 } }],
   ["export const endpoints = { a() {}, b() {}, c() {} };", { error: { outcome: "threw", name: "TypeError", message: "endpoints has 3 keys; at most 2 are allowed.", stack: "", line: null, column: null } }],
   ["export const endpoints = { Book() {} };", { error: { outcome: "threw", name: "TypeError", message: 'Endpoint name "Book" is not allowed: use a letter a-z first, then letters, digits or _, at most 32 characters.', stack: "", line: null, column: null } }],
   ["export const endpoints = { book: 1 };", { error: { outcome: "threw", name: "TypeError", message: "endpoints.book must be a function.", stack: "", line: null, column: null } }],
   ["export const onEntry = 1;", { error: { outcome: "threw", name: "TypeError", message: "onEntry must be a function.", stack: "", line: null, column: null } }],
-  ["export const x = 1;", { error: { outcome: "threw", name: "TypeError", message: "lambda.js exports no handler: export onEntry, onComment, beforeWrite or endpoints.", stack: "", line: null, column: null } }],
+  ["export const x = 1;", { error: { outcome: "threw", name: "TypeError", message: "lambda.js exports no handler: export onEntry, onComment, beforeWrite, onSignIn or endpoints.", stack: "", line: null, column: null } }],
   ["import x from 'y';\nexport function onEntry() {}", { error: { outcome: "threw", name: "TypeError", message: "import is not available: Brew Lambda has no modules; use fetch() and bp.*.", stack: "", line: null, column: null } }],
   ["await fetch('https://a.example/');\nexport function onEntry() {}", { error: { outcome: "threw", name: "TypeError", message: "bp.* and fetch calls are not available while lambda.js loads; call them inside a handler.", stack: "", line: null, column: null } }],
   ["for (;;) {}\nexport function onEntry() {}", { error: { outcome: "cpu", name: "LimitError", message: "Run stopped: CPU limit reached (9600 ticks). Look for an endless loop or do less work per run.", stack: "    at <anonymous> (lambda.js:1:1)\n", line: 1, column: 1 } }],
@@ -144,7 +171,7 @@ test("GIVEN malformed run requests WHEN a run starts THEN each is refused as a p
     refusals,
     [
       "TypeError: source must be a string",
-      "TypeError: trigger must be one of entry, comment, before_write, endpoint",
+      "TypeError: trigger must be one of entry, comment, before_write, sign_in, endpoint",
       "TypeError: endpoint entry must be an endpoint name",
       "TypeError: entry for entry must be onEntry",
       "TypeError: limits.ticks must be a non-negative integer",

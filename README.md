@@ -17,7 +17,6 @@
 <a href="https://glama.ai/mcp/servers/kochetkov-ma/brewpage-openapi"><img height="18" alt="kochetkov-ma/brewpage-openapi MCP server" src="https://glama.ai/mcp/servers/kochetkov-ma/brewpage-openapi/badges/score.svg"></a>
 <a href="https://glama.ai/mcp/connectors/io.github.kochetkov-ma/brewpage-mcp">Glama connector</a>
 <a href="https://mcprush.com/to/brewpage-mcp?ref=badge"><picture><source media="(prefers-color-scheme: light)" srcset="https://mcprush.com/badge/brewpage-mcp/score.svg?theme=light"><img height="18" alt="Brewpage MCP on mcprush" src="https://mcprush.com/badge/brewpage-mcp/score.svg"></picture></a>
-<a href="https://appside.build/mcp-servers/brewpage-openapi/"><img height="18" alt="Verified on Appside" src="https://appside.build/mcp-servers/brewpage-openapi/badge.svg"></a>
 <a href="https://allmcps.com/mcp/brewpage-mcp?verify=fb910344-5962-4f33-aa62-746cc84ce5ff"><img height="18" alt="AllMCPs Verified" src="https://allmcps.com/api/badge/brewpage-mcp"></a>
 </p>
 
@@ -38,12 +37,12 @@ No signup or API key required for creation. Use the exact returned primary HTTPS
 Key characteristics:
 
 - **HTML and Markdown pages** -- publish raw HTML or Markdown rendered to styled HTML, up to 5 MiB, with instant short URLs.
-- **Multi-file sites** -- upload a ZIP archive or individual files (up to 200 files, 5 MiB per file, 20 MiB total; current values at `GET /api/limits`) and get a fully served static site.
+- **Multi-file sites** -- upload a ZIP archive or individual files (up to 300 files, 5 MiB per file (videos 20 MiB), 20 MiB total; current values at `GET /api/limits`) and get a fully served static site.
 - **Key-value store** -- KV pairs addressed by namespace/store ID, up to 1,000 keys per store, mutable in place via the owner token.
 - **JSON documents** -- store and retrieve arbitrary JSON, up to 1 MiB per document, 10,000 documents per namespace.
 - **File hosting** -- upload any safe file type (images, PDFs, video, audio, archives, code), up to 5 MiB (video 20 MiB, or 50 MiB with a free profile: its `X-Owner-Token` on REST, the connected account on MCP), with inline preview.
 - **Visibility** -- an omitted `?ns=` (REST) or `namespace` (MCP) publishes privately: unlisted and not indexed; anyone with the link can still open it. `public` lists HTML, sites and files in the gallery and sitemap, so Google, Bing and AI search can find and index them; public pages are served on the brewpage.app domain for the strongest reach (a site always gets its own subdomain). Never put secrets in a public publication. Password-protected publications, JSON and KV are never listed. `POST …/visibility {"listed":false}` hides a public publication, link unchanged.
-- **Owner tokens** -- every publish response includes an `ownerToken`. Use it to update content in place (stable URL), delete it, or list your own resources. No account needed. Optional: sign in free (Google or any email) at https://account.brewpage.app to never lose your pages or tokens and to mint tokens that never expire. Not needed to publish. Creates also return a private `manageUrl` (management link) for that one publication: an assistant gives it to the user with the link; never post it publicly.
+- **Owner tokens** -- every publish response includes an `ownerToken`. Use it to update content in place (stable URL), delete it, or list your own resources. No account needed. Optional: sign in free (Google, GitHub, Telegram or email) at https://account.brewpage.app to never lose your pages or tokens and to mint tokens that never expire. Not needed to publish. Creates also return a private `manageUrl` (management link) for that one publication: an assistant gives it to the user with the link; never post it publicly.
 - **TTL** -- in days through the REST `ttl` query parameter on create: up to 30 days without an account, up to 90 with a free profile (send its `X-Owner-Token`); a default applies when `ttl` is omitted. Accepts whole days: `15`, `15d`, `15 days`. Updates keep the original expiry; use returned `expiresAt`.
 - **Access** -- unprotected reads and creation require no account. Protected reads use `X-Password`; owner updates, deletion and scoped lists use `X-Owner-Token`. Rate limits depend on operation/visibility; handle `429` and `Retry-After`.
 
@@ -100,7 +99,7 @@ Open `link` in any browser -- no further steps required.
 | **Key-value store** | Named key-value pairs addressed by namespace/store ID | 1,000 keys/store |
 | **JSON documents** | Store and retrieve arbitrary JSON with owner-scoped listing | 1 MiB, 10,000 docs/namespace |
 | **Files** | Upload files with automatic MIME detection and inline preview | 5 MiB (video 20 MiB, 50 MiB with a free profile), 1,000 files/namespace |
-| **Sites** | Multi-file HTML sites via ZIP or individual files | 20 MiB total, 200 files, 5 MiB/file, TTL up to 30 days (90 with a free profile) |
+| **Sites** | Multi-file HTML sites via ZIP or individual files | 20 MiB total, 300 files, 5 MiB/file (videos 20 MiB), TTL up to 30 days (90 with a free profile) |
 
 Creation returns a primary link and owner token. Keep the token for management and share the link exactly. Password-protected publications are never listed. TTL and supported inputs vary by operation.
 
@@ -152,6 +151,7 @@ curl https://brewpage.app/api/stats
 
 - **Interactive docs** -- [kochetkov-ma.github.io/brewpage-openapi](https://kochetkov-ma.github.io/brewpage-openapi/)
 - **API Reference (Scalar)** -- [kochetkov-ma.github.io/brewpage-openapi/api-reference](https://kochetkov-ma.github.io/brewpage-openapi/api-reference/)
+- **Strands Agents** (publish from a Python agent over MCP) -- [kochetkov-ma.github.io/brewpage-openapi/strands-agents](https://kochetkov-ma.github.io/brewpage-openapi/strands-agents/)
 - **Partners** (partner key on the API for your own users) -- [kochetkov-ma.github.io/brewpage-openapi/partners](https://kochetkov-ma.github.io/brewpage-openapi/partners/)
 - **OpenAPI spec (YAML)** -- [`openapi/openapi.yaml`](openapi/openapi.yaml)
 - **OpenAPI spec (JSON)** -- [`openapi/openapi.json`](openapi/openapi.json)
@@ -272,7 +272,7 @@ Local fallback (stdio, needs Node.js; the same tools): add to `~/Library/Applica
   "mcpServers": {
     "brewpage": {
       "command": "npx",
-      "args": ["-y", "brewpage-mcp@3.11.0"]
+      "args": ["-y", "brewpage-mcp@3.17.0"]
     }
   }
 }
@@ -287,7 +287,7 @@ The remote command above is the default. Sign in (recommended): type `/mcp`, pic
   "mcpServers": {
     "brewpage": {
       "command": "npx",
-      "args": ["-y", "brewpage-mcp@3.11.0"]
+      "args": ["-y", "brewpage-mcp@3.17.0"]
     }
   }
 }
@@ -335,6 +335,7 @@ Run your own copy of the MCP server on a Yandex Cloud VM with a Container Optimi
 - [brewpage.app](https://brewpage.app): the hosting service; [API guide](https://brewpage.app/api); [OpenAPI docs](https://kochetkov-ma.github.io/brewpage-openapi/)
 - [brewpage-action](https://github.com/kochetkov-ma/brewpage-action): GitHub Action that publishes CI artifacts ([Marketplace](https://github.com/marketplace/actions/publish-to-brewpage))
 - [brewpage-cookbook](https://github.com/kochetkov-ma/brewpage-cookbook): interactive recipes published on BrewPage
+- [brewpage-templates](https://github.com/kochetkov-ma/brewpage-templates): code of the 27 official templates, one HTML file each, such as games, forms, polls and planners that save what visitors enter
 - [brewpage-obsidian](https://github.com/kochetkov-ma/brewpage-obsidian): Obsidian plugin that publishes notes ([Obsidian community](https://community.obsidian.md/plugins/brewpage-publisher))
 - [brewpage-browser-extension](https://github.com/kochetkov-ma/brewpage-browser-extension): browser extension that publishes pages, selections and files
 - [brewpage-codex-plugin](https://github.com/kochetkov-ma/brewpage-codex-plugin): Codex plugin with the publishing skill and remote MCP

@@ -1,5 +1,185 @@
 # Release Notes
 
+## MCP 3.17.0 — A title of up to 200 characters never stops a publish
+
+- Ask your AI app to publish something under a title, and it is published at once. Before, the call was refused when the page had another title, and for files, JSON and key-value stores.
+- BrewPage names a page by its own title or first heading, and a file by its filename. When that is not the title you asked for, the answer says what names the publication and, where it can, how to change it.
+- When a file link needs a sign-in, the answer now also offers to publish the text itself.
+- When BrewPage refuses a page because its code hides the badge, Claude and Meta AI now say what is accepted and where you can turn the badge off.
+- When a page cannot be extended because it is in no BrewPage profile, Claude and Meta AI now say how it gets into one.
+- When you connect a root domain, the instructions now say what to do with a mail (MX) record that points to it, so that your mail keeps arriving.
+- When pages share one list of people, Claude and Meta AI now say more exactly how a page gets a list of its own.
+- The built-in guide names the current room for one visitor: 50 entries and 64 KiB.
+- The 13 tools keep their names and arguments. Calls that worked before work as before.
+
+## API contract 2.147.6 — 2026-12-28
+
+- Synced from the integration-tested contract of brewpage-app release v2.147.6 (source `c6b05d45db685aeb3c4255fb5466e44a2f7911f3`), clean tree. 89 paths and 122 operations, unchanged; Page data host 21 operations, unchanged.
+- `GET /api/limits` lists the file types you can upload: `files.allowedExtensions`.
+- When a file is refused for its type, the answer now says where to find the allowed types. It no longer carries `supportedTypes`, which listed page formats, not file types.
+
+## MCP 3.16.0 — Visitors choose what they share, and you see where you signed in
+
+- Ask your AI app for a page that asks visitors for their email or name. Each visitor sees what the page asks for and chooses what to share. You can require the email; the name is always their choice.
+- Everybody on such a page has a nickname: their own, or a random one.
+- A role can be any text now, for example "class 5B teacher", and you no longer list the roles first.
+- Your AI app finds people on your page by nickname, name, email or role, and shows who saved each entry.
+- New: ask which pages you signed in to and what each author sees. Your AI app can change your nickname there, stop sharing your email or name, or disconnect you from one page or from all of them. Connect your BrewPage account for this.
+- Your AI app can only take sharing away. To share more, you do it yourself on BrewPage.
+- Three answers about visitor sign-in now say more clearly in Claude and Meta AI what is missing: a new list name when more people should read a list, or a page in your profile.
+- When only invited people sign in but guests can still read a list, your AI app now sees a warning that names the list.
+- Changed names: in a page's code `s.user.name` is now `s.user.nickname`, and in server code `event.visitor.name` is now `event.visitor.nickname`, with `event.visitor.email` when the person shared it. In the settings `signIn.ask` is new and `signIn.roles` is no longer used. If your page has visitor sign-in, ask your AI app to update its code.
+- When your AI app adds people, their role goes into `grants`, and you no longer type a name for them.
+- The 13 tools keep their names. Calls that do not add or change people work as before.
+
+## API contract 2.145.3 — 2026-12-26
+
+- Synced from the integration-tested contract of brewpage-app release v2.145.3 (source `ce7e46113edce54475614d981ad55f2f47890367`), clean tree. 89 paths and 122 operations, unchanged; Page data host 21 operations, unchanged.
+- When visitors cannot save because an entry or their entries are too big, the page data settings say so: `visitorSizeLimitReached` names the setting to raise.
+- A key-value call with a wrong body now shows the right one, and `ttl` sent with an update says how to keep the page longer.
+
+## API contract 2.144.0 — 2026-12-25
+
+- Synced from the integration-tested contract of brewpage-app release v2.144.0 (source `5835165080ba407b91010ec97d3d028674e86541`), clean tree. 89 paths and 122 operations, unchanged; Page data host 21 operations, four new.
+- A page with visitor sign-in can ask visitors for their email or name: `signIn.ask` with `email` (`optional` or `required`) and `name` (`optional`). Each visitor chooses what to share, and you see only that.
+- A role is any text of up to 40 characters. `signIn.roles` is gone: when it is sent, it is ignored with a notice.
+- The list of people comes in pages of 50 and can be searched: `GET /api/{ns}/{id}/state/_users` takes `q`, `role` and `cursor`. You are first in the list.
+- Changed for clients: a person has `nickname` and `grants` instead of `name` and `role`, and `email` is left out when there is none. When you add or change people, send the role as `grants`: `name` and a bare `role` answer `400`.
+- On a page with visitor sign-in an entry says who saved it: `user`, also the last column of the CSV.
+- Page data host: the owner, signed in on the page, can list, invite, change and remove people there. A save with `If-None-Match: *` never replaces an entry that is already there.
+- `GET /api/limits` says how many new publications (`newPublications`) and new KV keys (`maxNewKeysAtOnce`, `newKeysPerHour`) one IP can create without an account.
+
+## Page data packages 0.5.0 — Visitors choose what they share, on your machine too
+
+- `npx brewpage-data dev` signs people in as BrewPage does now: your page asks for an email or a name with `signIn.ask`, and it gets only what the person shares.
+- Everybody has a nickname, their own or a random `anon-...` one: `state.user.nickname`.
+- You can sign in locally as the page's owner and manage people from the page: `state.users` lists and searches them, invites by email, gives a role, blocks and removes.
+- A role is any text of up to 40 characters; you no longer list the roles in the settings.
+- In `users.json` you can give your made-up people a nickname, an email, a first and last name, and say what they share. A file with only `name` and `role` still works.
+- Changed names: `state.user.name` is now `state.user.nickname`; in `lambda.js`, `event.visitor.name` is now `event.visitor.nickname`, and `event.visitor.email` is there when the person shared it. `signIn.roles` is ignored with a notice. The TypeScript types show what to change.
+- Pages without `signIn` work as before.
+
+## MCP 3.15.0 — Sites with images, and answers that name the way on
+
+- Your AI app can publish a site with images and fonts in one call. Before, the call said "Published" and the images were broken.
+- An image that would not open now stops the call: nothing is published, and the answer says how to send it.
+- With a connected BrewPage account such a site lands in your profile, no token needed.
+- When a file cannot be fetched from a link, your AI app learns why: nothing is there, the link needs sign-in, it opens a web page, the file is too large or the source is too slow.
+- Fewer repeated calls: when your AI app uses a wrong field name, the answer lists the fields that fit.
+- When your AI app sends a management link in the wrong field, the answer names the right one instead of asking you for the link again.
+- A page link sent together with its kind works.
+- The request size matches the publishing limit: up to 28 MiB in one call. Above it the answer names the ZIP upload.
+- When a list of saved visitor entries is empty because Page data is off or the page has no such list, your AI app now sees that reason.
+- The 13 tools keep their names, and existing calls work as before.
+
+## API contract 2.141.0 — 2026-12-24
+
+- Synced from the integration-tested contract of brewpage-app release v2.141.0 (source `74d917c1891de85aeec02e1b6a11d5035c3e4021`), clean tree. 89 paths and 122 operations, Page data host 17 operations, both unchanged.
+- The owner's list of saved visitor entries says why it may be empty: optional `notices` with `state-off` (Page data is off) or `state-list-not-declared` (the page has no such list).
+- Refusals name the way on: owner calls name the headers that carry the owner token or the management key, a page with a password names `X-Password`, and the hourly update limit names the page. Status and `code` stay the same.
+- Creating or updating a site can return the notice `site-files-missing`: the entry page links to files that were not sent.
+
+## MCP 3.14.0 — Pages with visitor sign-in, users and roles
+
+- Ask your AI app for a page where people sign in, for example a class page with teachers and students. You choose the roles, and who can read and who can write each list. The page needs to be in your BrewPage profile.
+- Your AI app can add people by email with a role, change a role, block someone or remove them, and show you who has signed in. BrewPage sends them no mail: send them the link yourself.
+- Several of your pages can share one list of people.
+- To change people, connect your BrewPage account or give your AI app a token of your profile. A management link alone is not enough.
+- The 13 tools keep their names, and existing calls work as before.
+
+## API contract 2.138.0 — 2026-12-24
+
+- Synced from the integration-tested contract of brewpage-app release v2.138.0 (source `efd9e5b676071b5108155d405390a415c0af78e0`), clean tree. 89 paths and 122 operations, four new; Page data host 17 operations, unchanged.
+- A page in your BrewPage profile can have visitor sign-in: `state` takes `signIn` (`who`, `roles`, `newRole`, `users`), or `true` for the defaults. `null` or `false` turns it off, and its people stay.
+- `write` of a list, and its new `read`, take a word or an array of role names. A client that reads `write` as a string only must accept an array too.
+- Four new operations manage the people of a page: `GET` and `POST /api/{ns}/{id}/state/_users`, `PATCH` and `DELETE /api/{ns}/{id}/state/_users/{userId}`. They need the profile that holds the page: a management key alone answers `403` `STATE_PROFILE_REQUIRED`.
+- Page data host: on a page with visitor sign-in the ping carries `signIn` and `user`, and `role` can be any role name of the page. Two new refusals: `STATE_SIGN_IN_REFUSED` and `STATE_ROLE_REQUIRED`.
+- Server code can have an `onSignIn` handler; its runs are listed with the trigger `sign_in`.
+
+## Page data packages 0.4.0 — Visitor sign-in on your machine
+
+- `npx brewpage-data dev` runs a page with visitor sign-in: switch between made-up people with roles, or sign in as one of them, and see what each can read and save. Your own set goes into `users.json`; without it you get three samples.
+- `onSignIn` in `lambda.js` runs before each local sign-in, as on BrewPage: let the person in, refuse with your own text or set a role.
+- Made-up people stay on your machine: publishing sends only your `signIn` settings.
+- The TypeScript types now include `state.user`, role names in `state.role` and the refusals `role_required` and `sign_in_refused`. `Role` was only `"owner"` or `"visitor"` before.
+- Saves you make as the page's owner now run `beforeWrite` and `onEntry` in `dev` too, as on BrewPage. Before, `dev` skipped both.
+- Everything else on pages without `signIn` works as before.
+
+## MCP 3.13.0 — Your page's server code can message you
+
+- Ask your AI app for a page that tells you about a booking or an order: its server code can now message you in Telegram or by email, in your own words.
+- Your AI app can turn these Telegram messages off or on, and it tells you what is missing: connect Telegram to your BrewPage profile, or press Start in @brewpage_bot.
+- When you ask why a message did not come, your AI app can see for each run whether it was sent, is waiting, went into a summary or failed, and why.
+- Your AI app now knows that a published page, site page or document (PDF, Word, Excel, PowerPoint, OpenDocument) can be read as Markdown: add `?as=markdown` to its BrewPage link. It does not work on your own domain.
+- The 13 tools keep their names, and existing calls work as before.
+
+## API contract 2.137.0 — 2026-12-24
+
+- Synced from the integration-tested contract of brewpage-app release v2.137.0 (source `35f10c62f1f4ddbfb952a7d1db5799c71bcbfb7a`, the tag), clean tree. 87 paths and 118 operations, one new; Page data host 17 operations, unchanged.
+- New `POST /api/convert`: send a document (PDF, Word, Excel, PowerPoint, OpenDocument, EPUB, email, HTML) or a public web address and get its text as Markdown. No account needed, and nothing is published.
+- Add `?as=markdown` to a BrewPage link to read a published page, site page or document as Markdown; `dl=1` downloads it. It does not work on your own domain.
+- `GET /api/limits` adds `convert`: whether conversion works now, whether it takes web addresses, the largest document and the accepted extensions.
+- Notification settings have a new group `telegram` for the messages your page's server code sends, and `telegramState` says whether they can reach you. Each run of the server code lists its messages in `notices` with their delivery.
+
+## Page data packages 0.3.0 — Messages in Telegram and by email
+
+- `bp.notify.owner` in `lambda.js` takes `channels`: `["telegram", "email"]` or one of them. On BrewPage your text then reaches you there too, besides the notice on the site.
+- `npx brewpage-data dev` checks `channels` as BrewPage does and shows them with each notice in the terminal and in the viewer. Nothing is sent from your machine.
+- On BrewPage many messages in an hour arrive as one summary; `dev` shows each one on its own.
+- The TypeScript types now include `bp.lambda(name, body)`, the page's call to its server code, and the error codes it can answer.
+- Version 0.2.1 refuses `channels`, so update before you use it. Code without `channels` works as before.
+
+## MCP 3.12.3 — Security updates
+
+- The libraries inside the server are up to date again, with fixes for the security problems known in them: in the Windows part, in reading page titles and in the web library.
+- Publishing with a title no longer fails when the page holds certain damaged characters.
+- The Page data guide your AI app reads matches the current one on BrewPage again.
+- The local server now needs Node.js 20.19 or newer; before it was 20.
+
+## API contract 2.134.4 — 2026-12-23
+
+- Synced from the live contract of brewpage-app release v2.134.4 (source `c1c9ac7fa2053291ed235c19f7862b6fc9d56a7e`, the tag). 86 paths and 117 operations, unchanged; Page data host 17 operations, unchanged.
+- The description of `GET /galleries` now says that the list is refreshed in the background; it named a cache of about two hours before. Parameters and answers are unchanged.
+
+## MCP 3.12.2 — Sites of up to 300 files
+
+- Your AI app can publish and update a site of up to 300 files in one call, the same limit as on BrewPage itself. It was 200.
+- The sign-in hint names every way to sign in: Google, GitHub, Telegram or email.
+- The npm page is short again: setup, tools and running your own server. The reference of the 2.x tools moved to the docs site.
+
+## API contract 2.133.4 — 2026-12-22
+
+- Synced from the live contract of brewpage-app release v2.133.4 (source `133fcc6ee87a81a9615203ba7c9f3928a4ba1fcf`, the tag). 86 paths and 117 operations, unchanged; Page data host 17 operations, unchanged.
+- Resolving a link (`GET /api/links/resolve`) to a public page or site that is not ready yet answers the same `503` with `code` `PUBLICATION_OPENS_SOON` and `Retry-After: 15`: it opens in about a minute, so send the same request again then. It answered `404` before.
+- The contract now lists this `503` on all nine reads that can answer it: page, page source, page settings, site, site file, link resolve, owner check and both short links.
+
+## API contract 2.133.0 — 2026-12-22
+
+- Synced from the integration-tested contract of brewpage-app release v2.133.0 (source `d7cd76cb90fe49f21d37dfd29cc03bd3c08957bb`, the tag), clean tree. 86 paths and 117 operations, unchanged; Page data host 17 operations.
+- A public page or site that is not ready yet answers `503` with `code` `PUBLICATION_OPENS_SOON` and `Retry-After: 15`: it opens in about a minute, so read it again then. It answered `410` before; `410` now means it is gone.
+- `422` `OBFUSCATED_CODE_NOT_ALLOWED` says what to do next: for a page, try again later and write to info@brewpage.app if it is refused again; for server code, send readable source.
+- When `POST /api/html` or `POST /api/files` reaches its limit, the `429` message adds that many files can go up as one site: a ZIP with an `index.html`.
+- Connecting a domain that isn't registered yet (`400` `DOMAIN_NOT_REGISTERED`) now also names a free option: a brewpage.app link name for a public page in your profile.
+
+## MCP 3.12.1 — Clear answers when a page is gone or needs its owner
+
+- When a link does not open or a page was deleted, your AI app gets a clear answer instead of an error, with the same explanation as before.
+- When a change needs the page's owner token, management link or your account, the answer says so plainly instead of reporting an error.
+- One sign-in now also covers Page data and custom domains, so your AI app no longer asks again the first time it reads visitor answers or connects a domain.
+- The local server stays fast over long sessions on Node.js 20 and 22.
+
+## MCP 3.12.0 — Clear answers when a page is gone or needs its owner
+
+- Not published to npm; its changes ship in 3.12.1.
+- When a link does not open or a page was deleted, your AI app gets a clear answer instead of an error, with the same explanation as before.
+- When a change needs the page's owner token, management link or your account, the answer says so plainly instead of reporting an error.
+- One sign-in now also covers Page data and custom domains, so your AI app no longer asks again the first time it reads visitor answers or connects a domain.
+
+## API contract 2.131.22 — 2026-12-21
+
+- Synced from the integration-tested contract of brewpage-app release v2.131.22 (source `6daf45b53bbd1a3178e636ee2a41eb450afe81c8`, the tag), clean tree. 86 paths and 117 operations, unchanged; Page data host 17 operations.
+- To remove your own publication, send `POST /api/reports` with `category` `cannot_delete` and `reporterEmail`, plus details proving it is yours; other categories never remove a page on an authorship claim, and a request without an email is not accepted.
+
 ## MCP 3.11.0 — Videos up to 50 MiB with your account
 
 - Connect your BrewPage account in your AI app and ask it to publish a video from a link: one video can now be up to 50 MiB. Without an account it is up to 20 MiB, as before.

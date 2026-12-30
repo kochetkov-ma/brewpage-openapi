@@ -42,7 +42,7 @@ export function injectPageData(): PageDataSignals {
       const opened = data.state;
       if (!opened) return;
       opened.onRole((next) => {
-        if (live) role.set(next === "owner" ? "owner" : "visitor");
+        if (live) role.set(next);
       });
       for (const attach of waiting.splice(0)) attach(opened);
     });

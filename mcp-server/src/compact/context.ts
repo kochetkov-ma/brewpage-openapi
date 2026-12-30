@@ -31,6 +31,10 @@ export interface ToolSpec<Shape extends ToolShape> {
   description: string;
   inputSchema: Shape;
   hidden?: ReadonlyArray<keyof Shape & string>;
+  /** Reads guessed field names before validation; undocumented, each one answered by a notice. */
+  tolerate?: (args: Record<string, unknown>) => { args: Record<string, unknown>; notices: string[] };
+  /** Fields an unknown-field refusal lists for these arguments; default every listed field. */
+  fieldsFor?: (args: Record<string, unknown>) => { of: string; fields: readonly string[] } | undefined;
   oauthScopes?: readonly Scope[];
 }
 export interface ToolAnswer {
@@ -41,9 +45,12 @@ export interface ToolAnswer {
   structuredContent?: Record<string, unknown>;
 }
 /** Closed class of a failed tool call; the only thing a failure reports outside its answer. */
-export type FailureReason = "input" | "source" | "api_auth" | "api_not_found" | "api_4xx" | "api_429" | "api_5xx" | "other";
-/** `reason`: failure class when the refusal reflects an API answer, default input. */
-export interface Refusal { why: string; next: string; reason?: FailureReason }
+export type FailureReason = "input" | "source" | "api_auth" | "api_not_found" | "api_4xx" | "api_429" | "api_5xx" | "other"
+  | "owner_proof" | "sign_in" | "token" | "scope" | "unknown_tool";
+/** `reason`: failure class, default input; `code`: snake_case name of the refusal, for logs only. */
+export interface Refusal { why: string; next: string; reason?: FailureReason; code?: string }
+/** Log facts of a failed call: names the tool declares and refusal codes, never a value or an undeclared name. */
+export interface FailureDetail { args?: string; argsOther?: number; bad?: string; refusal?: string }
 export interface ApiAnswer { ok: boolean; status: number; data: unknown; headers: Headers }
 export type OwnerProof = { ownerToken: string } | { manageKey: string };
 export function bridgeOutcomeUnknown({ status, data }: ApiAnswer): boolean {
@@ -69,12 +76,20 @@ export class SourceTooSlow extends Error {
   }
 }
 
+/** The source answered with this HTTP status instead of the file. */
+export class SourceStatus extends Error {
+  constructor(readonly status: number, detail = "") {
+    super(`Failed to fetch file from URL: ${status}${detail}`);
+  }
+}
+
 /** A size or time refusal in plain words; a self-hosted copy has no account connection to offer. */
 export function sourceRefusal(error: SourceTooLarge | SourceTooSlow, selfHosted: boolean): Refusal {
-  if (error instanceof SourceTooSlow) return { why: error.message, next: "A faster public link or a smaller file can work; the same link can also work later." };
+  if (error instanceof SourceTooSlow) return { why: error.message, next: "A faster public link or a smaller file can work; the same link can also work later.",
+    code: "source_too_slow" };
   const { message, maxMib } = error;
   const video = maxMib < 50 && !selfHosted ? "With a connected BrewPage account and no ownerToken, one video can be up to 50 MiB" : `One video can be up to ${maxMib} MiB`;
-  return { why: message, next: `${video}; any other file up to 5 MiB.` };
+  return { why: message, next: `${video}; any other file up to 5 MiB.`, code: "source_too_large" };
 }
 
 export function isClientAbort(error: unknown): boolean {
@@ -99,9 +114,11 @@ interface CreateOptions {
 export interface LambdaSwitches { enabled?: boolean; accountRead?: boolean }
 /** Update holding only server code (and optionally Page data settings): the page or site content stays. */
 interface CodeOnlyUpdate { kind: "html" | "site"; namespace: string; id: string; lambda: string | null; state?: StateConfig }
+/** `encoding` marks bytes; a text file goes without it. */
+export interface BridgeSiteFile { path: string; content: string; encoding?: "base64" }
 type Artifact =
   | { kind: "html"; content: string; format?: string; template?: string; filename?: string; showTopBar?: boolean; verbatim?: boolean }
-  | { kind: "site"; files: Array<{ path: string; content: string }>; entry?: string }
+  | { kind: "site"; files: BridgeSiteFile[]; entry?: string }
   | { kind: "json"; json: unknown }
   | { kind: "kv"; key: string; value: string };
 interface PublicationChanges {
@@ -122,12 +139,18 @@ interface PublicationChanges {
 /** Who may comment (app `CommentOwnerService.parseMode`); null on the bridge reports the mode. */
 export type CommentMode = "off" | "signed_in" | "everyone";
 interface PageAddress { kind?: "html" | "site"; namespace: string; id: string }
+/** A person of a page with visitor sign-in: by email (REST `POST _users`) or by id (REST `PATCH _users/{id}`). */
+export interface PageUserChange { email?: string; id?: string; grants?: { role?: string | null }; blocked?: boolean }
 /** A secret on the bridge: kind secret, id = its 10-character ref, no namespace (app McpSecretOwnerAdapter.ref). */
 export interface SecretTarget { kind: "secret"; id: string }
 interface SecretPublish {
   kind: "secret"; secretKind: "text" | "file"; ciphertext: string; iv: string; keyCheck: string; title?: string; note?: string; tags?: string[];
   ttl?: string; maxViews?: number;
 }
+
+/** Pages the account signed in to as a visitor; sharing can only be stopped here, never turned on. */
+export interface PageSignInRequest { action: "page_sign_ins" | "update_page_sign_in" | "disconnect_page_sign_in"; cursor?: string; signInId?: string;
+  nickname?: string; stopSharing?: Array<"email" | "name">; all?: true }
 
 export interface BridgeInputs {
   publish: (Artifact & CreateOptions & { namespace?: string }) | SecretPublish;
@@ -141,15 +164,16 @@ export interface BridgeInputs {
   publication_settings: (Target & Omit<PublicationChanges, "badgeHidden" | "title"> & { badgeHidden?: boolean | null; title?: string | null })
     | (SecretTarget & { title?: string; note?: string; tags?: string[] });
   delete_publication: (Target & { key?: string }) | SecretTarget;
-  read_page_data: PageAddress & { collection?: string; order?: string; limit?: number; cursor?: string; countBy?: string; include?: "docs" | "files"; format?: "csv"; fileId?: string };
-  write_page_data: PageAddress & { collection: string; docs: Array<{ key: string; value: unknown; version?: number }> };
-  delete_page_data: PageAddress & { collection: string; docIds?: string[]; fileIds?: string[]; after?: string; before?: string; all?: boolean };
+  read_page_data: PageAddress & { collection?: string; order?: string; limit?: number; cursor?: string; countBy?: string; include?: "docs" | "files"; format?: "csv"; fileId?: string;
+    users?: true; q?: string; role?: string };
+  write_page_data: PageAddress & ({ collection: string; docs: Array<{ key: string; value: unknown; version?: number }> } | { users: PageUserChange[] });
+  delete_page_data: PageAddress & ({ collection: string; docIds?: string[]; fileIds?: string[]; after?: string; before?: string; all?: boolean } | { userId: string });
   merge_page_data: PageAddress & { state: StateConfig };
   search_gallery: { page?: number; size?: number; sort?: "date" | "views"; q?: string };
   limits: Record<string, never>;
   domains: Partial<Target> & { action?: "list" | "get" | "add" | "attach" | "check" | "detach" | "remove"; hostname?: string };
-  account: Partial<Target> & { action?: "status" | "tokens" | "bind_token" | "mint_token" | "rename_token" | "revoke_token" | "revoke_others" | "claim" | "unclaim";
-    tokenId?: string; label?: string; scope?: "publish" | "admin"; expiresIn?: "30d" | "90d" | "1y" | "never"; keep?: string[] };
+  account: (Partial<Target> & { action?: "status" | "tokens" | "bind_token" | "mint_token" | "rename_token" | "revoke_token" | "revoke_others" | "claim" | "unclaim";
+    tokenId?: string; label?: string; scope?: "publish" | "admin"; expiresIn?: "30d" | "90d" | "1y" | "never"; keep?: string[] }) | PageSignInRequest;
   notifications: Partial<Target> & { action?: "list" | "unread_count" | "mark_read" | "get_settings" | "set_settings" | "get_page_switch" | "set_page_switch";
     section?: "notices" | "activity"; unread?: boolean; limit?: number; cursor?: string; ids?: number[]; all?: boolean; entries?: boolean | null;
     settings?: { enabled?: boolean; channel?: "site" | "site_email"; groups?: Partial<Record<"pages" | "entries" | "comments", boolean>> } };
@@ -179,7 +203,7 @@ export interface CompactContext {
   accountOrigin: string;
   accountActionUrl(input: string): string | undefined;
   resolveNamespace(namespace?: string): string | undefined;
-  siteForm(files: Array<{ path: string; content: string }>, stateText?: string, lambdaText?: string): FormData;
+  siteForm(files: Array<{ path: string; content: string | Uint8Array<ArrayBuffer> }>, stateText?: string, lambdaText?: string): FormData;
   readPart(value: string, offset?: number): { header: string[]; part: string } | { refusal: Refusal };
   api(method: string, path: string, body?: unknown, headers?: Record<string, string>, responseType?: "json" | "text"): Promise<ApiAnswer>;
   raw(path: string, options: RequestInit): Promise<Response>;
@@ -188,7 +212,7 @@ export interface CompactContext {
   text(message: string, isError?: boolean): ToolAnswer;
   refuse(operation: string, refusal: Refusal): ToolAnswer;
   /** Reports a failure class for an answer built with `text`. */
-  report(reason: FailureReason): void;
+  report(reason: FailureReason, detail?: FailureDetail): void;
   ownerToken(explicit?: string): { token?: string; fromEnv: boolean };
   manageTarget(link: string): (Target & { key: string }) | { refusal: Refusal };
   fetchSource(url: string): Promise<Blob>;

@@ -1,3 +1,9 @@
+---
+last_updated: "2026-12-22"
+update_every: 14d
+update_compress: standard
+---
+
 # BrewPage Ecosystem Plan
 
 > Strategy locked 2026-05-20. Reverses the earlier monorepo direction.
@@ -6,7 +12,7 @@
 
 **Per-repo distribution + monorepo coordination from `brewpage-openapi`.**
 
-Every module ships from its own GitHub repo (`kochetkov-ma/brewpage-*`). This repo is the coordination layer: it holds the OpenAPI contract, the existing `mcp-server`, the master plan, and one reference folder per module under `modules/<name>/`. Maintainer agents and skills live in the private BrewPage app repository, not here. No git submodules. The reference folder either holds a stub README (module not yet built) or a working snapshot of the dev repo's tree (module built and tracked here for visibility).
+Every module ships from its own GitHub repo (`kochetkov-ma/brewpage-*`). This repo is the coordination layer: it holds the OpenAPI contract, the existing `mcp-server`, the master plan, and one reference folder per module under `modules/<name>/`. Agents and skills for this repo live in `.claude/`; work across modules is driven from the private BrewPage app repository. No git submodules. The reference folder either holds a stub README (module not yet built) or a working snapshot of the dev repo's tree (module built and tracked here for visibility).
 
 | Layer | Where | Why |
 |---|---|---|
@@ -14,7 +20,7 @@ Every module ships from its own GitHub repo (`kochetkov-ma/brewpage-*`). This re
 | `brewpage-mcp` (MCP server) | this repo `mcp-server/` | Already released; explicit exception |
 | Every other module | dedicated repo `kochetkov-ma/brewpage-*` | One marketplace listing per repo, entity-graph SEO, clean `@v1` for Actions, per-repo issues/stars/topics |
 | Module reference folder | this repo `modules/<name>/` | Stub README until dev repo exists; working snapshot once it does. Plain files in master -- no git submodules |
-| Maintainer agents and skills | private BrewPage app repository | Contract sync and module work are driven from there; a module repo may carry its own (e.g. `brewpage-cookbook`) |
+| Maintainer agents and skills | private BrewPage app repository | Contract sync and module work are driven from there; this repo and a module repo may carry their own (e.g. `brewpage-cookbook`) |
 | Per-repo dev docs | inside each module repo | Full developer docs in the dev repo |
 | User-facing full docs | separate repo `brewpage-docs` (Astro) | Distinct audience; site assembled from this repo until migration completes |
 | Cross-links | every README, every package listing, every marketplace page | Link to brewpage.app + back-link to brewpage-openapi for the spec |
@@ -52,7 +58,7 @@ Every module ships from its own GitHub repo (`kochetkov-ma/brewpage-*`). This re
 | `kochetkov-ma/langchain-brewpage` | LangChain tools | PyPI `langchain-brewpage` 0.2.0; latest GitHub Release v0.1.2 |
 | `kochetkov-ma/llama-index-tools-brewpage` | LlamaIndex tool spec | PyPI `llama-index-tools-brewpage` 0.2.0; latest GitHub Release v0.1.2 |
 | `kochetkov-ma/brewpage-obsidian` | Obsidian plugin `BrewPage Publisher` | GitHub Release 1.0.0; listed in Obsidian community plugins (`brewpage-publisher`) |
-| `kochetkov-ma/brewpage-emacs` | Emacs package | MELPA (snapshot 20260910.1644) and MELPA Stable 0.1.2; tags only, no GitHub Release |
+| `kochetkov-ma/brewpage-emacs` | Emacs package | MELPA (builds `main`) and MELPA Stable (builds the latest tag), both without a manual step; tags only, no GitHub Release |
 | `kochetkov-ma/brewpage-nvim` | Neovim plugin | No tag or release; installed from the repo (lazy.nvim, packer); not on LuaRocks |
 | `kochetkov-ma/brewpage-circleci-orb` | CircleCI orb source | Orb `brewpage/publish@1.0.0`, public in the CircleCI orb registry; tag v1.0.0 |
 | `kochetkov-ma/brewpage-buildkite-plugin` | Buildkite plugin | GitHub Release v1.0.0, used as `kochetkov-ma/brewpage#v1.0.0`; not in the Buildkite plugin directory |
@@ -63,7 +69,7 @@ Every module ships from its own GitHub repo (`kochetkov-ma/brewpage-*`). This re
 ## Workflow
 
 **Development.**
-- Work is coordinated from the private BrewPage app repository and its maintainer agents; this repo carries no agents.
+- Work is coordinated from the private BrewPage app repository and its maintainer agents; the agents in `.claude/agents/` work on this repo only.
 - When a module repo exists: its maintainer develops in the dev repo independently and refreshes `modules/<name>/` here with the latest snapshot (manual copy or scripted sync). No submodules, no commit-SHA tracking.
 - For modules small enough to fit in a few files (e.g. `hf-space` -- 3 static files), `modules/<name>/` IS the canonical working tree; the dev repo is bootstrapped from it once needed.
 - For larger modules, the dev repo stays authoritative and the reference folder under `modules/` is informational (stub README + links).

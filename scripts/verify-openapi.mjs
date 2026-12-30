@@ -144,9 +144,10 @@ function publicContract(spec) {
   assert.equal(limits?.operationId, 'getLimits', 'Upload limits are published as GET /api/limits');
   assert.equal(limits.responses['200'].content['application/json'].schema.$ref, '#/components/schemas/LimitsResponse',
     'Limits answer with the LimitsResponse DTO');
-  assert.deepEqual(Object.keys(schemas.LimitsResponse.properties).sort(), ['customDomains', 'files', 'html', 'json', 'kv',
-    'linkNames', 'ownerMaxTtlDays', 'profileMaxTtlDays', 'reach', 'requestMaxBytes', 'sites'],
-    'Limits expose the request size, per-type limits, profile TTL cap, optional owner reach and TTL cap, optional custom domains, link names');
+  assert.deepEqual(Object.keys(schemas.LimitsResponse.properties).sort(), ['convert', 'customDomains', 'files', 'html', 'json', 'kv',
+    'linkNames', 'newPublications', 'ownerMaxTtlDays', 'profileMaxTtlDays', 'reach', 'requestMaxBytes', 'sites'],
+    'Limits expose the request size, per-type limits, new publications, profile TTL cap, optional owner reach and TTL cap, optional custom domains, link names, conversion');
+  convertContract(spec);
   linkNameContract(spec);
   assert.deepEqual(taggedIds(spec, 'Custom Domains'), ['addDomain', 'attachDomain', 'checkDomain', 'checkPublicationDomain', 'detachDomain',
     'getDomain', 'getPublicationDomain', 'listDomains', 'removeDomain', 'removePublicationDomain', 'setPublicationDomain'],
@@ -173,10 +174,10 @@ function publicContract(spec) {
       `Site ${method} takes the optional server code as the text field lambda`);
   }
   const pageDataOperations = operations(spec).filter((operation) => operation.tags?.includes('Page data'));
-  assert.deepEqual(pageDataOperations.map((operation) => operation.operationId).sort(), ['changePageDataSettings', 'deletePageDataEntry',
-    'deletePageDataFile', 'deletePageDataRange', 'downloadPageDataFile', 'listPageDataEntries', 'listPageDataFiles',
-    'readPageDataSettings', 'readPageDataTotals', 'writePageDataEntry'],
-    'Page data publishes its ten owner operations');
+  assert.deepEqual(pageDataOperations.map((operation) => operation.operationId).sort(), ['addPageDataUsers', 'changePageDataSettings',
+    'changePageDataUser', 'deletePageDataEntry', 'deletePageDataFile', 'deletePageDataRange', 'deletePageDataUser', 'downloadPageDataFile',
+    'listPageDataEntries', 'listPageDataFiles', 'listPageDataUsers', 'readPageDataSettings', 'readPageDataTotals', 'writePageDataEntry'],
+    'Page data publishes its fourteen owner operations');
   for (const operation of pageDataOperations) {
     assert.match(operation.path, /^\/api\/\{ns\}\/\{id\}\/state(?:\/|$)/, `${operation.operationId} is an untyped owner route under the publication`);
     assert.deepEqual(operation.security, [{ OwnerToken: [] }, { ManageKey: [] }],
@@ -212,12 +213,11 @@ function publicContract(spec) {
   assert.deepEqual([schemas.StateListResponse.required, schemas.StateDeleteResponse.required, schemas.StateWriteResponse.required],
     [['items', 'next'], ['deleted'], ['createdAt', 'id', 'key', 'updatedAt', 'version']],
     'Page data answers: an entry page with next, a delete count, a write receipt with its version');
-  assert.deepEqual([schemas.StateListSettings.properties.write.enum, schemas.StateListSettingsRequest.properties.write.enum,
-    schemas.StateSettings.properties.accountOffer?.type, schemas.StateSettingsRequest.properties.accountOffer?.type,
+  visitorSignInContract(spec);
+  assert.deepEqual([schemas.StateSettings.properties.accountOffer?.type, schemas.StateSettingsRequest.properties.accountOffer?.type,
     schemas.StateConfigResponse.properties.pageDataHint?.enum, schemas.PublicationListItemResponse.properties.pageDataHint?.enum],
-    [['visitors', 'author', 'accounts'], ['visitors', 'author', 'accounts'], 'boolean', ['boolean', 'null'], ['form', 'local', 'game', 'relay'],
-      ['form', 'local', 'game', 'relay']],
-    'A list may take writes only from signed-in visitors, the sign-in offer can be turned off, and a page without Page data names its hint');
+    ['boolean', ['boolean', 'null'], ['form', 'local', 'game', 'relay'], ['form', 'local', 'game', 'relay']],
+    'The sign-in offer can be turned off, and a page without Page data names its hint');
   assert.deepEqual(schemas.StateEntry.required, ['createdAt', 'id', 'key', 'sizeBytes', 'updatedAt', 'value', 'version', 'visitor'],
     'A page data entry carries key, id, visitor, version, size, times and value');
   for (const [suffix, operationId, answer] of [['badge', 'setBadge', 'BadgeResponse'], ['private', 'makePrivate', 'PublicationRotateResponse'],
@@ -234,6 +234,72 @@ function publicContract(spec) {
   assert.equal(schemas.BadgeRequest.properties.hidden.type, 'boolean', 'A badge request takes the optional boolean hidden');
   assert.deepEqual(spec.paths['/api/json'].post.requestBody.content['application/json'].schema, {},
     'JSON creation admits arbitrary JSON values');
+}
+
+/** Markdown conversion: one anonymous operation for a document or an address, `as` on both short links, `convert` in the limits. */
+function convertContract(spec) {
+  const schemas = spec.components.schemas;
+  const convert = spec.paths['/api/convert']?.post;
+  assert.deepEqual([convert?.operationId, convert?.security, Object.keys(convert?.requestBody.content ?? {}).sort(), Object.keys(convert?.responses ?? {}).sort()],
+    ['convert', [{}], ['application/json', 'multipart/form-data'], ['200', '400', '413', '415', '422', '429', '502', '503']],
+    'POST /api/convert takes a document or an address without an account and declares its answers');
+  assert.deepEqual([Object.keys(schemas.ConvertResponse.properties).sort(), schemas.ConvertAddressRequest.required],
+    [['format', 'markdown', 'notIncluded'], ['url']], 'A conversion answers its text, the kind of document and what was left out');
+  for (const [status, codes] of [['400', ['INPUT_INVALID', 'ADDRESS_REFUSED']], ['413', ['TOO_LARGE']], ['415', ['FORMAT_UNSUPPORTED']],
+    ['422', ['EMPTY', 'PROTECTED', 'DAMAGED', 'TOO_COMPLEX', 'SITE_BLOCKS']], ['502', ['SITE_FAILED']], ['503', ['BUSY', 'UNAVAILABLE']]]) {
+    for (const code of codes) assert.ok(convert.responses[status].description.includes(`CONVERT_${code}`), `convert ${status} names CONVERT_${code}`);
+  }
+  for (const path of ['/{ns}/{id}', '/{ns}/{id}/{sub}']) assert.deepEqual(
+    spec.paths[path]?.get.parameters.find((parameter) => parameter.name === 'as')?.schema.enum, ['markdown'], `GET ${path} takes as=markdown`);
+  assert.deepEqual(Object.keys(dereference(spec, schemas.LimitsResponse.properties.convert.$ref).properties).sort(),
+    ['enabled', 'extensions', 'maxFileBytes', 'urls'], 'Limits tell what conversion takes now');
+  assert.deepEqual([schemas.NotificationSettingsResponse.properties.telegramState?.enum, Object.keys(schemas.LambdaRunNoticeView?.properties ?? {}).sort()],
+    [['ready', 'not_linked', 'bot_not_started', 'unavailable'], ['channel', 'reason', 'state']],
+    'Notification settings tell whether Telegram messages can arrive; a run lists its messages by channel');
+}
+
+/** Visitor sign-in: list rules by word or roles, `signIn` with what the page asks for, people with nickname and grants, four user-list routes. */
+function visitorSignInContract(spec) {
+  const schemas = spec.components.schemas;
+  const rule = (schema, name) => schemas[schema].properties[name]?.oneOf?.map((member) => member.enum ?? (member.type === 'array' ? [member.items.type] : member.type));
+  const writers = [['visitors', 'author', 'accounts'], ['string']];
+  assert.deepEqual([rule('StateListSettingsRequest', 'write'), rule('StateListSettings', 'write'), rule('StateListSettingsRequest', 'read'), rule('StateListSettings', 'read')],
+    [[...writers, 'null'], writers, [['everyone', 'accounts'], ['string'], 'null'], [['accounts'], ['string']]],
+    'write and read of a list take their words or an array of role names; the answer leaves read out for everyone');
+  assert.deepEqual([schemas.StateSettingsRequest.properties.signIn?.oneOf?.map((member) => member.$ref ?? member.type), (schemas.StateSettings.required ?? []).includes('signIn'),
+    Object.keys(schemas.StateSignInRequest.properties).sort(), Object.keys(schemas.StateSignInSettings.properties).sort(), schemas.StateSignInSettings.required, schemas.StateSignInRequest.properties.who.enum],
+    [['#/components/schemas/StateSignInRequest', 'boolean', 'null'], false, ['ask', 'newRole', 'users', 'who'], ['ask', 'newRole', 'who'], ['who'], ['anyone', 'list']],
+    'signIn is an object, a boolean or null in the request and optional in the answer; it asks, never lists roles; who is anyone or list');
+  assert.deepEqual(Object.fromEntries(Object.entries(schemas.StateSignInAsk?.properties ?? {}).map(([name, value]) => [name, value.enum])),
+    { email: ['optional', 'required'], name: ['optional'] }, 'A page asks for an email, optional or required, and for a name, only optional');
+  const list = '/api/{ns}/{id}/state/_users';
+  const person = `${list}/{userId}`;
+  const routes = [['get', list, 'listPageDataUsers', ['200', '400', '403', '404', '429', '503']], ['post', list, 'addPageDataUsers', ['200', '400', '403', '404', '409', '413', '429', '503']],
+    ['patch', person, 'changePageDataUser', ['200', '400', '403', '404', '409', '413', '429', '503']], ['delete', person, 'deletePageDataUser', ['204', '400', '403', '404', '429', '503']]];
+  for (const [method, path, id, statuses] of routes) {
+    const route = spec.paths[path]?.[method];
+    assert.deepEqual([route?.operationId, Object.keys(route?.responses ?? {}).sort()], [id, statuses], `${method} ${path} declares its answers`);
+    assert.ok(route.responses['403'].description.includes('STATE_PROFILE_REQUIRED'), `${id} 403 names STATE_PROFILE_REQUIRED`);
+  }
+  assert.ok(spec.paths[list].post.responses['409'].description.includes('STATE_USERS_FULL'), 'addPageDataUsers 409 names STATE_USERS_FULL');
+  assert.ok(spec.paths['/api/{ns}/{id}/state'].patch.responses['409'].description.includes('STATE_USERS_EXIST'), 'changePageDataSettings 409 names STATE_USERS_EXIST');
+  assert.deepEqual(spec.paths[list].get.parameters.filter((parameter) => parameter.in === 'query').map((parameter) => [parameter.name, parameter.required ?? false]).sort(),
+    [['cursor', false], ['q', false], ['role', false]], 'listPageDataUsers takes the optional q, role and cursor');
+  const always = ['addedAt', 'firstSignInAt', 'grants', 'id', 'lastSignInAt', 'nickname', 'nicknameAuto', 'status'];
+  assert.deepEqual([Object.keys(schemas.StateUser.properties).sort(), schemas.StateUser.required, schemas.StateUser.properties.status.enum],
+    [[...always, 'email', 'firstName', 'lastName', 'owner'].sort(), always, ['invited', 'active', 'blocked']],
+    'A person of a page has id, nickname, grants, status and times; email, first and last name only when shared or invited, owner only on the owner');
+  assert.deepEqual([Object.keys(schemas.StateUserListResponse.properties).sort(), schemas.StateUserListResponse.required],
+    [['items', 'next', 'pages', 'roles'], ['items', 'next', 'pages']], 'The list names the pages that share it, its next page and, on the first page, the roles in use');
+  assert.deepEqual(['StateNewUserRequest', 'StateUserChangeRequest', 'StateGrantsRequest', 'Grants'].map((name) => Object.keys(schemas[name]?.properties ?? {}).sort()),
+    [['email', 'grants'], ['blocked', 'grants'], ['role'], ['role']], 'People are added by email with grants and changed by grants or blocked; a role lives only in grants');
+  assert.deepEqual([schemas.StateEntry.properties.user?.type, schemas.StateEntry.required.includes('user')], [['string', 'null'], false],
+    'An entry names the person who saved it, null for nobody, absent on a page without visitor sign-in');
+  for (const name of ['signInPages', 'signInAccountsToday', 'totalSignInAccounts']) {
+    const field = schemas.StatsResponse.properties[name];
+    assert.deepEqual([field?.type, (schemas.StatsResponse.required ?? []).includes(name), field?.description?.endsWith('absent while visitor sign-in is off')],
+      [['integer', 'null'], false, true], `Platform stats carry ${name}, absent while visitor sign-in is off`);
+  }
 }
 
 /** Link names: create parameter, owner route with its coded refusals, optional answer fields; the availability check stays hidden. */
@@ -390,7 +456,7 @@ function hostContract(spec) {
   assert.equal(spec.info.title, 'BrewPage Page data host API', 'Host document keeps its title');
   assert.deepEqual(spec.servers.map((server) => server.url), ['https://{host}'], "Host document is served on the page's own address");
   assert.deepEqual(operations(spec).map(({ method, path }) => `${method.toUpperCase()} ${path}`).sort(), HOST_ROUTES,
-    'Host document publishes its seventeen operations on twelve paths');
+    'Host document publishes its twenty-one operations on fourteen paths');
   const schemes = spec.components.securitySchemes;
   assert.deepEqual([schemes.VisitorCookie.type, schemes.VisitorCookie.in, schemes.VisitorCookie.name], ['apiKey', 'cookie', '__Host-bp-v'],
     'Visitors are known by the host-only visitor cookie');
@@ -413,16 +479,28 @@ function hostContract(spec) {
     ping.accountOffer?.enum, spec.paths[`${HOST_BASE}/_account/claim`]?.post?.parameters?.find((p) => p.name === 'keep')?.schema?.enum],
     [true, ['anonymous', 'account'], [false], ['browser', 'account']],
     'Signed-in page data: STATE_ACCOUNT_REQUIRED, ping identity and offer, claim keeps the browser or the account side');
+  assert.deepEqual([['STATE_SIGN_IN_REFUSED', 'STATE_ROLE_REQUIRED', 'STATE_CONSENT_REQUIRED'].filter((code) => !codes.includes(code)), ping.role?.enum, ping.signIn?.enum,
+    ping.user?.oneOf?.map((member) => member.$ref ?? member.type), Object.keys(spec.components.schemas.SignedInUser?.properties ?? {}).sort(),
+    spec.components.schemas.SignedInUser?.required],
+    [[], undefined, [true], ['#/components/schemas/SignedInUser', 'null'], ['email', 'firstName', 'grants', 'id', 'lastName', 'nickname', 'nicknameAuto'],
+      ['id', 'nickname', 'nicknameAuto', 'grants']],
+    'Visitor sign-in: its three refusals, any role text, signIn and the signed-in person in the ping, email and names only when shared');
+  const people = spec.components.schemas.PageUsers?.properties ?? {};
+  assert.deepEqual([operations(spec).filter((operation) => operation.path.startsWith(`${HOST_BASE}/_users`)).map((operation) => [operation.operationId, operation.security]).sort(),
+    Object.keys(people).sort(), spec.components.schemas.PageUser?.required],
+    [['addUsers', 'changeUser', 'deleteUser', 'listUsers'].map((id) => [id, [{ VisitorCookie: [] }]]), ['items', 'next', 'roles'],
+      ['id', 'nickname', 'nicknameAuto', 'grants', 'status', 'addedAt', 'firstSignInAt', 'lastSignInAt']],
+    "The signed-in owner manages people on the page's own address by the visitor cookie; the answer never names other pages");
 }
 
 const HOST_DOCUMENT_URL = 'https://kochetkov-ma.github.io/brewpage-openapi/page-data-host.json';
 const NOTIFICATION_OPERATIONS = ['countUnreadNotifications', 'deleteNotification', 'getNotificationPageSwitch', 'getNotificationSettings',
   'listNotifications', 'markNotificationsRead', 'setNotificationPageSwitch', 'updateNotificationSettings'];
 const HOST_ROUTES = [
-  `DELETE ${HOST_BASE}/_account`, `DELETE ${HOST_BASE}/{col}/_files/{id}`, `DELETE ${HOST_BASE}/{col}/_id/{id}`, `DELETE ${HOST_BASE}/{col}/{key}`,
-  `GET ${HOST_BASE}`, `GET ${HOST_BASE}/{col}`, `GET ${HOST_BASE}/{col}/_files/{id}`, `GET ${HOST_BASE}/{col}/_stats`,
-  `GET ${HOST_BASE}/{col}/{key}`, `POST ${LAMBDA_BASE}/{name}`, `POST ${HOST_BASE}`, `POST ${HOST_BASE}/_account`, `POST ${HOST_BASE}/_account/claim`,
-  `POST ${HOST_BASE}/_account/start`, `POST ${HOST_BASE}/_session`, `POST ${HOST_BASE}/{col}/_files`,
+  `DELETE ${HOST_BASE}/_account`, `DELETE ${HOST_BASE}/_users/{id}`, `DELETE ${HOST_BASE}/{col}/_files/{id}`, `DELETE ${HOST_BASE}/{col}/_id/{id}`, `DELETE ${HOST_BASE}/{col}/{key}`,
+  `GET ${HOST_BASE}`, `GET ${HOST_BASE}/_users`, `GET ${HOST_BASE}/{col}`, `GET ${HOST_BASE}/{col}/_files/{id}`, `GET ${HOST_BASE}/{col}/_stats`,
+  `GET ${HOST_BASE}/{col}/{key}`, `PATCH ${HOST_BASE}/_users/{id}`, `POST ${LAMBDA_BASE}/{name}`, `POST ${HOST_BASE}`, `POST ${HOST_BASE}/_account`, `POST ${HOST_BASE}/_account/claim`,
+  `POST ${HOST_BASE}/_account/start`, `POST ${HOST_BASE}/_session`, `POST ${HOST_BASE}/_users`, `POST ${HOST_BASE}/{col}/_files`,
   `PUT ${HOST_BASE}/{col}/{key}`,
 ];
 /** Committed document name -> its label and own rules. */

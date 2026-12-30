@@ -3,7 +3,8 @@
 /** Why `state()` resolved `null`. */
 export type Reason = "unavailable" | "needs_subdomain" | "embedded";
 
-export type Role = "owner" | "visitor";
+/** On a page with its own sign-in also `user` or the role its author gave this person. */
+export type Role = "owner" | "visitor" | (string & {});
 
 export type StateErrorCode =
   | "account_required"
@@ -13,12 +14,17 @@ export type StateErrorCode =
   | "error"
   | "file_type"
   | "invalid_argument"
+  | "lambda_failed"
   | "mode_forbidden"
   | "network"
   | "not_found"
   | "not_owner"
   | "quota"
   | "rate_limited"
+  | "refused"
+  | "role_required"
+  | "sign_in_refused"
+  | "timeout"
   | "too_large"
   | "unavailable"
   | "value_refused";
@@ -51,6 +57,8 @@ export interface Doc<T = unknown> {
   updatedAt: string;
   /** Owner's `all` list only: visitor label, `null` for an author entry. */
   visitor?: string | null;
+  /** Owner's `all` list on a `signIn` page only: `state.user.id` of the person; `null` for a guest's or an author entry, and once the person disconnected or was removed. */
+  user?: string | null;
 }
 
 export interface DocMeta {
@@ -112,6 +120,10 @@ export interface State {
   readonly role: Role;
   /** `fn(role)` at once, then once per change. */
   onRole(fn: (role: string) => void): void;
+  /** Who is signed in on a page with its own sign-in, else `null`; compare people by `id`, nicknames are not unique. */
+  readonly user: PageUser | null;
+  /** People of a page with its own sign-in; refuses with `not_owner` unless the owner is signed in on this page. */
+  readonly users: Users;
   /** BrewPage sign-in on this page; `undefined` while it is unavailable here. */
   readonly identity: Identity | undefined;
   /** This visitor holds an entry or file on this page. */
@@ -130,6 +142,55 @@ export interface State {
   claimAnonymous(opts: { keep: "browser" | "account" }): Promise<{ moved: number }>;
 }
 
+/** A person signed in on a page; an absent field was not shared with its author. */
+export interface PageUser {
+  readonly id: string;
+  /** `null` = invited, has not signed in yet. */
+  readonly nickname: string | null;
+  /** The nickname is the random `anon-...` one. */
+  readonly nicknameAuto: boolean;
+  readonly grants: { readonly role?: string };
+  readonly email?: string;
+  readonly firstName?: string;
+  readonly lastName?: string;
+}
+
+/** A person as the page's owner sees them in `users`. */
+export interface ListedUser extends PageUser {
+  readonly status: "invited" | "active" | "blocked";
+  /** Only on the owner's own row. */
+  readonly owner?: true;
+  readonly addedAt: string;
+  readonly firstSignInAt: string | null;
+  readonly lastSignInAt: string | null;
+}
+
+/** A real array of people plus the cursor of the next page. */
+export interface UserList extends Array<ListedUser> {
+  next: string | null;
+}
+
+export interface UserListOptions {
+  /** Part of a nickname, id, role, shared or invited email, or shared name; up to 100 characters. */
+  q?: string;
+  /** `owner`, `user` (no role) or a role. */
+  role?: string;
+  /** `next` of the previous page. */
+  cursor?: string | null;
+}
+
+export interface Users {
+  /** The owner first (if the search finds them), then 50 people a page. */
+  list(opts?: UserListOptions): Promise<UserList>;
+  /** Adds this email to the people of the page, no mail is sent; without `role` a person already there keeps theirs. */
+  invite(email: string, role?: string | null): Promise<ListedUser>;
+  /** `null` clears the role. */
+  setRole(id: string, role: string | null): Promise<ListedUser>;
+  block(id: string, on: boolean): Promise<ListedUser>;
+  /** `false` when this person is not there. */
+  remove(id: string): Promise<boolean>;
+}
+
 export type Identity = "anonymous" | "account";
 
 export interface AccountClaim {
@@ -144,6 +205,7 @@ export type SignInResult = { blocked: false } | { blocked: true; url: string };
 /** Stand-in on `file:` and loopback addresses: data stays in the browser. */
 export interface LocalState extends State {
   readonly local: boolean;
+  readonly user: null;
   /** No BrewPage sign-in here: always `undefined`. */
   readonly identity: undefined;
   /** Rejects `unavailable`, like `signIn` and `signOut`. */
@@ -196,8 +258,11 @@ export interface Brewpage {
   readonly __brewpage: number;
   readonly version: string;
   state: StateFn;
+  /** Calls `endpoints.<name>` of the page's lambda.js; resolves with its answer. */
+  lambda<T = unknown>(name: string, body?: unknown): Promise<T>;
   /** A text node of the value: safe way to show visitor input. */
   text(value: unknown): Text;
+  /** After a sign-in or sign-out (`onIdentity`) await `ready` and read again before a save. */
   readonly storage: PageStorage;
   readonly StateError: StateErrorConstructor;
 }

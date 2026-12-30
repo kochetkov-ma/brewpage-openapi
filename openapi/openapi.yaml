@@ -134,6 +134,48 @@ components:
             $ref: '#/components/schemas/PublishNotice'
           type: array
       type: object
+    ConvertAddressRequest:
+      properties:
+        url:
+          description: Full public web address, http or https
+          example: https://example.com/post
+          type: string
+      required:
+        - url
+      type: object
+    ConvertBlock:
+      properties:
+        enabled:
+          type: boolean
+        extensions:
+          items:
+            type: string
+          type: array
+        maxFileBytes:
+          format: int64
+          type: integer
+        urls:
+          type: boolean
+      type: object
+    ConvertResponse:
+      properties:
+        format:
+          description: 'Kind of document found: pdf, doc, odt, presentation, odp, sheet, html, epub or eml'
+          example: pdf
+          type: string
+        markdown:
+          description: The text as Markdown
+          type: string
+        notIncluded:
+          description: What was left out, at most 20 lines; empty = nothing
+          items:
+            type: string
+          type: array
+      required:
+        - format
+        - markdown
+        - notIncluded
+      type: object
     CustomDomainsBlock:
       description: Custom domains for this caller; present only when custom domains are available
       properties:
@@ -361,10 +403,11 @@ components:
             Machine-readable reason, e.g. OWNER_AUTHORIZATION_FAILED, OWNER_TOKEN_REVOKED, OWNER_TOKEN_EXPIRED,
             ADMIN_TOKEN_REQUIRED, OLD_PUBLICATION_READ_ONLY, WRONG_RESOURCE_TYPE, PUBLICATION_UNAVAILABLE,
             ROTATE_LIMITED, TITLE_INVALID, RENAME_NEEDS_PROFILE (403: rename needs a free profile), BADGE_HIDDEN_LIMIT,
-            NOT_PUBLIC, NOT_PRIVATE, PUBLIC_COPY_EXISTS, MOVE_UNAVAILABLE, ENCRYPTED_CONTENT_NOT_ALLOWED (422: the page
-            decrypts its content in the browser; publish it unencrypted with X-Password, or send a secret with POST
-            /api/secrets), OBFUSCATED_CODE_NOT_ALLOWED (422: obfuscated code is not accepted; protect the page with
-            X-Password or share the link only with people you trust).
+            NOT_PUBLIC, NOT_PRIVATE, PUBLIC_COPY_EXISTS, UNPROTECTED_COPY_EXISTS, MOVE_UNAVAILABLE,
+            ENCRYPTED_CONTENT_NOT_ALLOWED (422: the page decrypts its content in the browser; publish it unencrypted
+            with X-Password, or send a secret with POST /api/secrets), OBFUSCATED_CODE_NOT_ALLOWED (422: the automatic
+            check could not approve the page; try again later, refused again: write to info@brewpage.app; server code:
+            send readable source).
           type: string
         createUrl:
           description: >-
@@ -374,7 +417,9 @@ components:
         error:
           type: string
         existing:
-          description: 'With PUBLIC_COPY_EXISTS: your public publication with the same content; open or edit it at link'
+          description: >-
+            With PUBLIC_COPY_EXISTS: your public publication with the same content; with UNPROTECTED_COPY_EXISTS: your
+            publication with the same content and no password; open or edit it at link
           oneOf:
             - $ref: '#/components/schemas/ExistingPublication'
         level:
@@ -440,7 +485,7 @@ components:
           description: Address of the publication, as in a publish answer
           type: string
         namespace:
-          description: Always public
+          description: public with PUBLIC_COPY_EXISTS; the refused publication's own namespace with UNPROTECTED_COPY_EXISTS
           type: string
         type:
           description: html, site or file
@@ -475,6 +520,10 @@ components:
           description: All videos of one account per 24 hours, site videos included
           format: int64
           type: integer
+        allowedExtensions:
+          items:
+            type: string
+          type: array
         defaultTtlDays:
           format: int32
           type: integer
@@ -501,6 +550,7 @@ components:
       required:
         - accountMaxVideoBytes
         - accountMaxVideoBytesPerDay
+        - allowedExtensions
         - defaultTtlDays
         - maxAudioBytes
         - maxFileBytes
@@ -999,6 +1049,11 @@ components:
           description: Total number of matching items across all pages
           format: int64
           type: integer
+      type: object
+    Grants:
+      properties:
+        role:
+          type: string
       type: object
     HostOwnerCheckResponse:
       properties:
@@ -2101,17 +2156,27 @@ components:
         maxKeys:
           format: int32
           type: integer
+        maxNewKeysAtOnce:
+          description: New keys one IP can add at once without an account; an account gets more
+          format: int32
+          type: integer
         maxTtlDays:
           format: int32
           type: integer
         maxValueBytes:
           format: int64
           type: integer
+        newKeysPerHour:
+          description: New keys one IP can add per hour after that
+          format: int32
+          type: integer
       required:
         - defaultTtlDays
         - maxKeys
+        - maxNewKeysAtOnce
         - maxTtlDays
         - maxValueBytes
+        - newKeysPerHour
       type: object
     KvListKeysResponse:
       properties:
@@ -2268,6 +2333,31 @@ components:
         - routingCohort
         - sizeBytes
       type: object
+    LambdaRunNoticeView:
+      description: One message of a run on one channel
+      properties:
+        channel:
+          enum:
+            - telegram
+            - email
+          type: string
+        reason:
+          description: >-
+            Only with failed: turned_off, not_linked, bot_not_started, bot_blocked, no_address, daily_limit, expired,
+            unavailable or send_failed
+          type: string
+        state:
+          description: queued = waiting, sent = delivered, folded = part of a summary message, failed = not sent
+          enum:
+            - queued
+            - sent
+            - folded
+            - failed
+          type: string
+      required:
+        - channel
+        - state
+      type: object
     LambdaRunView:
       description: One finished run with its log lines
       properties:
@@ -2277,7 +2367,7 @@ components:
         error:
           description: >-
             Error name, message and stack, at most 2 KB; or `Refused: <text>` (no stack) when beforeWrite refused the
-            save
+            save or onSignIn the sign-in
           type: string
         fetches:
           format: int32
@@ -2292,6 +2382,11 @@ components:
         log:
           description: console lines of the run, at most 16 KB
           type: string
+        notices:
+          description: Messages the run sent to the page's owner, in call order; absent = none
+          items:
+            $ref: '#/components/schemas/LambdaRunNoticeView'
+          type: array
         outcome:
           description: ok, threw, cpu, wall, memory, stack, host_calls, output, crash, busy, unavailable, quota, off, lost or gone
           type: string
@@ -2299,7 +2394,7 @@ components:
           format: date-time
           type: string
         trigger:
-          description: entry, comment, before_write or endpoint
+          description: entry, comment, before_write, sign_in or endpoint
           type: string
         version:
           description: Code version that ran
@@ -2336,7 +2431,9 @@ components:
             - boolean
             - 'null'
         enabled:
-          description: 'Owner switch. Off: your code does not run; saves follow the page''s list rules.'
+          description: >-
+            Owner switch. Off: your code does not run; saves follow the page's list rules, and nobody but you can sign
+            in on a page whose code has onSignIn.
           type:
             - boolean
             - 'null'
@@ -2367,7 +2464,9 @@ components:
         counters:
           description: 'Per handler or endpoint, this UTC hour and today: runs, errors, limit hits'
         enabled:
-          description: 'Owner switch. Off: your code does not run; saves follow the page''s list rules.'
+          description: >-
+            Owner switch. Off: your code does not run; saves follow the page's list rules, and nobody but you can sign
+            in to a page with onSignIn.
           type: boolean
         endpoints:
           description: Own endpoint names (at most 2), called by the page with bp.lambda(name, body)
@@ -2378,7 +2477,7 @@ components:
           description: Always lambda.js
           type: string
         handlers:
-          description: 'Exported handlers: onEntry, onComment, beforeWrite'
+          description: 'Exported handlers: onEntry, onComment, beforeWrite, onSignIn'
           items:
             type: string
           type: array
@@ -2392,7 +2491,8 @@ components:
         pausedByBrewPage:
           description: >-
             Paused by BrewPage: the code does not run; while enabled, saves of a page with beforeWrite are refused until
-            lifted. With enabled false, saves follow the page's list rules.
+            lifted. With enabled false, saves follow the page's list rules. Either way nobody but you can sign in to a
+            page with onSignIn.
           type: boolean
         running:
           description: 'The code runs now: on, not paused and server code available.'
@@ -2448,6 +2548,11 @@ components:
       type: object
     LimitsResponse:
       properties:
+        convert:
+          $ref: '#/components/schemas/ConvertBlock'
+          description: >-
+            Conversion to Markdown (`POST /api/convert`): `enabled` = works now, `urls` = web addresses too,
+            `maxFileBytes` = largest document, `extensions` = accepted documents, lowercase without a dot
         customDomains:
           description: >-
             Custom domains: `limit` of the token's profile when `reach` is `profile`, else the default; absent when
@@ -2465,6 +2570,8 @@ components:
         linkNames:
           $ref: '#/components/schemas/LinkNamesBlock'
           description: 'Link names: `enabled` = names can be set now; existing named addresses keep working either way'
+        newPublications:
+          $ref: '#/components/schemas/NewPublicationsResponse'
         ownerMaxTtlDays:
           description: Per-owner TTL cap in days for this token; absent = per-type maximum
           format: int32
@@ -2485,11 +2592,13 @@ components:
         sites:
           $ref: '#/components/schemas/SiteLimitsResponse'
       required:
+        - convert
         - files
         - html
         - json
         - kv
         - linkNames
+        - newPublications
         - profileMaxTtlDays
         - reach
         - requestMaxBytes
@@ -2688,6 +2797,26 @@ components:
         - id
         - scope
         - token
+      type: object
+    NewPublicationsResponse:
+      description: >-
+        New publications one IP can create without an account, all types together, a site counts as one; making a
+        publication public counts as a public one; updates (PUT) do not count; an account gets more
+      properties:
+        maxNonPublicPerHour:
+          description: Every create outside the namespace `public`
+          format: int32
+          type: integer
+        maxPublicPer12Hours:
+          format: int32
+          type: integer
+        maxPublicPerHour:
+          format: int32
+          type: integer
+      required:
+        - maxNonPublicPerHour
+        - maxPublicPer12Hours
+        - maxPublicPerHour
       type: object
     NotificationAction:
       properties:
@@ -2980,7 +3109,7 @@ components:
         groups:
           additionalProperties:
             type: boolean
-          description: 'Groups to turn on or off: pages, entries, comments; absent keeps them'
+          description: 'Groups to turn on or off: pages, entries, comments, telegram; absent keeps them'
           type:
             - object
             - 'null'
@@ -3005,14 +3134,27 @@ components:
         groups:
           additionalProperties:
             type: boolean
-          description: 'Notice groups on or off: pages (expiring, removed, full), entries (new entries) and comments (new comments)'
+          description: >-
+            Notice groups on or off: pages (expiring, removed, full), entries (new entries), comments (new comments) and
+            telegram (messages your server code sends to Telegram)
           type: object
+        telegramState:
+          description: >-
+            Telegram delivery: ready; not_linked: no Telegram sign-in on the profile; bot_not_started: the BrewPage bot
+            is not started; unavailable: Telegram messages are off now
+          enum:
+            - ready
+            - not_linked
+            - bot_not_started
+            - unavailable
+          type: string
       required:
         - canEdit
         - channel
         - emailAddress
         - enabled
         - groups
+        - telegramState
       type: object
     NotificationUnreadResponse:
       properties:
@@ -3422,7 +3564,9 @@ components:
     ReportRequest:
       properties:
         category:
-          description: Abuse category
+          description: >-
+            Abuse category. To remove your own publication use cannot_delete with reporterEmail; other categories never
+            remove a page on an authorship claim
           enum:
             - cannot_delete
             - spam
@@ -3440,7 +3584,9 @@ components:
           description: Full URL of the reported resource on brewpage.app or brewdata.app
           type: string
         reporterEmail:
-          description: 'Reporter email for follow-up: optional, required (400 EMAIL_REQUIRED) when category is cannot_delete'
+          description: >-
+            Reporter email for follow-up: optional, required (400 EMAIL_REQUIRED) when category is cannot_delete; a
+            request to remove your own publication without a valid email is not accepted
           type:
             - string
             - 'null'
@@ -3926,6 +4072,7 @@ components:
           format: int64
           type: integer
         maxFileBytes:
+          description: One file that is not a video; a video may be up to `files.maxVideoBytes`
           format: int64
           type: integer
         maxFiles:
@@ -4303,6 +4450,7 @@ components:
         name:
           type: string
         write:
+          description: Who writes; accounts also for a list whose rule names roles (they stand in config)
           enum:
             - visitors
             - author
@@ -4362,6 +4510,18 @@ components:
         usage:
           $ref: '#/components/schemas/StateAmount'
           description: Entries, files and their bytes stored on this publication
+        visitorLimitReached:
+          description: >-
+            Visitors could not save more entries at maxDocsPerVisitor in the last 7 days; absent otherwise or once it is
+            raised
+          oneOf:
+            - $ref: '#/components/schemas/StateVisitorLimitReached'
+        visitorSizeLimitReached:
+          description: >-
+            Visitors could not save at maxDocBytes or maxBytesPerVisitor in the last 7 days; absent otherwise or once
+            that setting changed
+          oneOf:
+            - $ref: '#/components/schemas/StateVisitorSizeLimitReached'
       required:
         - alert
         - caps
@@ -4414,6 +4574,13 @@ components:
         updatedAt:
           format: date-time
           type: string
+        user:
+          description: >-
+            Only on a page with visitor sign-in: `_users` id of the person who saved it; null when nobody signed in on
+            this page saved it, or once that person disconnects or is removed
+          type:
+            - string
+            - 'null'
         value:
           description: The saved JSON value exactly as stored; written by visitors, so treat it as untrusted text
         version:
@@ -4487,6 +4654,14 @@ components:
         - items
         - next
       type: object
+    StateGrantsRequest:
+      properties:
+        role:
+          description: 'Role: 1 to 40 characters, no control characters, not owner, user or visitor; null or absent = no role'
+          type:
+            - string
+            - 'null'
+      type: object
     StateListResponse:
       properties:
         items:
@@ -4498,6 +4673,11 @@ components:
           type:
             - string
             - 'null'
+        notices:
+          description: 'Why the list may be empty: page data is off, or the list is not declared; absent when none'
+          items:
+            $ref: '#/components/schemas/PublishNotice'
+          type: array
       required:
         - items
         - next
@@ -4534,15 +4714,30 @@ components:
         ownerView:
           description: The flag as stored
           type: boolean
+        read:
+          description: >-
+            accounts: only signed-in people see every entry; or an array of role names: only people with one of them do;
+            absent = everyone
+          oneOf:
+            - enum:
+                - accounts
+              type: string
+            - items:
+                type: string
+              type: array
         write:
           description: >-
             visitors: each visitor writes their own entries; author: only you write; accounts: only signed-in visitors
-            write
-          enum:
-            - visitors
-            - author
-            - accounts
-          type: string
+            write; or an array of role names: only people with one of them write
+          oneOf:
+            - enum:
+                - visitors
+                - author
+                - accounts
+              type: string
+            - items:
+                type: string
+              type: array
       required:
         - choices
         - files
@@ -4592,17 +4787,47 @@ components:
           type:
             - boolean
             - 'null'
+        read:
+          description: >-
+            Who sees every entry of a shared list, others see their own: everyone (default), accounts (signed-in people;
+            needs signIn), or an array of up to 8 roles, [] = only you
+          oneOf:
+            - enum:
+                - everyone
+                - accounts
+              type: string
+            - items:
+                type: string
+              type: array
+            - type: 'null'
         write:
           description: >-
             visitors: each visitor writes their own entries; author: only you write (needs mode shared); accounts: only
-            visitors signed in to BrewPage write
-          enum:
-            - visitors
-            - author
-            - accounts
-          type:
-            - string
-            - 'null'
+            visitors signed in to BrewPage write; or an array of up to 8 roles: only people with one of them write, [] =
+            only you
+          oneOf:
+            - enum:
+                - visitors
+                - author
+                - accounts
+              type: string
+            - items:
+                type: string
+              type: array
+            - type: 'null'
+      type: object
+    StateNewUserRequest:
+      properties:
+        email:
+          description: Email of the person; a known one is updated
+          type: string
+        grants:
+          description: What to give this person; absent = no change for a known email, {} = no role
+          oneOf:
+            - $ref: '#/components/schemas/StateGrantsRequest'
+            - type: 'null'
+      required:
+        - email
       type: object
     StateSettings:
       properties:
@@ -4632,6 +4857,10 @@ components:
           description: Entries one visitor may keep on this publication
           format: int32
           type: integer
+        signIn:
+          description: Visitor sign-in of this page; absent = off
+          oneOf:
+            - $ref: '#/components/schemas/StateSignInSettings'
       required:
         - captcha
         - collections
@@ -4681,6 +4910,74 @@ components:
           type:
             - integer
             - 'null'
+        signIn:
+          description: >-
+            Visitor sign-in for this page: an object or true turns it on, null or false turns it off (its people stay),
+            absent = no change. Needs the BrewPage profile that holds the page: sign in or use its profile token
+          oneOf:
+            - $ref: '#/components/schemas/StateSignInRequest'
+            - type: boolean
+            - type: 'null'
+      type: object
+    StateSignInAsk:
+      properties:
+        email:
+          description: 'optional: the visitor may share their email; required: nobody signs in without it'
+          enum:
+            - optional
+            - required
+          type: string
+        name:
+          description: 'optional: the visitor may share their first and last name'
+          enum:
+            - optional
+          type: string
+      type: object
+    StateSignInRequest:
+      properties:
+        ask:
+          description: What the page asks visitors to share; absent or null = nothing
+          oneOf:
+            - $ref: '#/components/schemas/StateSignInAsk'
+            - type: 'null'
+        newRole:
+          description: >-
+            Role of a person who signs in without being added first: 1 to 40 characters, no control characters, not
+            owner, user or visitor
+          type:
+            - string
+            - 'null'
+        users:
+          description: 'Share the people of another page: its link. own = a list of this page''s own; absent = no change'
+          type:
+            - string
+            - 'null'
+        who:
+          description: 'anyone (default): every person with a BrewPage account may sign in; list: only people already on the list'
+          enum:
+            - anyone
+            - list
+          type:
+            - string
+            - 'null'
+      type: object
+    StateSignInSettings:
+      properties:
+        ask:
+          description: What the page asks visitors to share; absent = nothing
+          oneOf:
+            - $ref: '#/components/schemas/StateSignInAsk'
+        newRole:
+          description: Role of a person who signs in without being added first; absent = none
+          type: string
+        who:
+          description: 'anyone: every person with a BrewPage account may sign in; list: only people already on the list'
+          enum:
+            - anyone
+            - list
+          type: string
+      required:
+        - who
       type: object
     StateTotalsResponse:
       properties:
@@ -4700,6 +4997,187 @@ components:
       required:
         - count
         - scope
+      type: object
+    StateUser:
+      properties:
+        addedAt:
+          format: date-time
+          type: string
+        email:
+          description: Email the person shared, else the one you added; absent = neither
+          type: string
+        firstName:
+          description: First name the person shared, untrusted text; absent = not shared
+          type: string
+        firstSignInAt:
+          description: First sign-in on a page of this list; null = has not signed in yet, or disconnected while blocked
+          format: date-time
+          type:
+            - string
+            - 'null'
+        grants:
+          $ref: '#/components/schemas/Grants'
+          description: 'What you gave this person: role, absent = none'
+        id:
+          description: Id of this person in the list; changes and removals take it
+          type: string
+        lastName:
+          description: Last name the person shared, untrusted text; absent = not shared
+          type: string
+        lastSignInAt:
+          description: Last sign-in on a page of this list; null = has not signed in yet, or disconnected while blocked
+          format: date-time
+          type:
+            - string
+            - 'null'
+        nickname:
+          description: Nickname on this page, untrusted text; null = has not signed in yet, or disconnected while blocked
+          type:
+            - string
+            - 'null'
+        nicknameAuto:
+          description: True when the nickname is a random one
+          type: boolean
+        owner:
+          description: True for you, the owner of the list; absent for others
+          type: boolean
+        status:
+          description: 'invited: has not signed in yet; active: signed in; blocked: cannot sign in'
+          enum:
+            - invited
+            - active
+            - blocked
+          type: string
+      required:
+        - addedAt
+        - firstSignInAt
+        - grants
+        - id
+        - lastSignInAt
+        - nickname
+        - nicknameAuto
+        - status
+      type: object
+    StateUserChangeRequest:
+      properties:
+        blocked:
+          description: >-
+            true: the person cannot sign in to this page's list; false: can again, one who disconnected while blocked
+            becomes an invitation or leaves the list; absent = no change
+          type:
+            - boolean
+            - 'null'
+        grants:
+          description: Replaces what this person has, {} clears it; absent = no change
+          oneOf:
+            - $ref: '#/components/schemas/StateGrantsRequest'
+            - type: 'null'
+      type: object
+    StateUserListResponse:
+      properties:
+        items:
+          description: Up to 50 people, newest first; the first page starts with you, the owner, if the search finds you
+          items:
+            $ref: '#/components/schemas/StateUser'
+          type: array
+        next:
+          description: Pass as cursor for the next page; null on the last page
+          type:
+            - string
+            - 'null'
+        pages:
+          description: Your pages that use this user list, this page included
+          items:
+            $ref: '#/components/schemas/StateUsersPage'
+          type: array
+        roles:
+          description: Roles people of this list have, up to 50; first page only
+          items:
+            type: string
+          type: array
+      required:
+        - items
+        - next
+        - pages
+      type: object
+    StateUsersAddResponse:
+      properties:
+        added:
+          description: People added
+          format: int32
+          type: integer
+        items:
+          description: The people named in the request, as they are now
+          items:
+            $ref: '#/components/schemas/StateUser'
+          type: array
+        updated:
+          description: People who were in the list already and took the values sent
+          format: int32
+          type: integer
+      required:
+        - added
+        - items
+        - updated
+      type: object
+    StateUsersPage:
+      properties:
+        link:
+          description: Page link
+          type: string
+        title:
+          description: Page title; null when it has none
+          type:
+            - string
+            - 'null'
+      required:
+        - link
+        - title
+      type: object
+    StateUsersRequest:
+      properties:
+        users:
+          description: 1-100 people
+          items:
+            $ref: '#/components/schemas/StateNewUserRequest'
+          type: array
+      required:
+        - users
+      type: object
+    StateVisitorLimitReached:
+      properties:
+        at:
+          description: Last refused save (at most one mark per UTC day)
+          format: date-time
+          type: string
+        limit:
+          description: Entries each visitor may keep (maxDocsPerVisitor) when it was refused
+          format: int32
+          type: integer
+      required:
+        - at
+        - limit
+      type: object
+    StateVisitorSizeLimitReached:
+      properties:
+        at:
+          description: Last refused save (at most one mark per UTC day)
+          format: date-time
+          type: string
+        limit:
+          description: Value of that setting in bytes when it was refused
+          format: int32
+          type: integer
+        setting:
+          description: 'Setting to raise: size of one entry, or of everything one visitor keeps'
+          enum:
+            - maxDocBytes
+            - maxBytesPerVisitor
+          type: string
+      required:
+        - at
+        - limit
+        - setting
       type: object
     StateWriteResponse:
       properties:
@@ -4859,6 +5337,20 @@ components:
           type:
             - integer
             - 'null'
+        signInAccountsToday:
+          description: >-
+            Accounts that signed in today to a page's user list for the first time, its author excluded; absent while
+            visitor sign-in is off
+          format: int64
+          type:
+            - integer
+            - 'null'
+        signInPages:
+          description: Pages and sites with visitor sign-in switched on; absent while visitor sign-in is off
+          format: int64
+          type:
+            - integer
+            - 'null'
         totalAccounts:
           description: Current account count, deleted ones excluded
           format: int64
@@ -4919,6 +5411,14 @@ components:
             - 'null'
         totalPageDataSaves:
           description: Page data saves so far, never lowered by deletes
+          format: int64
+          type:
+            - integer
+            - 'null'
+        totalSignInAccounts:
+          description: >-
+            First sign-ins of accounts to pages' user lists so far, authors excluded, never lowered; absent while
+            visitor sign-in is off
           format: int64
           type:
             - integer
@@ -5289,9 +5789,89 @@ info:
     url: https://www.apache.org/licenses/LICENSE-2.0
   termsOfService: https://brewpage.app/terms
   title: BrewPage API
-  version: 2.130.0
+  version: 2.147.9
 openapi: 3.1.0
 paths:
+  /api/convert:
+    post:
+      description: >-
+        Send one document as the multipart field `file`, or a public web address as JSON `url`: the answer is its text
+        as Markdown. Publishes nothing, needs no account. GET /api/limits, field `convert`, tells what works now, the
+        largest document and the accepted extensions. Publish the text with POST /api/html?format=markdown.
+      operationId: convert
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConvertAddressRequest'
+          multipart/form-data:
+            schema:
+              properties:
+                file:
+                  description: The document
+                  format: binary
+                  type: string
+              type: object
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConvertResponse'
+          description: The text as Markdown
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            No document or full web address (code: CONVERT_INPUT_INVALID), or an address that can't be converted (code:
+            CONVERT_ADDRESS_REFUSED); for a BrewPage page add ?as=markdown to its address
+        '413':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'The document is too large (code: CONVERT_TOO_LARGE)'
+        '415':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'This type can''t be converted (code: CONVERT_FORMAT_UNSUPPORTED)'
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            Nothing to convert; code: CONVERT_EMPTY (no text), CONVERT_PROTECTED (the document has a password),
+            CONVERT_DAMAGED, CONVERT_TOO_COMPLEX, or CONVERT_SITE_BLOCKS (the page can't be read from here)
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'Rate limited: wait Retry-After (= retryAfterSeconds)'
+        '502':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'The site didn''t answer or the page doesn''t exist (code: CONVERT_SITE_FAILED)'
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            Retry after Retry-After seconds; code: CONVERT_BUSY (other documents are being converted) or
+            CONVERT_UNAVAILABLE
+      security:
+        - {}
+      summary: Convert a document or a web page to Markdown
+      tags:
+        - Convert
   /api/domains:
     get:
       description: Lists every custom domain of the profile with `limit` and `used`.
@@ -6041,6 +6621,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Public publication deleted or expired
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'Rate limited: wait Retry-After (= retryAfterSeconds)'
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'PUBLICATION_OPENS_SOON: busy, retry after Retry-After seconds'
       security:
         - {}
         - OwnerToken: []
@@ -6701,6 +7293,20 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Public publication deleted or expired
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'Rate limited: wait Retry-After (= retryAfterSeconds)'
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            PUBLICATION_OPENS_SOON: the page or site opens in about a minute; send the same request again after
+            `Retry-After` seconds; or PUBLICATION_OPENS_SOON: busy, retry after Retry-After seconds
       security:
         - {}
         - OwnerToken: []
@@ -6920,6 +7526,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: 'Page unavailable: missing, expired, or not proven outside public'
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            PUBLICATION_OPENS_SOON: the page or site opens in about a minute; send the same request again after
+            `Retry-After` seconds
       security:
         - OwnerToken: []
         - ManageKey: []
@@ -6975,6 +7589,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: 'Page unavailable: missing, expired, or not proven outside public'
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            PUBLICATION_OPENS_SOON: the page or site opens in about a minute; send the same request again after
+            `Retry-After` seconds
       security:
         - OwnerToken: []
         - ManageKey: []
@@ -7218,6 +7840,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Public publication deleted or expired
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'Rate limited: wait Retry-After (= retryAfterSeconds)'
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'PUBLICATION_OPENS_SOON: busy, retry after Retry-After seconds'
       security:
         - {}
         - OwnerToken: []
@@ -7537,6 +8171,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Public publication deleted or expired
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'Rate limited: wait Retry-After (= retryAfterSeconds)'
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'PUBLICATION_OPENS_SOON: busy, retry after Retry-After seconds'
       security:
         - {}
         - OwnerToken: []
@@ -7668,6 +8314,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Public publication deleted or expired
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'Rate limited: wait Retry-After (= retryAfterSeconds)'
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'PUBLICATION_OPENS_SOON: busy, retry after Retry-After seconds'
       security:
         - {}
         - OwnerToken: []
@@ -7764,9 +8422,10 @@ paths:
       description: >-
         Returns the size, count, TTL and file-type limits for HTML, JSON, KV, files and sites. Sizes are bytes;
         `maxTotalBytes` counts uncompressed files, `maxArchiveExpansionBytes` every inflated ZIP byte including skipped
-        system files (`skippedFileNames`, `skippedRootFolders`), which never count toward the limits. `reach` is always
-        sent: `profile` only for an `X-Owner-Token` active in a profile, else `token`; `ownerMaxTtlDays` only for a
-        usable `X-Owner-Token`; an unusable token gets the anonymous answer.
+        system files (`skippedFileNames`, `skippedRootFolders`), which never count toward the limits. `newPublications`:
+        how many new publications one IP can create without an account. `reach` is always sent: `profile` only for an
+        `X-Owner-Token` active in a profile, else `token`; `ownerMaxTtlDays` only for a usable `X-Owner-Token`; an
+        unusable token gets the anonymous answer.
       operationId: getLimits
       parameters:
         - description: Optional owner token
@@ -7828,6 +8487,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: 'PUBLICATION_UNAVAILABLE: no readable publication behind the link'
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            PUBLICATION_OPENS_SOON: the page or site opens in about a minute; send the same request again after
+            `Retry-After` seconds
       security:
         - {}
       summary: Resolve a publication link
@@ -10343,6 +11010,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Public publication deleted or expired
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            PUBLICATION_OPENS_SOON: the page or site opens in about a minute; send the same request again after
+            `Retry-After` seconds
       security:
         - {}
         - OwnerToken: []
@@ -10621,6 +11296,20 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Public publication deleted or expired
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'Rate limited: wait Retry-After (= retryAfterSeconds)'
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            PUBLICATION_OPENS_SOON: the page or site opens in about a minute; send the same request again after
+            `Retry-After` seconds; or PUBLICATION_OPENS_SOON: busy, retry after Retry-After seconds
       security:
         - {}
         - OwnerToken: []
@@ -10750,9 +11439,10 @@ paths:
         - Brew Lambda
     patch:
       description: >-
-        enabled: the owner switch, any owner proof. Off: your code does not run; saves follow the page's list rules.
-        accountRead: "Reads your other pages", only with the profile that published the code (its X-Owner-Token or a
-        signed-in session). Answers the same view as the read.
+        enabled: the owner switch, any owner proof. Off: your code does not run; saves follow the page's list rules, and
+        nobody but you can sign in on a page whose code has onSignIn. accountRead: "Reads your other pages", only with
+        the profile that published the code (its X-Owner-Token or a signed-in session). Answers the same view as the
+        read.
       operationId: changeServerCode
       parameters:
         - in: path
@@ -10911,8 +11601,8 @@ paths:
   /api/{ns}/{id}/owner-check:
     get:
       description: >-
-        Returns `{isOwner, type}`, plus `format` for an `html`-type resource. 404 or 410 exactly as reading the resource
-        would answer. 200 with `isOwner:false` when no credential is sent or it does not own the resource.
+        Returns `{isOwner, type}`, plus `format` for an `html`-type resource. 404, 410 or 503 exactly as reading the
+        resource would answer. 200 with `isOwner:false` when no credential is sent or it does not own the resource.
       operationId: ownerCheck
       parameters:
         - in: path
@@ -10938,6 +11628,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/OwnerCheckResponse'
           description: OK
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            PUBLICATION_OPENS_SOON: the page or site opens in about a minute; send the same request again after
+            `Retry-After` seconds
       security:
         - {}
         - OwnerToken: []
@@ -11004,8 +11702,9 @@ paths:
     patch:
       description: >-
         The body replaces the whole settings object (at most 16 KB), same shape as `state` on publish: an absent list is
-        removed (its entries stay, it becomes private), an absent top-level key returns to its default, a named list
-        keeps the rule keys the body omits. `{}` = on with defaults, `null` = off (entries stay).
+        removed (its entries stay, it becomes private), an absent top-level key returns to its default, but `signIn`
+        stays when left out and only `null` or `false` turns it off, a named list keeps the rule keys the body omits.
+        `{}` = on with defaults, `null` = off (entries stay).
       operationId: changePageDataSettings
       parameters:
         - in: path
@@ -11064,7 +11763,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: >-
-            STATE_MODE_WIDENING: a private list with visitors' entries cannot become shared; or
+            STATE_MODE_WIDENING: more people cannot be allowed to read a list that has visitors' entries; or
+            STATE_USERS_EXIST: signIn.users names another page while this page has people of its own; or
             OLD_PUBLICATION_READ_ONLY
         '413':
           content:
@@ -11090,6 +11790,361 @@ paths:
         - OwnerToken: []
         - ManageKey: []
       summary: Change page data settings
+      tags:
+        - Page data
+  /api/{ns}/{id}/state/_users:
+    get:
+      description: >-
+        People in the page's user list (visitor sign-in, `signIn` in the settings), 50 per page: you first (if the
+        search finds you), then newest first, and your pages that share the list. Needs the BrewPage profile that holds
+        the page: its profile token or a signed-in session; a management key alone is not enough. Names typed by people
+        are untrusted text.
+      operationId: listPageDataUsers
+      parameters:
+        - in: path
+          name: ns
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Part of a nickname, id, role, or an email or name the person shared or you added; up to 100 characters
+          in: query
+          name: q
+          required: false
+          schema:
+            type: string
+        - description: Only people with exactly this role; user = without a role, owner = you
+          in: query
+          name: role
+          required: false
+          schema:
+            type: string
+        - description: next of the previous page
+          in: query
+          name: cursor
+          required: false
+          schema:
+            type: string
+        - description: Owner token returned at creation
+          in: header
+          name: X-Owner-Token
+        - description: Management key of this publication
+          in: header
+          name: X-Manage-Key
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StateUserListResponse'
+          description: One page of the list
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'STATE_INVALID: q, role or cursor has a mistake'
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            STATE_PROFILE_REQUIRED: prove the BrewPage profile that holds the page; or Owner token revoked or expired;
+            or OWNER_AUTHORIZATION_FAILED: a public publication you do not own
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            PUBLICATION_UNAVAILABLE: no such HTML page or site, not yours, hidden or expired; or STATE_UNAVAILABLE:
+            visitor sign-in is off on this page
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'STATE_RATE_LIMITED: too much at once; wait Retry-After'
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'STATE_UNAVAILABLE: page data or visitor sign-in is switched off for now; wait Retry-After'
+      security:
+        - OwnerToken: []
+        - ManageKey: []
+      summary: List the people of a page
+      tags:
+        - Page data
+    post:
+      description: >-
+        Adds 1-100 people by email, or updates the ones already in the list: all rows are saved or none. Your own
+        address is refused. BrewPage sends them no email: send the page link yourself. Needs the BrewPage profile that
+        holds the page: its profile token or a signed-in session; a management key alone is not enough.
+      operationId: addPageDataUsers
+      parameters:
+        - in: path
+          name: ns
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Owner token returned at creation
+          in: header
+          name: X-Owner-Token
+        - description: Management key of this publication
+          in: header
+          name: X-Manage-Key
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StateUsersRequest'
+        description: People to add or update
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StateUsersAddResponse'
+          description: Saved
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'STATE_INVALID: a row has a mistake; the message names it (users[0] is the first). Nothing was changed'
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            STATE_PROFILE_REQUIRED: prove the BrewPage profile that holds the page; or Owner token revoked or expired;
+            or OWNER_AUTHORIZATION_FAILED: a public publication you do not own
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            PUBLICATION_UNAVAILABLE: no such HTML page or site, not yours, hidden or expired; or STATE_UNAVAILABLE:
+            visitor sign-in is off on this page
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'STATE_USERS_FULL: no room in this user list; or OLD_PUBLICATION_READ_ONLY'
+        '413':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Body larger than 64 KB
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            Rate limited: wait Retry-After (= retryAfterSeconds); no account: accountUrl, free sign-up with higher
+            limits
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'STATE_UNAVAILABLE: page data or visitor sign-in is switched off for now; wait Retry-After'
+      security:
+        - OwnerToken: []
+        - ManageKey: []
+      summary: Add people to a page
+      tags:
+        - Page data
+  /api/{ns}/{id}/state/_users/{userId}:
+    delete:
+      description: >-
+        Removes the person from the user list of this page and of every page that shares it; their entries stay. With
+        signIn.who anyone they can sign in again as a new person: block them instead. Needs the BrewPage profile that
+        holds the page: its profile token or a signed-in session; a management key alone is not enough.
+      operationId: deletePageDataUser
+      parameters:
+        - in: path
+          name: ns
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Id of the person from the user list
+          in: path
+          name: userId
+          required: true
+          schema:
+            type: string
+        - description: Owner token returned at creation
+          in: header
+          name: X-Owner-Token
+        - description: Management key of this publication
+          in: header
+          name: X-Manage-Key
+      responses:
+        '204':
+          description: Removed
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'STATE_INVALID: the person is you, the owner'
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            STATE_PROFILE_REQUIRED: prove the BrewPage profile that holds the page; or Owner token revoked or expired;
+            or OWNER_AUTHORIZATION_FAILED: a public publication you do not own
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            PUBLICATION_UNAVAILABLE: no such HTML page or site, not yours, hidden or expired; or STATE_UNAVAILABLE:
+            visitor sign-in is off on this page; or STATE_NOT_FOUND: no such person in this list
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            Rate limited: wait Retry-After (= retryAfterSeconds); no account: accountUrl, free sign-up with higher
+            limits
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'STATE_UNAVAILABLE: page data or visitor sign-in is switched off for now; wait Retry-After'
+      security:
+        - OwnerToken: []
+        - ManageKey: []
+      summary: Remove one person from a page
+      tags:
+        - Page data
+    patch:
+      description: >-
+        Sets the role or blocks the person; send at least one key, an absent one stays. It works from the person's next
+        request on every page that shares the list. You, the owner, cannot be changed. Needs the BrewPage profile that
+        holds the page: its profile token or a signed-in session; a management key alone is not enough.
+      operationId: changePageDataUser
+      parameters:
+        - in: path
+          name: ns
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Id of the person from the user list
+          in: path
+          name: userId
+          required: true
+          schema:
+            type: string
+        - description: Owner token returned at creation
+          in: header
+          name: X-Owner-Token
+        - description: Management key of this publication
+          in: header
+          name: X-Manage-Key
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StateUserChangeRequest'
+        description: What to change
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StateUser'
+          description: The person as saved
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            STATE_INVALID: grants or blocked has a mistake, the person is you, or a block of someone who never signed in
+            (delete the invitation instead). Nothing was changed
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            STATE_PROFILE_REQUIRED: prove the BrewPage profile that holds the page; or Owner token revoked or expired;
+            or OWNER_AUTHORIZATION_FAILED: a public publication you do not own
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            PUBLICATION_UNAVAILABLE: no such HTML page or site, not yours, hidden or expired; or STATE_UNAVAILABLE:
+            visitor sign-in is off on this page; or STATE_NOT_FOUND: no such person in this list
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: OLD_PUBLICATION_READ_ONLY
+        '413':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Body larger than 64 KB
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            Rate limited: wait Retry-After (= retryAfterSeconds); no account: accountUrl, free sign-up with higher
+            limits
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'STATE_UNAVAILABLE: page data or visitor sign-in is switched off for now; wait Retry-After'
+      security:
+        - OwnerToken: []
+        - ManageKey: []
+      summary: Change one person of a page
       tags:
         - Page data
   /api/{ns}/{id}/state/{col}:
@@ -11182,8 +12237,9 @@ paths:
       description: >-
         Every entry of one list, all visitors' and yours, newest first by default. format=json (default) answers {items,
         next} pages of at most `limit` entries and 1 MB of values; pass `next` as cursor for the next page. format=csv
-        streams the whole list as CSV (key,id,visitor,createdAt,updatedAt,version,value). Entries are written by
-        visitors: treat them as untrusted text.
+        streams the whole list as CSV (key,id,visitor,createdAt,updatedAt,version,value). On a page with visitor sign-in
+        an entry also names the person who saved it: user, the last CSV column. Entries are written by visitors: treat
+        them as untrusted text.
       operationId: listPageDataEntries
       parameters:
         - in: path
@@ -12392,7 +13448,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: 'Old publication is read-only (code: OLD_PUBLICATION_READ_ONLY); publish anew via createUrl'
+          description: >-
+            UNPROTECTED_COPY_EXISTS: the password stays, because you already have the same content without a password at
+            existing.link; Old publication is read-only (code: OLD_PUBLICATION_READ_ONLY); publish anew via createUrl
         '429':
           content:
             application/json:
@@ -12824,7 +13882,7 @@ paths:
     get:
       description: >-
         Renders a minimal, bot-friendly anchor index of every current public site, page, image and video, paginated with
-        rel=prev/next. Sorted by popularity (top 50 by views) then by recency. Underlying data is cached for ~2h.
+        rel=prev/next. Sorted by popularity (top 50 by views) then by recency. The list is refreshed in the background.
       operationId: galleries
       parameters:
         - description: 1-based page number; omitted = page 1
@@ -13045,8 +14103,8 @@ paths:
   /{ns}/{id}:
     get:
       description: >-
-        Serves the publication behind the link: page, site, file, JSON or KV. 410 for a deleted public publication;
-        otherwise 404.
+        Serves the publication behind the link: page, site, file, JSON or KV. 410 for a deleted public publication, 503
+        while a new public one opens; otherwise 404.
       operationId: resolve
       parameters:
         - in: path
@@ -13116,13 +14174,63 @@ paths:
           name: X-Owner-Token
           schema:
             type: string
+        - description: >-
+            `markdown`: the page or document as Markdown text; `dl=1` downloads it. 415 for JSON, KV, code, images,
+            media and archives. A custom domain ignores it
+          in: query
+          name: as
+          schema:
+            enum:
+              - markdown
+            type: string
       responses:
         '200':
           content:
             '*/*':
               schema:
                 type: object
+            text/markdown:
+              schema:
+                description: Answer to `as=markdown`
+                type: string
           description: OK
+        '413':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'With `as=markdown`: the document is too large (code: CONVERT_TOO_LARGE)'
+        '415':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'With `as=markdown`: this type can''t be converted (code: CONVERT_FORMAT_UNSUPPORTED)'
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            With `as=markdown`: nothing to convert; code: CONVERT_EMPTY (no text), CONVERT_PROTECTED (the document has a
+            password), CONVERT_DAMAGED or CONVERT_TOO_COMPLEX
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            With `as=markdown`: too many conversions, retry after Retry-After seconds; or Rate limited: wait Retry-After
+            (= retryAfterSeconds)
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            PUBLICATION_OPENS_SOON: the page or site opens in about a minute; send the same request again after
+            `Retry-After` seconds. With `as=markdown` also CONVERT_BUSY (other documents are being converted) or
+            CONVERT_UNAVAILABLE; or PUBLICATION_OPENS_SOON: busy, retry after Retry-After seconds
       security:
         - {}
         - OwnerToken: []
@@ -13132,7 +14240,7 @@ paths:
         - Short Links
   /{ns}/{id}/{sub}:
     get:
-      description: Serves a site file or KV value under the link. Any miss is 404.
+      description: Serves a site file or KV value under the link. 503 while a new public site opens; any other miss is 404.
       operationId: resolveWithSub
       parameters:
         - in: path
@@ -13190,13 +14298,63 @@ paths:
           name: X-Owner-Token
           schema:
             type: string
+        - description: >-
+            `markdown`: the page or document as Markdown text; `dl=1` downloads it. 415 for JSON, KV, code, images,
+            media and archives. A custom domain ignores it
+          in: query
+          name: as
+          schema:
+            enum:
+              - markdown
+            type: string
       responses:
         '200':
           content:
             '*/*':
               schema:
                 type: object
+            text/markdown:
+              schema:
+                description: Answer to `as=markdown`
+                type: string
           description: OK
+        '413':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'With `as=markdown`: the document is too large (code: CONVERT_TOO_LARGE)'
+        '415':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: 'With `as=markdown`: this type can''t be converted (code: CONVERT_FORMAT_UNSUPPORTED)'
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            With `as=markdown`: nothing to convert; code: CONVERT_EMPTY (no text), CONVERT_PROTECTED (the document has a
+            password), CONVERT_DAMAGED or CONVERT_TOO_COMPLEX
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            With `as=markdown`: too many conversions, retry after Retry-After seconds; or Rate limited: wait Retry-After
+            (= retryAfterSeconds)
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: >-
+            PUBLICATION_OPENS_SOON: the page or site opens in about a minute; send the same request again after
+            `Retry-After` seconds. With `as=markdown` also CONVERT_BUSY (other documents are being converted) or
+            CONVERT_UNAVAILABLE; or PUBLICATION_OPENS_SOON: busy, retry after Retry-After seconds
       security:
         - {}
         - OwnerToken: []
@@ -13272,6 +14430,8 @@ tags:
       Serve an HTML page or a site on your own domain, free with a BrewPage profile. Set the hostname, create the DNS
       records the answer lists, call check once, then read the domain until the status is active.
     name: Custom Domains
+  - description: A document or a web page as Markdown; publishes nothing
+    name: Convert
   - description: Search engine optimization endpoints
     name: SEO
   - description: JSON document store with up to 10,000 docs per collection

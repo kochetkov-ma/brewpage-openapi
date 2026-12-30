@@ -1,14 +1,15 @@
 import { z } from "zod";
 import { PUBLICATION_SEGMENTS as SEGMENTS, validatedAccountManagementUrl } from "./account-url.js";
 import { bridgeOutcomeUnknown } from "./auth.js";
-import { isClientAbort, sourceRefusal, SourceTooLarge, SourceTooSlow, type ApiAnswer, type BridgeInputs, type CompactContext, type PublicationKind, type Refusal, type Target } from "./context.js";
-import { LAMBDA_NOTE, READ_NOTE, RECEIPT_NOTE, said, SAVE_ISSUED, TITLES_NOTE } from "./guidance.js";
+import { isClientAbort, sourceRefusal, SourceStatus, SourceTooLarge, SourceTooSlow, type ApiAnswer, type BridgeInputs, type CompactContext, type PublicationKind, type Refusal, type Target } from "./context.js";
+import { fixableMiss, LAMBDA_NOTE, notDone, noticeInTools, READ_NOTE, RECEIPT_NOTE, said, SAVE_ISSUED, TITLES_NOTE } from "./guidance.js";
 import { checkHtmlTitle, normalizeTitle } from "./html-title.js";
 import { publishSecret, secretItemAnswer, secretListPath, selectSecret, SECRET_MAX_VIEWS, SECRET_NOTE_MAX, SECRET_TTLS } from "./secret.js";
-import { KV_NAMESPACE_NEEDED } from "./target-tolerance.js";
-import { ID_OR_REF_TEXT, linkConflict, NAMESPACE_TEXT, OWNER_PROOF_NEEDED, ownerLink, PASSWORD_ASK, readerLink, readMiss, resolveLink, statusReason, TARGET_NEXT,
+import { bridgeFile, siteFiles, type SiteFile } from "./site-files.js";
+import { KV_NAMESPACE_NEEDED, ttlAlias } from "./target-tolerance.js";
+import { ID_OR_REF_TEXT, linkConflict, linkKindConflict, NAMESPACE_TEXT, OWNER_PROOF_NEEDED, ownerLink, PASSWORD_ASK, READ_MISS, readerLink, readMiss, resolveLink, statusReason, TARGET_NEXT, unprovedLink,
   type ResolvedLink } from "./links.js";
-import { LINK_NAME_KINDS, linkNameNeedsProfile } from "./settings-domains.js";
+import { LINK_NAME_KINDS, linkNameNeedsProfile, openLists } from "./settings-domains.js";
 
 const NAMESPACES = /^[a-z0-9-]{1,32}$/;
 /** Fields `publish` takes with kind=secret; `url` only to refuse it by name. */
@@ -30,7 +31,8 @@ const targetFields = {
   ownerToken,
 };
 /** Owner views of read_publication: the same proof rule as a change. */
-const OWNER_VIEW_NEEDED = { why: "Reading content needs only the link; this owner view needs owner proof.", next: OWNER_PROOF_NEEDED.next };
+const OWNER_VIEW_NEEDED: Refusal = { why: "Reading content needs only the link; this owner view needs owner proof.", next: OWNER_PROOF_NEEDED.next,
+  reason: "owner_proof", code: "owner_view_proof_needed" };
 const key = z.string().refine((value) => value.trim().length > 0 && [...value].length <= 255 && !value.includes("\0") &&
   !value.startsWith("__brewpage_") && ![".", "..", "hosting"].includes(value), "Use a valid, non-reserved KV key")
   .optional().describe("KV key, excluding the reserved key hosting");
@@ -39,7 +41,8 @@ const materialFields = {
   format: z.string().min(1).optional().describe("HTML only. html, markdown or a code language"),
   verbatim: z.boolean().optional().describe("Preserve inline source by default. False allows paste repair."),
   filename: z.string().max(200).optional().describe("Original name for HTML create or a replacement name for a file"),
-  files: z.array(z.object({ path: z.string().min(1), content: z.string() })).min(1).max(200).optional()
+  files: z.array(z.object({ path: z.string().min(1), content: z.string(),
+    encoding: z.string().optional().describe("base64 for images, fonts and other binary files") })).min(1).max(300).optional()
     .describe("Complete site bundle of {path, content} pairs for kind=site"),
   entry: z.string().min(1).optional().describe("Site entry path, default index.html"),
   url: z.string().optional().describe("Public HTTP(S) URL fetched directly by the tool. No local download needed."),
@@ -50,7 +53,10 @@ const materialFields = {
   tags: z.array(z.string()).optional().describe("Tags. Updates accept tags only on HTML and sites"),
   state: z.record(z.string(), z.json()).nullable().optional()
     .describe("Page data settings for HTML-format pages and sites: {} enables with defaults; " +
-      "{\"collections\":{\"answers\":{\"mode\":\"private\"}}} names lists (mode private or shared); null disables on update. Read get_guide topic=page-data first"),
+      "{\"collections\":{\"answers\":{\"mode\":\"private\"}}} names lists (private or shared); order \"index\" is empty unless the list has \"index\":\"score\", a number field; null disables on update. " +
+      "Where it matters who somebody is (the same person each time, roles, only invited people), not for typed names in a guest book: visitor sign-in, in a BrewPage profile, roles any text, email or real name (\"name\":\"optional\") by ask, no own field: " +
+      "{\"signIn\":{\"ask\":{\"email\":\"optional\"},\"newRole\":\"student\"},\"collections\":{\"homework\":{\"mode\":\"shared\",\"write\":[\"student\"],\"read\":[\"teacher\"]}}}. " +
+      "Only invited people sign in: \"who\":\"list\" in signIn, else anyone, as newRole; guests still read the HTML and a shared list without \"read\". Read get_guide topic=page-data first"),
   lambda: z.string().nullable().optional().describe("Server code for HTML-format pages and sites: the text of lambda.js, at most 32 KiB, " +
     "with a BrewPage profile; never a site file. null removes it on update. Read get_guide topic=lambda first"),
 };
@@ -58,40 +64,50 @@ type MaterialFields = z.infer<z.ZodObject<typeof materialFields>>;
 type FileSource = { kind: "file"; url: string; filename?: string };
 /** Fields an update without content or files cannot take: it changes only `lambda` and `state`. */
 const CODE_ONLY_EXCLUDED = Object.keys(materialFields).filter((field) => !["lambda", "state"].includes(field));
-type Material = Exclude<BridgeInputs["publish"], { kind: "secret" }> | FileSource;
+type Material = Exclude<BridgeInputs["publish"], { kind: "secret" | "site" }> | { kind: "site"; files: SiteFile[]; entry?: string } | FileSource;
 type Operation = "publish" | "update";
+/** Material as the account connection carries it. */
+const bridgeMaterial = (material: Exclude<Material, FileSource>) => material.kind === "site" ? { ...material, files: material.files.map(bridgeFile) } : material;
 
-const TITLE_DIFFERS = { why: "`title` differs from the <title> in the HTML (case-sensitive).",
-  next: "Publish again with `title` equal to that <title>, or omit `title`: the page keeps the <title> in its HTML." };
-const TITLE_UNCHECKED = { why: "`title` could not be checked: a <title> in the HTML is not closed, or starts after the first 16,384 characters.",
-  next: "Publish again without `title`, or with a closed <title> near the start of the HTML." };
-/** A create's `title`, kept for the receipt; `own` = the HTML carries it as its <title>. */
-interface GivenTitle { text: string; own: boolean }
+/** A create's `title`, kept for the receipt. `own` = the HTML carries it as its <title>; `asSent` = the content is stored as sent. */
+interface GivenTitle { text: string; own: boolean; asSent: boolean }
 
-const DROP_TITLE = "Send the call again without `title`.";
 const RENAME = "To name the page, use publication_settings with `title` (a BrewPage profile is needed); do not publish it again.";
-/** [what names such a page, the step that changes it]; BrewPage derives every name from the content. */
-const NAMED_BY = {
-  html: ["an HTML page is named by its <title>, else by its first heading",
+/** By stored page format: [what names such a page, the step that changes it]; BrewPage derives every name from the content. */
+const PAGE_NAMED_BY = {
+  html: ["an HTML page is named by its <title>, else by its first heading or text",
     "To name the page, set <title> in the HTML with update_publication; do not publish it again."],
-  site: ["a site is named by the <title> of its entry page, else by that page's first heading",
-    "To name the site, set <title> in the entry page with update_publication; do not publish it again."],
-  markdown: ["a Markdown page is named by its top heading", "To name the page, add a `# ` heading with update_publication; do not publish it again."],
+  markdown: ["a Markdown page is named by its top heading, else by its text", "To name the page, add a `# ` heading with update_publication; do not publish it again."],
   json: ["a JSON page is named by its root `title` or `name`, else by `filename`", RENAME],
   code: ["a page in this format is named by `filename`", RENAME],
 } as const;
+/** The same for the other kinds; JSON and KV publications have no name, so no step. */
+const NAMED_BY = {
+  site: ["a site is named by the <title> of its entry page, else by that page's first heading or text",
+    "To name the site, set <title> in the entry page with update_publication; do not publish it again."],
+  file: ["a file is named by its filename", "To name the file, send its `url` and a `filename` with update_publication; do not publish it again."],
+  json: ["a JSON publication has no title", ""],
+  kv: ["a KV store has no title", ""],
+} as const;
 
-/** Notices of a create that stored nothing of the request, or a site without some of its files: "published unchanged" would be false. */
-const NOT_STORED_AS_SENT = /^(?:content-not-published|site-(?:files|path)-.+|reserved-path-skipped|lambda-member-skipped)$/;
+/** Notices of a site published with changed paths or without some files: "published unchanged" would be false. */
+const SITE_ADJUSTED = /^(?:site-(?:files|path)-.+|reserved-path-skipped|lambda-member-skipped)$/;
 
-/** What became of a given title; undefined = the page has that name. An account receipt reports no stored name, so nothing is claimed about it. */
-function titleNotice(kind: PublicationKind, { text, own }: GivenTitle, data: Record<string, unknown>): string | undefined {
+/** Page format of a receipt; the REST receipt of a file published as a page has only its `contentType`. */
+function storedFormat({ format, contentType }: Record<string, unknown>): string {
+  if (typeof format === "string") return format;
+  const type = typeof contentType === "string" ? contentType.split(";")[0] : "text/html";
+  return /^(?:text|application)\/(html|markdown|json)$/.exec(type)?.[1] ?? "code";
+}
+
+/** What became of a given title; undefined = the publication has that name. An account receipt reports no page name, so nothing is claimed about it. */
+function titleNotice(kind: PublicationKind, { text, own, asSent }: GivenTitle, data: Record<string, unknown>, format: string): string | undefined {
   if (own) return;
-  const format = kind === "site" ? "site" : String(data.format ?? "html");
-  const [named, step] = NAMED_BY[format in NAMED_BY ? format as keyof typeof NAMED_BY : "code"];
-  if (typeof data.title !== "string") return `The content was published unchanged and \`title\` itself is not stored: ${named}.`;
-  if (normalizeTitle(data.title) === normalizeTitle(text)) return;
-  return `\`title\` was not applied: ${named}, and the content was published unchanged. ${step}`;
+  const [named, step] = kind === "html" ? PAGE_NAMED_BY[format in PAGE_NAMED_BY ? format as keyof typeof PAGE_NAMED_BY : "code"] : NAMED_BY[kind];
+  const name = kind === "file" ? data.filename : data.title;
+  if (typeof name !== "string") return `${asSent ? "The content was published unchanged and `title`" : "`title`"} itself is not stored: ${named}.`;
+  if (normalizeTitle(name) === normalizeTitle(text)) return;
+  return `\`title\` was not applied: ${named}${asSent ? ", and the content was published unchanged" : ""}. ${step}`;
 }
 
 const EXAMPLES: Record<PublicationKind, string> = {
@@ -110,38 +126,45 @@ function readsAsHtml(format?: string, filename?: string): boolean {
   return !name || HTML_NAME.test(name);
 }
 
-/** Checks a create's `title`: only an HTML page whose own one differs or is broken refuses, every other content goes out as sent. */
-function checkTitle(kind: PublicationKind, { title, content, format, filename, verbatim }: MaterialFields & { title?: string }): Refusal | { given?: GivenTitle } {
-  // Missing content has its own refusal in materialFor.
-  if (title === undefined || kind === "html" && content === undefined) return {};
+/** A create's `title` within its limit never stops it: the receipt says what names the publication. */
+function givenTitle(kind: PublicationKind, { title, content, format, filename, verbatim }: MaterialFields & { title?: string }): GivenTitle | undefined {
+  if (title === undefined) return;
+  // Paste repair may change the HTML, and BrewPage may read a file as a page: neither is called unchanged.
+  const asSent = kind === "site" || kind === "html" && verbatim !== false;
   // The server picks the entry page, so a site's title is never compared here.
-  if (kind === "site") return { given: { text: title, own: false } };
-  if (kind !== "html") {
-    return { why: "`title` checks submitted HTML source on create only.", next: DROP_TITLE };
-  }
-  if (verbatim === false) {
-    return { why: "`title` cannot check source while paste repair is requested.", next: DROP_TITLE };
-  }
-  const check = checkHtmlTitle(content!, title);
-  const html = readsAsHtml(format, filename);
-  if (html && check === "different") return TITLE_DIFFERS;
-  if (html && check === "unchecked") return TITLE_UNCHECKED;
-  return { given: { text: title, own: html && check === "match" } };
+  const own = asSent && kind === "html" && content !== undefined && readsAsHtml(format, filename) && checkHtmlTitle(content, title) === "match";
+  return { text: title, own, asSent };
 }
 
-function materialFor(kind: PublicationKind, args: MaterialFields & { template?: string }, operation: Operation): Material | Refusal {
+/** Content fields each kind takes. */
+const fieldsPerKind = (operation: Operation): Record<PublicationKind, readonly string[]> => ({
+  html: ["content", "format", "verbatim", "tags", "state", "lambda", ...(operation === "publish" ? ["filename", "template"] : [])],
+  site: ["files", "entry", "tags", "state", "lambda"],
+  file: ["url", "filename", ...(operation === "publish" ? ["tags"] : [])],
+  json: ["json", ...(operation === "publish" ? ["tags"] : [])],
+  kv: ["key", "value", ...(operation === "publish" ? ["tags"] : [])],
+});
+const isKind = (value: unknown): value is PublicationKind => KINDS.includes(value as PublicationKind);
+
+function publishFields({ kind = "html" }: Record<string, unknown>) {
+  if (kind === "secret") return { of: "kind=secret", fields: SECRET_FIELDS.filter((field) => field !== "url") };
+  if (!isKind(kind)) return;
+  return { of: `kind=${kind}`, fields: ["kind", ...fieldsPerKind("publish")[kind], "title", ...(kind === "html" || kind === "site" ? ["domain"] : []),
+    "public", "namespace", ...(LINK_NAME_KINDS.includes(kind) ? ["linkName"] : []), "password", "ttlDays", "deliveryMode", "ownerToken", "requireAccount"] };
+}
+
+function updateFields({ kind }: Record<string, unknown>) {
+  if (!isKind(kind)) return;
+  return { of: `kind=${kind}`, fields: [...Object.keys(targetFields), ...fieldsPerKind("update")[kind]] };
+}
+
+function materialFor(ctx: CompactContext, kind: PublicationKind, args: MaterialFields & { template?: string }, operation: Operation): Material | Refusal {
   const { content, format, filename, template, files, entry, url, json, key, value, tags, state, verbatim, lambda } = args;
   const otherFields = { content, format, filename, template, files, entry, url, json, key, value, tags, state, verbatim, lambda };
-  const perKind = {
-    html: ["content", "format", "verbatim", "tags", "state", "lambda", ...(operation === "publish" ? ["filename", "template"] : [])],
-    site: ["files", "entry", "tags", "state", "lambda"],
-    file: ["url", "filename", ...(operation === "publish" ? ["tags"] : [])],
-    json: ["json", ...(operation === "publish" ? ["tags"] : [])],
-    kv: ["key", "value", ...(operation === "publish" ? ["tags"] : [])],
-  };
+  const perKind = fieldsPerKind(operation);
   const next = `Use ${EXAMPLES[kind]}${operation === "update" ? " with the original target and owner proof" : ""}.`;
   const unexpected = Object.entries(otherFields).find(([field, value]) => value !== undefined && !perKind[kind].includes(field));
-  if (unexpected) return { why: `\`${unexpected[0]}\` is unavailable for ${kind} ${operation}.`, next };
+  if (unexpected) return { why: `\`${unexpected[0]}\` is unavailable for ${kind} ${operation}.`, next, code: "field_unavailable_for_kind" };
   if (kind === "html" && content !== undefined) {
     const pageField = state !== undefined ? "state" : lambda !== undefined ? "lambda" : undefined;
     if (pageField && format !== undefined && format.toLowerCase() !== "html") {
@@ -153,18 +176,19 @@ function materialFor(kind: PublicationKind, args: MaterialFields & { template?: 
     if (lambda === null && operation === "update") {
       return { why: "A site's server code is removed by an update without files.", next: 'Send {"lambda":null} with the site target alone.' };
     }
-    return { kind, files, entry };
+    const ready = siteFiles(files, ctx.publicOrigin);
+    return "why" in ready ? ready : { kind, files: ready, entry };
   }
   if (kind === "file" && url !== undefined) {
     if (!/^https?:\/\//i.test(url) || !URL.canParse(url) || new URL(url).username || new URL(url).password) {
-      return { why: "`url` must be a public HTTP(S) address without credentials.", next };
+      return { why: "`url` must be a public HTTP(S) address without credentials.", next, code: "url_invalid" };
     }
     return { kind, url, filename };
   }
   if (kind === "json" && json !== undefined) return { kind, json };
   if (kind === "kv" && key !== undefined && value !== undefined) return { kind, key, value };
   const missing = { html: "content", site: "files", file: "url", json: "json", kv: key === undefined ? "key" : "value" };
-  return { why: `\`${missing[kind]}\` is required for ${kind}.`, next };
+  return { why: `\`${missing[kind]}\` is required for ${kind}.`, next, code: "material_missing" };
 }
 
 /** Update with `lambda` and no content or files (REST lambda-only PUT, twin of the state-only one); undefined = an ordinary update. */
@@ -186,7 +210,7 @@ function normalizedSitePath(path: string): string {
   return path.replaceAll("\\", "/").split("/").filter((part) => part && trimmedSitePart(part) !== ".").join("/");
 }
 
-function retainedEntryPath(entry: string, files: NonNullable<MaterialFields["files"]>): string | undefined {
+function retainedEntryPath(entry: string, files: SiteFile[]): string | undefined {
   const path = normalizedSitePath(entry);
   const parts = path.split("/");
   if (!/\.html?$/i.test(path) || /[\x00-\x1f]/.test(path) || AUXILIARY_ROOTS.includes(parts[0].toLowerCase())
@@ -194,7 +218,7 @@ function retainedEntryPath(entry: string, files: NonNullable<MaterialFields["fil
     || parts.some((part) => Buffer.byteLength(part) > 200 || trimmedSitePart(part).toLowerCase().replaceAll("%2e", ".") === "..")) return;
 
   // UTF-8 inline HTML can match only the ASCII signatures filtered by site intake.
-  const retained = files.some((file) => normalizedSitePath(file.path) === path && !file.content.startsWith("\x7fELF")
+  const retained = files.some((file) => normalizedSitePath(file.path) === path && typeof file.content === "string" && !file.content.startsWith("\x7fELF")
     && !(file.content.startsWith("MZ") && Buffer.from(file.content.slice(0, 64)).subarray(0, 64).includes(0)));
   if (retained) return path;
 }
@@ -204,24 +228,26 @@ type SelectedTarget = { target: Target; headers: Record<string, string> };
 
 function selectTarget(ctx: CompactContext, args: TargetFields, proof: "reader" | "owner", ownerRefusal: Refusal = OWNER_PROOF_NEEDED): SelectedTarget | Refusal {
   const { kind, namespace, id, manageUrl, ownerToken } = args;
-  if (kind === "secret") return { why: "This operation is unavailable for a secret.", next: "Use read_publication, publication_settings or delete_publication." };
+  if (kind === "secret") return { why: "This operation is unavailable for a secret.", next: "Use read_publication, publication_settings or delete_publication.", code: "secret_unsupported" };
   if (manageUrl !== undefined) {
     // Every caller passes "owner" with a management link, so a reader branch here would be unreachable.
     const managed = ctx.manageTarget(manageUrl);
     if ("refusal" in managed) return managed.refusal;
     // Matching fields and a token beside a valid link were dropped before the handler: what is left contradicts it.
     if (kind !== undefined || namespace !== undefined || id !== undefined || ownerToken !== undefined) {
-      return { why: "kind, namespace or id contradict `manageUrl`.", next: "Use the private management link alone." };
+      return { why: "kind, namespace or id contradict `manageUrl`.", next: "Use the private management link alone.", code: "manage_link_mixed" };
     }
     const { key, ...target } = managed;
     if (!NAMESPACES.test(target.namespace)) {
-      return { why: "The management link has an invalid namespace.", next: "Supply the exact private management link from the latest publication receipt." };
+      return { why: "The management link has an invalid namespace.", next: "Supply the exact private management link from the latest publication receipt.",
+        code: "manage_link_namespace" };
     }
     return { target, headers: { "X-Manage-Key": key } };
   }
   if (kind === "kv" && namespace === undefined && id !== undefined) return KV_NAMESPACE_NEEDED;
   if (kind === undefined || namespace === undefined || id === undefined) {
-    return { why: "The publication target is incomplete.", next: `${TARGET_NEXT} Receipt example: {"kind":"html","namespace":"public","id":"DEMO123456"}.` };
+    return { why: "The publication target is incomplete.", next: `${TARGET_NEXT} Receipt example: {"kind":"html","namespace":"public","id":"DEMO123456"}.`,
+      code: "target_incomplete" };
   }
   const token = ctx.authority === "unsigned" ? ctx.ownerToken(ownerToken).token : undefined;
   if (proof === "owner" && ctx.authority === "unsigned" && !token) return ownerRefusal;
@@ -238,10 +264,12 @@ async function selectLinkOrTarget(ctx: CompactContext, args: TargetFields, proof
   if (conflict) return conflict;
   // A link read goes as a browser would: only a token the caller sent, never a default or stored one.
   const token = ctx.authority !== "unsigned" ? undefined : proof === "reader" ? args.ownerToken : ctx.ownerToken(args.ownerToken).token;
-  if (proof === "owner" && ctx.authority === "unsigned" && !token) return ownerRefusal;
+  if (proof === "owner" && ctx.authority === "unsigned" && !token) return unprovedLink(ctx, args.link, ownerRefusal);
   const result = await resolveLink(ctx, args.link);
   if ("miss" in result) return result;
   if ("refusal" in result) return result.refusal;
+  const kindConflict = linkKindConflict(args.kind, result.resolved);
+  if (kindConflict) return kindConflict;
   const { kind, namespace, id } = result.resolved;
   return { target: { kind, namespace, id }, headers: token ? { "X-Owner-Token": token } : {}, resolved: result.resolved };
 }
@@ -274,8 +302,9 @@ function failure(ctx: CompactContext, operation: string, answer: ApiAnswer, proo
   const busy = answer.status === 503 && retryAfter !== null && typeof details.message === "string" && (details.code ?? null) === null;
   const redacted = JSON.stringify({ code: hideProof(details.code), message: hideProof(details.message), createUrl: hideProof(details.createUrl),
     ...(busy ? { retryable: true } : {}) });
-  return ctx.text([`Failed to ${operation} (${answer.status})${redacted === "{}" ? "." : ` ${redacted}`}`,
-    ...(retryAfter ? [`Retry-After: ${retryAfter}`] : []), ...(busy ? [`Next: ${BUSY_NEXT}`] : [])].join("\n"), true);
+  const text = [`Failed to ${operation} (${answer.status})${redacted === "{}" ? "." : ` ${redacted}`}`,
+    ...(retryAfter ? [`Retry-After: ${retryAfter}`] : []), ...(busy ? [`Next: ${BUSY_NEXT}`] : [])].join("\n");
+  return answer.status === 404 && !fixableMiss(details) ? notDone(text, "not_found", `${READ_MISS.why} ${READ_MISS.next}`) : ctx.text(text, true);
 }
 
 function parseJson(value: string): unknown {
@@ -334,7 +363,7 @@ function receipt(ctx: CompactContext, operation: Operation, kind: PublicationKin
   }
   const reportedNotices = Array.isArray(data.notices) ? data.notices.map(record) : [];
   const notices = reportedNotices.filter(({ code, message }) => typeof code === "string" && typeof message === "string")
-    .map(({ code, message }) => ({ code, message }));
+    .map(({ code, message }) => ({ code, message: noticeInTools(message as string, "compact") }));
   const publishedPage = kind === "file" && (notices.some(({ code }) =>
     ["html-file-as-page", "markdown-file-as-page", "file-format-applied"].includes(String(code))) ||
     typeof data.ownerLink === "string" && /\/api\/html\//.test(data.ownerLink));
@@ -347,6 +376,8 @@ function receipt(ctx: CompactContext, operation: Operation, kind: PublicationKin
   const lead = operation === "update" || provenOwner && data.updated === true ? "Updated" : existing ? "Existing publication returned" : "Published";
   const { ownerToken, manageUrl, managementLink } = data;
   const publicInfo = Object.fromEntries(RECEIPT_FIELDS.filter((field) => field in data).map((field) => [field, data[field]]));
+  const domainFailure = record(data.domainFailure);
+  if (typeof domainFailure.message === "string") publicInfo.domainFailure = { ...domainFailure, message: noticeInTools(domainFailure.message, "compact") };
   const result = code === undefined && action === undefined ? undefined : { code, action, reason, isOwner };
   const alerts = notices.filter(({ code }) => code === "credential-published");
   const pageDataRequested = isOwner && state !== undefined && (operation === "update" || state !== null);
@@ -366,10 +397,15 @@ function receipt(ctx: CompactContext, operation: Operation, kind: PublicationKin
   out.say(RECEIPT_NOTE.text, RECEIPT_NOTE.guide);
   out.say(JSON.stringify(structuredContent));
   // A merge into another owner's publication created nothing; the account receipt also says it by `contentDropped`.
-  const storedAsSent = isOwner && data.contentDropped !== true && !notices.some(({ code }) => NOT_STORED_AS_SENT.test(String(code)));
-  const unnamed = given && storedAsSent ? titleNotice(kind, given, data) : undefined;
+  const stored = isOwner && data.contentDropped !== true && !notices.some(({ code }) => code === "content-not-published");
+  const asSent = given?.asSent === true && !notices.some(({ code }) => SITE_ADJUSTED.test(String(code)));
+  const unnamed = given && stored ? titleNotice(actualKind, { ...given, asSent }, data, storedFormat(data)) : undefined;
   if (unnamed) both(unnamed);
-  if (pageDataApplied) both(`Page data: ${state === null ? "off; saved entries kept" : "on"}.`);
+  if (pageDataApplied) {
+    both(`Page data: ${state === null ? "off; saved entries kept" : "on"}.`);
+    // An update merges: only a create's `state` is the whole configuration.
+    if (operation === "publish") openLists(state).forEach(both);
+  }
   else if (pageDataBlocked) both("BrewPage reported that Page data is unavailable for this publication.");
   else if (pageDataRequested) both(data.stateApplied === false ? "BrewPage did not apply the requested Page data change."
     : `BrewPage did not confirm the requested Page data change. Next: read_page_data with the returned private manageUrl alone, or selected owner proof and {kind:"${actualKind}",namespace:"${data.namespace}",id:"${data.id}"}; omit collection to confirm configuration. Unconfirmed does not mean off. Do not repeat create or settings writes.`);
@@ -422,15 +458,36 @@ async function attemptWrite(send: () => Promise<ApiAnswer>): Promise<ApiAnswer> 
   }
 }
 
+const DIRECT_FILE = /\.(?:pdf|docx?|xlsx?|pptx?|od[tsp]|epub|csv|json|txt|md|png|jpe?g|gif|webp|avif|svg|mp[34]|webm|wav|zip|gz|7z)$/i;
+const NOT_THE_FILE: Refusal = { why: "The link opens a web page, not the file itself: a preview, share or sign-in page.",
+  next: "Send the direct download link of the file as `url`.", code: "source_not_direct" };
+
+/** An HTML document served under the name of another file type. */
+async function isWebPageInstead(file: Blob, filename: string): Promise<boolean> {
+  return DIRECT_FILE.test(filename) && /^text\/html\b/i.test(file.type) && /^\s*<(?:!doctype html|html)\b/i.test(await file.slice(0, 1024).text());
+}
+
+/** Why a source did not arrive; an address that is refused or does not answer keeps one text, so no host is probed through it. */
+function sourceFailed(status: number | undefined, origin: string): Refusal {
+  const other = `For a file on the user's disk: POST ${origin}/api/files, multipart field \`file\`.`;
+  if (status === 404 || status === 410) return { why: `The source answered ${status}: there is no file at this link.`,
+    next: `Check the address, then send the correct direct link as \`url\`. ${other}`, code: "source_not_found" };
+  if (status === 401 || status === 403) return { why: `The source answered ${status}: the file needs sign-in, or its host refuses downloads.`,
+    next: `Send a public link that opens without sign-in as \`url\`, or the text itself as kind=html with \`content\`. ${other}`, code: "source_needs_sign_in" };
+  if (status !== undefined) return { why: `The source answered ${status} instead of the file.`,
+    next: `Repeat the same call once later, or send another public link as \`url\`. ${other}`, code: "source_status" };
+  return { why: "The source download failed.", next: `Supply a public HTTP(S) file link that opens without sign-in. ${other}`, code: "source_download_failed" };
+}
+
 async function downloadSource(ctx: CompactContext, source: FileSource): Promise<{ file: Blob; filename: string } | Refusal> {
   try {
     const file = await ctx.fetchSource(source.url);
     const filename = source.filename || new URL(source.url).pathname.split("/").at(-1) || "file";
-    return { file, filename };
+    return await isWebPageInstead(file, filename) ? NOT_THE_FILE : { file, filename };
   } catch (error) {
     if (isClientAbort(error)) throw error;
     if (error instanceof SourceTooLarge || error instanceof SourceTooSlow) return sourceRefusal(error, ctx.selfHosted !== undefined);
-    return { why: "The source download failed.", next: "Supply a public HTTP(S) file link that opens without sign-in." };
+    return sourceFailed(error instanceof SourceStatus ? error.status : undefined, ctx.publicOrigin);
   }
 }
 
@@ -497,7 +554,7 @@ function isTextType(contentType: string | null) {
 export function registerPublications(ctx: CompactContext): void {
   ctx.register("publish", {
     title: "Publish on BrewPage", annotations: DESTRUCTIVE,
-    description: "Shared public namespace: public:true (or namespace:\"public\"); ordinary link-only: omit both. HTML: content; kind=site: files; kind=file: url; kind=json: json; kind=kv: key,value. Site: {\"kind\":\"site\",\"public\":true,\"files\":[{\"path\":\"index.html\",\"content\":\"<h1>Hi</h1>\"}]}. A public input URL does not request listing. New HTML titles go in <title>; preserve supplied HTML. For visitor input read get_guide topic page-data first; publish HTML and state together. Use domain for an owned hostname, linkName for a readable public link. To share a password or key: {\"kind\":\"secret\",\"title\":\"...\",\"text\":\"...\"}, a private link that stops working after maxViews openings; returns its owner token and manage link.",
+    description: "Shared public namespace: public:true (or namespace:\"public\"); ordinary link-only: omit both. HTML: content; kind=site: files, images with encoding base64; kind=file: url; kind=json: json; kind=kv: key,value. Site: {\"kind\":\"site\",\"public\":true,\"files\":[{\"path\":\"index.html\",\"content\":\"<h1>Hi</h1>\"}]}. A public input URL does not request listing. New HTML titles go in <title>; preserve supplied HTML. For visitor input read get_guide topic page-data first; publish HTML and state together. Use domain for an owned hostname, linkName for a readable public link, ttlDays for how long it stays. To share a password or key: {\"kind\":\"secret\",\"title\":\"...\",\"text\":\"...\"}, a private link that stops working after maxViews openings; returns its owner token and manage link.",
     inputSchema: {
       kind: z.enum([...KINDS, "secret"]).optional().describe("Default html. secret: one-time secret link from title and text (optional filename, note, tags, ttl, maxViews, ownerToken)"),
       ...materialFields,
@@ -509,12 +566,12 @@ export function registerPublications(ctx: CompactContext): void {
       note: z.string().max(SECRET_NOTE_MAX).optional().describe("kind=secret only. Your own note; the recipient never sees it"),
       title: z.string().refine((value) => value.length <= 400 && [...value].length <= 200, "Use at most 200 Unicode code points").optional()
         .describe("At most 200 Unicode code points. kind=secret: required, one line the recipient sees before opening; never the secret itself. " +
-          "HTML create: checks the existing static document head title before publishing, not stored metadata or script changes; omit when no check is needed."),
+          "Other kinds: not stored; a page is named by its own <title>, a file by its filename. A different title is reported, never refused."),
       public: z.boolean().optional().describe("True selects the shared public namespace. Conflicting namespace refuses. Omit for existing defaults; false disallows namespace=public."),
       namespace: z.string().refine((value) => value === "" || NAMESPACES.test(value), "Use an empty string or a valid namespace")
         .optional().describe("Use public for the shared public namespace, or a custom namespace. Omit for existing defaults."),
       password: z.string().optional().describe("New reader password. Omit for no password. Send only the exact password requested, never a placeholder."),
-      ttlDays: z.union([z.number().positive(), z.string().min(1).max(32)]).optional(),
+      ttlDays: z.union([z.number().positive(), z.string().min(1).max(32)]).optional().describe("Days the publication stays. Omitted: the default."),
       ownerToken,
       requireAccount: z.boolean().optional().describe("True requires an authorized BrewPage account before publishing"),
       deliveryMode: z.enum(["path", "subdomain"]).optional(),
@@ -524,6 +581,8 @@ export function registerPublications(ctx: CompactContext): void {
       template: z.string().min(1).optional().describe("Template slug for an HTML copy"),
     },
     oauthScopes: ["publications:write", "page-data:read", "page-data:write", "domains:write"],
+    tolerate: ttlAlias,
+    fieldsFor: publishFields,
   }, async (args) => {
     if (args.kind === "secret") {
       const extra = Object.entries(args).find(([field, value]) => value !== undefined && !SECRET_FIELDS.includes(field));
@@ -535,31 +594,32 @@ export function registerPublications(ctx: CompactContext): void {
       return publishSecret(ctx, args);
     }
     const secretOnly = SECRET_ONLY.find((field) => args[field as keyof typeof args] !== undefined);
-    if (secretOnly) return ctx.refuse("publish", { why: `\`${secretOnly}\` is only for kind=secret.`, next: 'Use {"kind":"secret","title":"...","text":"..."} to share a password or key.' });
+    if (secretOnly) return ctx.refuse("publish", { why: `\`${secretOnly}\` is only for kind=secret.`, next: 'Use {"kind":"secret","title":"...","text":"..."} to share a password or key.',
+      code: "secret_only_field" });
     const requestedNamespace = args.namespace === "" ? undefined : args.namespace;
     if (args.public === true && requestedNamespace !== undefined && requestedNamespace !== "public" ||
       args.public === false && requestedNamespace === "public") {
       return ctx.refuse("publish", { why: "`public` conflicts with `namespace`.",
-        next: 'Use public:true with namespace omitted or "public", or public:false with namespace omitted or a custom namespace.' });
+        next: 'Use public:true with namespace omitted or "public", or public:false with namespace omitted or a custom namespace.', code: "public_namespace_conflict" });
     }
     const namespace = args.public === true ? "public" : requestedNamespace;
     const selectedKind = args.kind ?? "html";
-    const titled = checkTitle(selectedKind, args);
-    if ("why" in titled) return ctx.refuse("publish", titled);
-    const material = materialFor(selectedKind, args, "publish");
+    const material = materialFor(ctx, selectedKind, args, "publish");
     if ("why" in material) return ctx.refuse("publish", material);
     const { ttlDays, password, deliveryMode, tags, state, domain, linkName, ownerToken } = args;
     const lambda = args.lambda ?? undefined;
     if (domain !== undefined && (selectedKind !== "html" && selectedKind !== "site" ||
       selectedKind === "html" && args.format !== undefined && args.format.toLowerCase() !== "html" || Boolean(password))) {
-      return ctx.refuse("publish", { why: "`domain` requires an HTML-format page or site without a password.", next: `Use ${EXAMPLES.html} with the hostname as \`domain\`.` });
+      return ctx.refuse("publish", { why: "`domain` requires an HTML-format page or site without a password.", next: `Use ${EXAMPLES.html} with the hostname as \`domain\`.`,
+        code: "domain_needs_page" });
     }
     if (linkName !== undefined && (namespace !== "public" || !LINK_NAME_KINDS.includes(selectedKind))) {
       return ctx.refuse("publish", { why: "`linkName` needs a public page, site or file.",
-        next: "Add public:true to a page, site or file, or omit linkName to keep a random link." });
+        next: "Add public:true to a page, site or file, or omit linkName to keep a random link.", code: "link_name_needs_public" });
     }
     if (args.requireAccount === true && (ctx.authority !== "account" || ownerToken !== undefined)) {
-      return ctx.refuse("publish", { why: "`requireAccount` needs the account connection without an explicit owner token.", next: "Connect BrewPage in this client and pass requireAccount=true." });
+      return ctx.refuse("publish", { why: "`requireAccount` needs the account connection without an explicit owner token.", next: "Connect BrewPage in this client and pass requireAccount=true.",
+        code: "require_account_unsigned" });
     }
     const options = { namespace, ttlDays, password, deliveryMode, tags, state, domain, linkName, lambda };
     const selectedToken = ctx.authority === "unsigned" ? ctx.ownerToken(ownerToken) : undefined;
@@ -579,10 +639,10 @@ export function registerPublications(ctx: CompactContext): void {
         ? ctx.bridge("publish_file", { ...options, kind: "file", filename: source.filename }, { file: source.file })
         : ctx.raw(ctx.withQuery(path, query), { method: "POST", headers, body: fileForm(source.file, source.filename) }).then(responseRecord));
     } else {
-      answer = await attemptWrite(() => ctx.authority === "account" ? ctx.bridge("publish", { ...material, ...options })
+      answer = await attemptWrite(() => ctx.authority === "account" ? ctx.bridge("publish", { ...bridgeMaterial(material), ...options })
         : writeMaterial(ctx, "POST", material, path, headers, state, query, lambda));
     }
-    return receipt(ctx, "publish", selectedKind, answer, headers, state, domain, linkName, selectedToken?.fromEnv ?? false, lambda, titled.given);
+    return receipt(ctx, "publish", selectedKind, answer, headers, state, domain, linkName, selectedToken?.fromEnv ?? false, lambda, givenTitle(selectedKind, args));
   });
 
   ctx.register("list_publications", {
@@ -612,21 +672,25 @@ export function registerPublications(ctx: CompactContext): void {
     const scope = asked ?? (unsignedDefault ? "gallery" : "mine");
     if (scope === "gallery") {
       const unsupported = Object.entries(mineOnly).find(([, value]) => value !== undefined);
-      if (unsupported) return ctx.refuse("list gallery", { why: `\`${unsupported[0]}\` is for your own publications.`, next: 'Use {"scope":"gallery"} with optional q, page, size and sort.' });
+      if (unsupported) return ctx.refuse("list gallery", { why: `\`${unsupported[0]}\` is for your own publications.`, next: 'Use {"scope":"gallery"} with optional q, page, size and sort.',
+        code: "gallery_mine_field" });
       const path = ctx.withQuery(ctx.apiPath("gallery"), [["q", q], ["page", page ?? 1], ["size", size], ["sort", sort]]);
       return listAnswer(ctx, await ctx.api("GET", path), "gallery", undefined, unsignedDefault ? GALLERY_DEFAULT_NOTICE : undefined);
     }
     const unsupported = Object.entries({ page, size, sort }).find(([, value]) => value !== undefined);
-    if (unsupported) return ctx.refuse("list publications", { why: `\`${unsupported[0]}\` is for the public gallery.`, next: 'Use {"scope":"mine","limit":5} and the previous nextCursor when paging.' });
+    if (unsupported) return ctx.refuse("list publications", { why: `\`${unsupported[0]}\` is for the public gallery.`, next: 'Use {"scope":"mine","limit":5} and the previous nextCursor when paging.',
+      code: "mine_gallery_field" });
     if (ended !== undefined && kind !== undefined && kind !== "secret" || kind === "secret" && status !== undefined) {
-      return ctx.refuse("list publications", { why: "`ended` is for secrets and `status` for publications.", next: 'Use {"kind":"secret","ended":true} for ended secrets, or status without kind secret.' });
+      return ctx.refuse("list publications", { why: "`ended` is for secrets and `status` for publications.", next: 'Use {"kind":"secret","ended":true} for ended secrets, or status without kind secret.',
+        code: "ended_status_mixed" });
     }
     if (ctx.authority === "account") {
       const answer = await ctx.bridge("list_publications", { scope, kind, status, tag, q, expiring, cursor, limit, ended });
       return listAnswer(ctx, answer, "mine");
     }
     const token = ctx.ownerToken(ownerToken).token;
-    if (!token) return ctx.refuse("list publications", { why: "Owner authorization is required.", next: 'Pass ownerToken or connect your account to list your publications.' });
+    if (!token) return ctx.refuse("list publications", { why: "Owner authorization is required.", next: 'Pass ownerToken or connect your account to list your publications.',
+      reason: "owner_proof", code: "list_proof_needed" });
     const headers = { "X-Owner-Token": token };
     const secrets = { ended, q, tag, expiring, limit };
     // As the bridge: kind secret = one secrets group by its own cursor; else publications, plus the first secrets page when any exist.
@@ -666,12 +730,12 @@ function listAnswer(ctx: CompactContext, answer: ApiAnswer, scope: "mine" | "gal
 function registerRead(ctx: CompactContext): void {
   ctx.register("read_publication", {
     title: "Read a BrewPage publication", annotations: READ_ONLY,
-    description: "Read content, owner source, owner settings, statistics or server code for a publication. Content: anyone who can open it reads it with its link (plus password if asked); no owner token needed, and reading never needs publishing. Source, settings, stats and lambda need owner proof. Site content returns its manifest or named path. File content returns a download reference. KV without key lists keys. Continue long content with the returned offset. A secret ({\"kind\":\"secret\",\"id\":<ref>} or its manage link) returns its state, views and open times, never its content.",
+    description: "Read content, owner source, owner settings, statistics or server code for a publication. Content: anyone who can open it reads it with its link (plus password if asked); no owner token needed, and reading never needs publishing. Source, settings, stats and lambda need owner proof. Site content returns its manifest or named path. File content returns a download reference. KV without key lists keys. Continue long content with the returned offset. Outside this tool, a GET of the link with ?as=markdown returns an HTML page, a site page or a document (PDF, docx, xlsx, pptx, OpenDocument) as Markdown, except on a custom domain. A secret ({\"kind\":\"secret\",\"id\":<ref>} or its manage link) returns its state, views and open times, never its content.",
     inputSchema: {
       ...targetFields,
       link: readerLink,
       view: z.enum(["content", "source", "settings", "stats", "lambda"]).optional()
-        .describe("Default content. Visitor entries (Page data) are never in source: use read_page_data. HTML source, settings, stats and lambda are owner reads; lambda: server code of a page or site with switches, counters, usage and the newest runs with logs (get_guide topic=lambda before changing code)"),
+        .describe("Default content. Visitor entries (Page data) are never in source: use read_page_data. HTML source, settings, stats and lambda are owner reads; lambda: server code of a page or site with switches, counters, usage and the newest runs with logs and notices (delivery of its Telegram and email messages; get_guide topic=lambda before changing code)"),
       key, path: z.string().min(1).optional().describe("Relative site file path. Omit for the owner manifest"),
       password: z.string().optional().describe("Reader password when content is protected"),
       offset: z.number().int().min(0).optional().describe("Next character offset from a previous read; view lambda: the returned nextOffset of older runs"),
@@ -693,7 +757,7 @@ function registerRead(ctx: CompactContext): void {
         : await ctx.api("GET", ctx.apiPath("secrets", "owner", secret.ref), undefined, secret.headers);
       return secretItemAnswer(ctx, "read secret", answer);
     }
-    const manifest = view === "content" && args.path === undefined && (args.kind === "site" || manageUrl !== undefined);
+    const manifest = view === "content" && args.path === undefined && (!byLink && args.kind === "site" || manageUrl !== undefined);
     const selected = await selectLinkOrTarget(ctx, args, view !== "content" || manifest || manageUrl !== undefined ? "owner" : "reader", OWNER_VIEW_NEEDED);
     if ("miss" in selected) return readMiss(ctx, "read publication");
     if ("why" in selected) return ctx.refuse("read publication", selected);
@@ -719,7 +783,8 @@ function registerRead(ctx: CompactContext): void {
       tz: view !== "stats" ? tz : undefined,
       offset: view === "content" && kind === "file" ? offset : undefined,
     }).find(([, value]) => value !== undefined);
-    if (misplaced) return ctx.refuse("read publication", { why: `\`${misplaced[0]}\` is unavailable for ${kind} ${view}.`, next: "Use the target and view alone, then add an option supported by that view." });
+    if (misplaced) return ctx.refuse("read publication", { why: `\`${misplaced[0]}\` is unavailable for ${kind} ${view}.`, next: "Use the target and view alone, then add an option supported by that view.",
+      code: "view_option_unavailable" });
     const bridgeRead = (answer: ApiAnswer) => {
       if (view === "source") return readSource(ctx, answer, {}, offset);
       if (answer.ok && view === "content" && (kind === "html" || kind === "site" && path !== undefined)) {
@@ -738,10 +803,11 @@ function registerRead(ctx: CompactContext): void {
       return ctx.refuse("read publication", PASSWORD_ASK);
     }
     if (view === "source" && kind !== "html") {
-      return ctx.refuse("read publication", { why: "`source` is available for HTML publications.", next: "Use view=content for this publication." });
+      return ctx.refuse("read publication", { why: "`source` is available for HTML publications.", next: "Use view=content for this publication.", code: "source_html_only" });
     }
     if (view === "lambda") {
-      if (kind !== "html" && kind !== "site") return ctx.refuse("read publication", { why: "Server code exists only on HTML pages and sites.", next: "Use an html or site target. Unsure? get_guide topic=lambda." });
+      if (kind !== "html" && kind !== "site") return ctx.refuse("read publication", { why: "Server code exists only on HTML pages and sites.", next: "Use an html or site target. Unsure? get_guide topic=lambda.",
+        code: "lambda_page_only" });
       // With offset: one page of older runs (`.../lambda/runs`); without: the whole view with the newest runs.
       const answer = ctx.authority === "account" ? await ctx.bridge("read_publication", { ...target, view, offset })
         : await ctx.api("GET", offset === undefined ? ctx.apiPath(namespace, id, "lambda")
@@ -785,7 +851,7 @@ function registerRead(ctx: CompactContext): void {
     if (kind === "site" && (path !== undefined || siteEntry)) {
       const parts = path?.split("/") ?? [];
       if (parts.some((part) => !part || part === "." || part === ".." || part.includes("\\"))) {
-        return ctx.refuse("read site file", { why: "`path` is not a relative site file path.", next: 'Use a manifest path such as "assets/main.css".' });
+        return ctx.refuse("read site file", { why: "`path` is not a relative site file path.", next: 'Use a manifest path such as "assets/main.css".', code: "site_path_invalid" });
       }
       // An empty file path serves the site's entry file.
       const filePath = siteEntry ? `${ctx.apiPath(...base, "files")}/` : ctx.apiPath(...base, "files", ...parts);
@@ -847,11 +913,15 @@ const SOURCE_HAS_NO_ENTRIES = "Saved visitor entries (Page data) are never in so
 function registerUpdates(ctx: CompactContext): void {
   ctx.register("update_publication", {
     title: "Replace BrewPage publication content", annotations: DESTRUCTIVE,
-    description: "Replace an existing publication named by its link, its kind and target, or its private manageUrl; needs owner proof (connected owning account, ownerToken or manageUrl). A site update fully replaces its file bundle. File updates fetch a public HTTP(S) URL. KV writes one key. lambda without content or files changes only the server code. A missing publication is never created.",
+    description: "Replace an existing publication named by its link, its kind and target, or its private manageUrl; needs owner proof (connected owning account, ownerToken or manageUrl). A site update fully replaces its file bundle. File updates fetch a public HTTP(S) URL. KV writes one key. lambda without content or files changes only the server code. A missing publication is never created. To change only the title, use `publication_settings`.",
     inputSchema: { ...targetFields, ...materialFields,
       entry: materialFields.entry.describe("Required for sites. Keep the existing entryFile unless changing it."),
-      format: materialFields.format.describe("Omit to keep the saved format. Send html when replacing with HTML.") },
+      format: materialFields.format.describe("Omit to keep the saved format. Send html when replacing with HTML."),
+      state: materialFields.state.describe("Page data settings for HTML-format pages and sites: {} enables with defaults; " +
+        "{\"collections\":{\"answers\":{\"mode\":\"private\"}}} names lists (private or shared); signIn sets visitor sign-in; " +
+        "null disables on update. Read get_guide topic=page-data first") },
     oauthScopes: ["publications:write", "page-data:read", "page-data:write"],
+    fieldsFor: updateFields,
   }, async (args, cachedCall) => {
     if (args.link === undefined && selectSecret(ctx, args)) {
       return ctx.refuse("update publication", { why: "A secret's content can't be replaced.", next: "Change title, note or tags with publication_settings, or create a new secret." });
@@ -870,7 +940,7 @@ function registerUpdates(ctx: CompactContext): void {
         : ctx.api("PUT", ctx.apiPath(SEGMENTS[kind], namespace, id), { lambda, state }, headers));
       return receipt(ctx, "update", kind, answer, headers, state, undefined, undefined, false, lambda);
     }
-    const material = materialFor(kind, args, "update");
+    const material = materialFor(ctx, kind, args, "update");
     if ("why" in material) return ctx.refuse("update publication", material);
     if (material.kind === "site" && !cachedCall) {
       const { entry, files } = material;
@@ -905,7 +975,7 @@ function registerUpdates(ctx: CompactContext): void {
         ? ctx.bridge("update_file", { ...target, kind: "file", filename: source.filename }, { file: source.file })
         : ctx.raw(path, { method: "PUT", headers, body: fileForm(source.file, source.filename) }).then(responseRecord));
     } else {
-      answer = await attemptWrite(() => ctx.authority === "account" ? ctx.bridge("update_publication", { ...material, namespace, id, state, tags, lambda })
+      answer = await attemptWrite(() => ctx.authority === "account" ? ctx.bridge("update_publication", { ...bridgeMaterial(material), namespace, id, state, tags, lambda })
         : writeMaterial(ctx, "PUT", material, path, headers, state, [["tags", tags?.join(",")]], lambda));
     }
     return receipt(ctx, "update", kind, answer, headers, state, undefined, undefined, false, lambda);

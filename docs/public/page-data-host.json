@@ -64,6 +64,15 @@
         "schema": {
           "type": "string"
         }
+      },
+      "UserId": {
+        "description": "Id of a person in the user list",
+        "in": "path",
+        "name": "id",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/UserId"
+        }
       }
     },
     "responses": {
@@ -137,6 +146,26 @@
         },
         "description": "STATE_UNAVAILABLE: no Page data here (one answer for every such case)"
       },
+      "UserNotFound": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            }
+          }
+        },
+        "description": "STATE_NOT_FOUND: no such person in the list; STATE_UNAVAILABLE"
+      },
+      "UsersForbidden": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            }
+          }
+        },
+        "description": "STATE_OWNER_REQUIRED: not the page's owner signed in on this page; STATE_COOKIE_REQUIRED: get a visitor cookie first; STATE_CROSS_ORIGIN"
+      },
       "WriteForbidden": {
         "content": {
           "application/json": {
@@ -145,7 +174,7 @@
             }
           }
         },
-        "description": "STATE_COOKIE_REQUIRED: get a visitor cookie first; STATE_MODE_FORBIDDEN: only the page's owner writes this list; STATE_ACCOUNT_REQUIRED: only visitors signed in to BrewPage write this list; STATE_CROSS_ORIGIN"
+        "description": "STATE_COOKIE_REQUIRED: get a visitor cookie first; STATE_MODE_FORBIDDEN: only the page's owner writes this list; STATE_ACCOUNT_REQUIRED: only visitors signed in to BrewPage write this list; STATE_ROLE_REQUIRED: the person's role does not write this list; STATE_CROSS_ORIGIN"
       },
       "WriteLimited": {
         "content": {
@@ -230,6 +259,13 @@
             "description": "Guest entries and files moved to the account now",
             "minimum": 0,
             "type": "integer"
+          },
+          "role": {
+            "description": "Only on a page with visitor sign-in: the role, as in the ping",
+            "type": "string"
+          },
+          "user": {
+            "$ref": "#/components/schemas/SignedInUser"
           }
         },
         "required": [
@@ -255,6 +291,37 @@
         ],
         "type": "object"
       },
+      "AddUsers": {
+        "additionalProperties": false,
+        "properties": {
+          "users": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "email": {
+                  "description": "Email of the person; somebody already in the list is updated",
+                  "type": "string"
+                },
+                "grants": {
+                  "$ref": "#/components/schemas/GrantsRequest",
+                  "description": "Absent = no change for somebody already in the list; {} = no role"
+                }
+              },
+              "required": [
+                "email"
+              ],
+              "type": "object"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "users"
+        ],
+        "type": "object"
+      },
       "Entry": {
         "properties": {
           "createdAt": {
@@ -274,6 +341,17 @@
           "updatedAt": {
             "format": "date-time",
             "type": "string"
+          },
+          "user": {
+            "description": "Only in an owner's scope=all listing on a page with visitor sign-in; the person who saved the entry, null when nobody signed in on this page saved it, or once that person disconnects or is removed",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UserId"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "value": {
             "description": "The saved JSON value, byte for byte"
@@ -360,12 +438,26 @@
               "STATE_FILE_TOO_LARGE",
               "STATE_FILE_REFUSED",
               "STATE_REFUSED",
+              "STATE_SIGN_IN_REFUSED",
+              "STATE_CONSENT_REQUIRED",
+              "STATE_ROLE_REQUIRED",
+              "STATE_PROFILE_REQUIRED",
+              "STATE_USERS_FULL",
+              "STATE_USERS_EXIST",
               "LAMBDA_FAILED",
               "LAMBDA_TIMEOUT"
             ],
             "type": "string"
           },
           "error": {
+            "type": "string"
+          },
+          "limit": {
+            "description": "With STATE_QUOTA when this visitor, not the page, is full: the page setting (state) that was reached; absent when the page is full, for files and for a limit set on one list",
+            "enum": [
+              "maxDocsPerVisitor",
+              "maxBytesPerVisitor"
+            ],
             "type": "string"
           },
           "maxBytes": {
@@ -453,6 +545,32 @@
         ],
         "type": "object"
       },
+      "Grants": {
+        "description": "What the page's owner gave a person",
+        "properties": {
+          "role": {
+            "description": "Absent = no role",
+            "maxLength": 40,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "GrantsRequest": {
+        "additionalProperties": false,
+        "description": "What to give a person; {} = no role",
+        "properties": {
+          "role": {
+            "description": "Role: 1 to 40 characters, no control characters, not owner, user or visitor; null = no role",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "OwnerSession": {
         "properties": {
           "expiresIn": {
@@ -469,6 +587,118 @@
         "required": [
           "role",
           "expiresIn"
+        ],
+        "type": "object"
+      },
+      "PageUser": {
+        "description": "One person of the page's user list, as its owner sees them; names are untrusted text",
+        "properties": {
+          "addedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "email": {
+            "description": "Email the person shared, else the one the owner added; absent = neither",
+            "type": "string"
+          },
+          "firstName": {
+            "description": "Absent = not shared",
+            "type": "string"
+          },
+          "firstSignInAt": {
+            "description": "null = has not signed in yet, or disconnected while blocked",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "grants": {
+            "$ref": "#/components/schemas/Grants"
+          },
+          "id": {
+            "$ref": "#/components/schemas/UserId"
+          },
+          "lastName": {
+            "description": "Absent = not shared",
+            "type": "string"
+          },
+          "lastSignInAt": {
+            "description": "null = has not signed in yet, or disconnected while blocked",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "nickname": {
+            "description": "Name the person goes by here; null = has not signed in yet, or disconnected while blocked",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "nicknameAuto": {
+            "description": "True when the nickname is a random one",
+            "type": "boolean"
+          },
+          "owner": {
+            "description": "Present only on the page's owner",
+            "enum": [
+              true
+            ],
+            "type": "boolean"
+          },
+          "status": {
+            "description": "invited: has not signed in yet; active: signed in; blocked: cannot sign in",
+            "enum": [
+              "invited",
+              "active",
+              "blocked"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "nickname",
+          "nicknameAuto",
+          "grants",
+          "status",
+          "addedAt",
+          "firstSignInAt",
+          "lastSignInAt"
+        ],
+        "type": "object"
+      },
+      "PageUsers": {
+        "properties": {
+          "items": {
+            "description": "Up to 50 people, newest first; the first page starts with the owner if the search finds them",
+            "items": {
+              "$ref": "#/components/schemas/PageUser"
+            },
+            "type": "array"
+          },
+          "next": {
+            "description": "cursor of the next page; null on the last",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "roles": {
+            "description": "First page only; the roles people of this list have",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "next"
         ],
         "type": "object"
       },
@@ -507,15 +737,18 @@
             "type": "string"
           },
           "role": {
-            "description": "owner with an open owner session or on a demo template's own address, else visitor",
-            "enum": [
-              "owner",
-              "visitor"
-            ],
+            "description": "owner with an open owner session or on a demo template's own address, else visitor. On a page with visitor sign-in the page's owner is owner once signed in, any other signed-in person has the role the owner gave, or user without one",
             "type": "string"
           },
           "saved": {
             "description": "With identity; this visitor holds an entry or file on this page",
+            "type": "boolean"
+          },
+          "signIn": {
+            "description": "Present only on a page with visitor sign-in",
+            "enum": [
+              true
+            ],
             "type": "boolean"
           },
           "statsEvery": {
@@ -526,6 +759,17 @@
           "storageMaxBytes": {
             "description": "Largest entry value in bytes",
             "type": "integer"
+          },
+          "user": {
+            "description": "Present only on a page with visitor sign-in; null while nobody is signed in",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SignedInUser"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "v": {
             "description": "API version",
@@ -551,6 +795,47 @@
       "PublicId": {
         "pattern": "^[A-Za-z0-9_-]{22}$",
         "type": "string"
+      },
+      "SignedInUser": {
+        "description": "The signed-in person of a page with visitor sign-in; names are untrusted text",
+        "properties": {
+          "email": {
+            "description": "Email the person shared with this page or the owner added; absent = neither",
+            "type": "string"
+          },
+          "firstName": {
+            "description": "Absent = not shared",
+            "type": "string"
+          },
+          "grants": {
+            "$ref": "#/components/schemas/Grants"
+          },
+          "id": {
+            "$ref": "#/components/schemas/UserId"
+          },
+          "lastName": {
+            "description": "Absent = not shared",
+            "type": "string"
+          },
+          "nickname": {
+            "description": "Name the person goes by on this page",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "nicknameAuto": {
+            "description": "True when the nickname is a random one",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "nickname",
+          "nicknameAuto",
+          "grants"
+        ],
+        "type": "object"
       },
       "Totals": {
         "properties": {
@@ -588,6 +873,53 @@
         "required": [
           "count",
           "scope"
+        ],
+        "type": "object"
+      },
+      "UserChange": {
+        "additionalProperties": false,
+        "minProperties": 1,
+        "properties": {
+          "blocked": {
+            "description": "true: the person cannot sign in; false: can again, one who disconnected while blocked becomes an invitation or leaves the list; absent = no change",
+            "type": "boolean"
+          },
+          "grants": {
+            "$ref": "#/components/schemas/GrantsRequest",
+            "description": "Replaces what the person has, {} clears it; absent = no change"
+          }
+        },
+        "type": "object"
+      },
+      "UserId": {
+        "description": "Id of a person in the page's user list",
+        "pattern": "^u_[0-9a-f]{16}$",
+        "type": "string"
+      },
+      "UsersAdded": {
+        "properties": {
+          "added": {
+            "description": "People added",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "items": {
+            "description": "The people named in the request, as they are now",
+            "items": {
+              "$ref": "#/components/schemas/PageUser"
+            },
+            "type": "array"
+          },
+          "updated": {
+            "description": "People who were in the list already",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "added",
+          "updated",
+          "items"
         ],
         "type": "object"
       },
@@ -655,7 +987,7 @@
     "summary": "What a published page's own script calls to save and read visitor entries and files.",
     "termsOfService": "https://brewpage.app/terms",
     "title": "BrewPage Page data host API",
-    "version": "2.130.0"
+    "version": "2.147.9"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -776,7 +1108,7 @@
     },
     "/_bp/state/v1": {
       "get": {
-        "description": "Whether this browser holds a visitor cookie, the entry size cap, the caller's role and the totals refresh interval.",
+        "description": "Whether this browser holds a visitor cookie, the entry size cap, the caller's role and the totals refresh interval. On a page with visitor sign-in also signIn and user, the signed-in person.",
         "operationId": "ping",
         "parameters": [
           {
@@ -920,7 +1252,7 @@
         ]
       },
       "post": {
-        "description": "No body. Exchanges the one-time code from #bp-account= (valid 60 seconds) in the browser that started the sign-in; from then on this browser saves and reads as the signed-in visitor on this page. Guest entries move to the account unless both hold an entry under the same list and key: then claim says so and nothing moves until POST /_bp/state/v1/_account/claim. Any other browser, a used or expired code is refused and the code is spent.",
+        "description": "No body. Exchanges the one-time code from #bp-account= (valid 60 seconds) in the browser that started the sign-in; from then on this browser saves and reads as the signed-in visitor on this page. Guest entries move to the account unless both hold an entry under the same list and key: then claim says so and nothing moves until POST /_bp/state/v1/_account/claim. Any other browser, a used or expired code is refused and the code is spent. On a page with visitor sign-in the answer also carries role and user.",
         "operationId": "completeAccountSignIn",
         "parameters": [
           {
@@ -958,7 +1290,7 @@
                 }
               }
             },
-            "description": "STATE_ACCOUNT_REQUIRED: missing, used or expired code, or another browser; STATE_CROSS_ORIGIN"
+            "description": "STATE_ACCOUNT_REQUIRED: missing, used or expired code, or another browser; STATE_SIGN_IN_REFUSED: the page's author has not given this person access, show message; STATE_CONSENT_REQUIRED: the page needs something this person did not agree to share, start the sign-in again; STATE_CROSS_ORIGIN"
           },
           "404": {
             "$ref": "#/components/responses/Unavailable"
@@ -1179,9 +1511,270 @@
         ]
       }
     },
+    "/_bp/state/v1/_users": {
+      "get": {
+        "description": "For the page's owner signed in on this page with visitor sign-in; anyone else, an owner session alone and X-BP-View: visitor get 403 STATE_OWNER_REQUIRED. The first page starts with the owner, then come up to 50 people per page, newest first.",
+        "operationId": "listUsers",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/StateHeader"
+          },
+          {
+            "description": "Text to find in nicknames, names, emails, roles and ids",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only people with this role; user = people without a role, owner = the owner",
+            "in": "query",
+            "name": "role",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The next value of the previous page",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageUsers"
+                }
+              }
+            },
+            "description": "One page of people"
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "403": {
+            "$ref": "#/components/responses/UsersForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Off"
+          }
+        },
+        "security": [
+          {
+            "VisitorCookie": []
+          }
+        ],
+        "summary": "List the people of this page",
+        "tags": [
+          "Page data"
+        ]
+      },
+      "post": {
+        "description": "For the signed-in owner, as in GET. An added person is invited until the first sign-in with this email; BrewPage sends them no email. One mistake in the list and nobody is added.",
+        "operationId": "addUsers",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/StateHeader"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddUsers"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsersAdded"
+                }
+              }
+            },
+            "description": "The people of the request, as they are now"
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "403": {
+            "$ref": "#/components/responses/UsersForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "STATE_USERS_FULL: the list holds 10,000 people"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "STATE_TOO_LARGE: the body is larger than 64 KB"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Off"
+          }
+        },
+        "security": [
+          {
+            "VisitorCookie": []
+          }
+        ],
+        "summary": "Add people to this page or change them by email",
+        "tags": [
+          "Page data"
+        ]
+      }
+    },
+    "/_bp/state/v1/_users/{id}": {
+      "delete": {
+        "description": "For the signed-in owner, as in GET /_bp/state/v1/_users. The owner can't be deleted.",
+        "operationId": "deleteUser",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/StateHeader"
+          },
+          {
+            "$ref": "#/components/parameters/UserId"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted from the list"
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "403": {
+            "$ref": "#/components/responses/UsersForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/UserNotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Off"
+          }
+        },
+        "security": [
+          {
+            "VisitorCookie": []
+          }
+        ],
+        "summary": "Delete a person from this page",
+        "tags": [
+          "Page data"
+        ]
+      },
+      "patch": {
+        "description": "For the signed-in owner, as in GET /_bp/state/v1/_users. A blocked person stops being signed in on this page at once and cannot sign in again. The owner can't be changed; somebody who has not signed in yet can't be blocked, delete the invitation instead. Unblocking somebody who disconnected while blocked turns them back into an invitation if the owner had added their email, else this answer is the last one that shows them.",
+        "operationId": "changeUser",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/StateHeader"
+          },
+          {
+            "$ref": "#/components/parameters/UserId"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageUser"
+                }
+              }
+            },
+            "description": "The person as they are now"
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "403": {
+            "$ref": "#/components/responses/UsersForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/UserNotFound"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "STATE_TOO_LARGE: the body is larger than 64 KB"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Off"
+          }
+        },
+        "security": [
+          {
+            "VisitorCookie": []
+          }
+        ],
+        "summary": "Change a person's role or block them",
+        "tags": [
+          "Page data"
+        ]
+      }
+    },
     "/_bp/state/v1/{col}": {
       "get": {
-        "description": "A private list returns the caller's own entries, a shared list everyone's, an author-only list the owner's entries. With scope=all an owner session returns every entry, each with its visitor alias.",
+        "description": "A private list returns the caller's own entries, a shared list everyone's, an author-only list the owner's entries. A list whose read setting names roles returns everyone's entries to those people and to the page's owner, and only their own to anyone else. With scope=all the owner, by an owner session or signed in on the page's own address, gets every entry, each with its visitor alias and, on a page with visitor sign-in, the id of the person who saved it.",
         "operationId": "listEntries",
         "parameters": [
           {
@@ -1229,7 +1822,7 @@
             }
           },
           {
-            "description": "all = every entry of the list for an owner session; anyone else gets the plain list",
+            "description": "all = every entry of the list for the owner; anyone else gets the plain list",
             "in": "query",
             "name": "scope",
             "required": false,
@@ -1363,7 +1956,7 @@
                 }
               }
             },
-            "description": "STATE_FILE_TOO_LARGE (maxBytes = the largest file this page takes); STATE_QUOTA: no room left on this page"
+            "description": "STATE_FILE_TOO_LARGE (maxBytes = the largest file this page takes); STATE_QUOTA: no room left on this page, or this visitor has uploaded as much as one visitor can here (the message says which)"
           },
           "415": {
             "content": {
@@ -1405,7 +1998,7 @@
     },
     "/_bp/state/v1/{col}/_files/{id}": {
       "delete": {
-        "description": "The uploader deletes own files, an owner session any file of the list. Needs the visitor cookie.",
+        "description": "The uploader deletes own files; the owner, by an owner session or signed in on the page's own address, any file of the list. Needs the visitor cookie or an owner session.",
         "operationId": "deleteFile",
         "parameters": [
           {
@@ -1450,8 +2043,7 @@
             "VisitorCookie": []
           },
           {
-            "OwnerSession": [],
-            "VisitorCookie": []
+            "OwnerSession": []
           }
         ],
         "summary": "Delete one file",
@@ -1460,7 +2052,7 @@
         ]
       },
       "get": {
-        "description": "The stored bytes, usable as an img or link address on the page (no X-BP-State needed; Sec-Fetch-Site absent, same-origin or none). The uploader reads own files, everyone reads files of a shared list, an owner session reads all. Images and PDF open inline, other types download.",
+        "description": "The stored bytes, usable as an img or link address on the page (no X-BP-State needed; Sec-Fetch-Site absent, same-origin or none). The uploader reads own files, everyone reads files of a shared list, or only the roles its read setting names; the owner, by an owner session or signed in on the page's own address, reads all. Images and PDF open inline, other types download.",
         "operationId": "readFile",
         "parameters": [
           {
@@ -1492,7 +2084,7 @@
             "description": "The file",
             "headers": {
               "Cache-Control": {
-                "description": "private, max-age=3600 on a shared list, else private, no-store",
+                "description": "private, max-age=3600 on a shared list without a read setting, else private, no-store",
                 "schema": {
                   "type": "string"
                 }
@@ -1547,7 +2139,7 @@
     },
     "/_bp/state/v1/{col}/_id/{id}": {
       "delete": {
-        "description": "Owner session only; the id comes from a scope=all listing. The personal _storage list is never reachable.",
+        "description": "For the owner, by an owner session or signed in on the page's own address; the id comes from a scope=all listing. The personal _storage list is never reachable.",
         "operationId": "deleteEntryById",
         "parameters": [
           {
@@ -1581,7 +2173,7 @@
                 }
               }
             },
-            "description": "STATE_OWNER_REQUIRED: no owner session, or the _storage list; STATE_CROSS_ORIGIN"
+            "description": "STATE_OWNER_REQUIRED: not the owner here, or the _storage list; STATE_CROSS_ORIGIN"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
@@ -1596,6 +2188,9 @@
         "security": [
           {
             "OwnerSession": []
+          },
+          {
+            "VisitorCookie": []
           }
         ],
         "summary": "Delete any entry by its id (owner)",
@@ -1606,7 +2201,7 @@
     },
     "/_bp/state/v1/{col}/_stats": {
       "get": {
-        "description": "A declared list counts every entry (scope all), refreshed within a few seconds; any other list counts the caller's own (scope own). Re-read it every statsEvery seconds of the ping for live totals.",
+        "description": "A declared list counts every entry (scope all), refreshed within a few seconds; any other list, and a list whose read setting does not name the caller's role, counts the caller's own (scope own). The page's owner counts as named in every read setting. Re-read it every statsEvery seconds of the ping for live totals.",
         "operationId": "readTotals",
         "parameters": [
           {
@@ -1710,7 +2305,7 @@
         ]
       },
       "get": {
-        "description": "The caller's own entry; on an author-only list the owner's entry.",
+        "description": "The caller's own entry; on an author-only list the owner's entry, for the roles its read setting names if it has one.",
         "operationId": "readEntry",
         "parameters": [
           {
@@ -1789,6 +2384,15 @@
             }
           },
           {
+            "description": "Only * - save only when the caller has nothing under this key yet, else 409; never together with If-Match",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "$ref": "#/components/parameters/Turnstile"
           }
         ],
@@ -1849,7 +2453,7 @@
                 }
               }
             },
-            "description": "STATE_TOO_LARGE: larger than storageMaxBytes; STATE_QUOTA: no room left on this page"
+            "description": "STATE_TOO_LARGE: larger than storageMaxBytes; STATE_QUOTA: no room left on this page, or this visitor has saved as much as one visitor can here (the message says which)"
           },
           "422": {
             "content": {

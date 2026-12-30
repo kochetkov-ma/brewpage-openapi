@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import { OWNER_KEY_HELP } from "../src/compact/guidance.js";
 import { DOMAIN_PROBLEMS, DOMAIN_STATUSES } from "../src/guides/custom-domain.js";
 import { PAGE_DATA_CALLS, PAGE_DATA_GUIDE } from "../src/guides/page-data.js";
 import { TEMPLATES_GUIDE } from "../src/guides/templates.js";
@@ -26,6 +27,9 @@ const RETIRED_TOOLS: Record<string, [string, string]> = {
   set_visibility: ["set_publication", "same arguments"], set_badge: ["set_publication", "`hidden` is now `badgeHidden`"],
   set_title: ["set_publication", "same arguments"], update_hosting: ["set_publication", "same arguments"],
 };
+/** JSON form: an absent field and an undefined one read the same. */
+const json = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
+
 /** Answer text as the server ends it for a call by `tool`: an old name adds its note as the last line. */
 function noted(tool: string, text: string): string {
   const retired = RETIRED_TOOLS[tool];
@@ -65,7 +69,7 @@ const DOMAIN_ITEM = {
 };
 const DOMAIN_READ_STATUS = "read the status with list_domains (same type, namespace and id, or hostname)";
 const DOMAIN_NEXT_CREATE = "Next: give the user exactly these DNS records to create at their DNS provider (`host` is the name DNS panels ask for). " +
-  "MX/mail records stay; an A, AAAA or CNAME record at the same name is replaced. When the user says the records exist, call check_domain once, then " +
+  "MX/mail records stay, but when the root domain itself is connected, an MX record that points to it first moves to another name with the old address, or mail stops; an A, AAAA or CNAME record at the same name is replaced. When the user says the records exist, call check_domain once, then " +
   `${DOMAIN_READ_STATUS} until it is active: BrewPage checks on its own (first full check about 15 minutes after adding), ` +
   "usually live within 30 minutes, HTTPS is automatic. Call check_domain again only after a DNS change.";
 const DOMAIN_PROVIDER_TEXT = "Any registrar or DNS host works; if the user is buying a domain, Cloudflare and Porkbun are the quickest to set up.";
@@ -908,7 +912,7 @@ for (const scenario of [
   });
 }
 
-const SIGN_IN_HINT = "Optional: sign in free (Google or any email) at https://account.brewpage.app to never lose your pages or tokens and to mint tokens that never expire. Not needed to publish.";
+const SIGN_IN_HINT = "Optional: sign in free (Google, GitHub, Telegram or email) at https://account.brewpage.app to never lose your pages or tokens and to mint tokens that never expire. Not needed to publish.";
 for (const scenario of [
   { label: "minted html token", tool: "publish_html", env: {}, args: { content: "x" }, token: "fixture-owner", hint: [SIGN_IN_HINT] },
   { label: "minted site token", tool: "publish_site", env: {}, args: { entryContent: "x" }, token: "fixture-owner", hint: [SIGN_IN_HINT] },
@@ -1219,7 +1223,8 @@ for (const scenario of [
 
 const NO_ANSWER_HEADERS: Record<string, string> = {};
 const BADGE_REFUSAL_MESSAGE = "Publishing refused: hiding, removing or changing the BrewPage badge is not allowed. " +
-  "Remove the CSS or script that targets the badge and publish again. Signed in, you can turn the badge off on up to 5 publications.";
+  "Remove the code that hides the badge, then publish again; the same content will be refused again. " +
+  "To hide the badge, publish without that code first, then turn the badge off for that publication with a free profile (up to 5): https://brewpage.app/help#hide-badge";
 const BADGE_TAMPERING = { status: 403, error: "Forbidden", message: BADGE_REFUSAL_MESSAGE,
   result: { action: "unavailable", code: "failed", reason: BADGE_REFUSAL_MESSAGE }, code: "BADGE_TAMPERING" };
 const BADGE_LIMIT_MESSAGE = "Badge hidden on 5 of 5 publications. Show it on one of them first.";
@@ -1228,6 +1233,8 @@ const BADGE_HIDDEN_LIMIT = { status: 409, error: "Conflict", message: BADGE_LIMI
 const NOT_PUBLIC = { status: 409, error: "Conflict", message: "Only a public publication can be made private.", code: "NOT_PUBLIC" };
 const ROTATE_LIMITED = { status: 429, error: "Too Many Requests", message: "Try again later.", code: "ROTATE_LIMITED", retryAfterSeconds: 3600 };
 const WRONG_OWNER = { status: 403, error: "Forbidden", message: "Owner authorization failed", code: "OWNER_AUTHORIZATION_FAILED" };
+const WRONG_OWNER_NEW = { ...WRONG_OWNER, message: `Not the owner: this X-Owner-Token did not create it. ${OWNER_KEY_HELP}` };
+const WRONG_OWNER_SHOWN = { ...WRONG_OWNER, message: "Not the owner: this ownerToken did not create it. Send ownerToken (from the create answer)." };
 const WRONG_OWNER_HINT = "\nNext: Wrong owner token for this publication. Use ownerToken from create.";
 
 for (const scenario of [
@@ -1235,6 +1242,10 @@ for (const scenario of [
     prefix: "Failed to set badge (409): ", tail: `\n${defaultNext(409)}` },
   { tool: "set_badge", args: { ...OWNER_PUBLICATION, hidden: true }, response: WRONG_OWNER, headers: NO_ANSWER_HEADERS,
     prefix: "Failed to set badge (403): ", tail: WRONG_OWNER_HINT },
+  { tool: "set_badge", args: { ...OWNER_PUBLICATION, hidden: true }, response: WRONG_OWNER_NEW, shown: WRONG_OWNER_SHOWN, headers: NO_ANSWER_HEADERS,
+    prefix: "Failed to set badge (403): ", tail: WRONG_OWNER_HINT },
+  { tool: "make_private", args: OWNER_PUBLICATION, response: WRONG_OWNER_NEW, shown: WRONG_OWNER_SHOWN, headers: NO_ANSWER_HEADERS,
+    prefix: "Failed to make private (403): ", tail: WRONG_OWNER_HINT },
   { tool: "make_private", args: { ...OWNER_PUBLICATION, namespace: "my-ns" }, response: NOT_PUBLIC, headers: NO_ANSWER_HEADERS,
     prefix: "Failed to make private (409): ", tail: `\n${defaultNext(409)}` },
   { tool: "make_private", args: OWNER_PUBLICATION, response: ROTATE_LIMITED, headers: { "Retry-After": "3600" },
@@ -1246,7 +1257,7 @@ for (const scenario of [
   { tool: "update_html", args: { namespace: "public", id: "aBcDeFgHiJ", ownerToken: "fixture-owner", content: "<style>.bp-badge{display:none}</style>" },
     response: BADGE_TAMPERING, headers: NO_ANSWER_HEADERS, prefix: "Failed to update HTML (403): ", tail: `\n${defaultNext(403)}` },
 ]) {
-  test(`${scenario.tool} relays ${scenario.response.status} ${scenario.response.code} verbatim`, { timeout: 10_000 }, async (t) => {
+  test(`${scenario.tool} relays ${scenario.response.status} ${scenario.response.code} ${scenario.shown ? "without the management link it does not take" : "verbatim"}`, { timeout: 10_000 }, async (t) => {
     // GIVEN a refusal from the API.
     const f = await fixture(t);
     f.respond(scenario.response.status, scenario.response, scenario.headers);
@@ -1254,7 +1265,7 @@ for (const scenario of [
     const result = await f.call(scenario.tool, scenario.args);
     // THEN the server answer is verbatim, with Retry-After or the wrong-token hint only where they apply, and no retry.
     assert.deepEqual({ isError: result.isError, text: result.content[0].text, requests: f.requests.length },
-      { isError: true, text: noted(scenario.tool, `${scenario.prefix}${JSON.stringify(scenario.response)}${scenario.tail}`), requests: 1 }, "refusal relay is exact");
+      { isError: true, text: noted(scenario.tool, `${scenario.prefix}${JSON.stringify(scenario.shown ?? scenario.response)}${scenario.tail}`), requests: 1 }, "refusal relay is exact");
   });
 }
 
@@ -1323,13 +1334,14 @@ for (const scenario of [
   { tool: "update_json", operation: "update JSON", args: { json: { a: 1 } }, segment: "json", hint: "\nNext: Use the publish_json tool to publish a new copy." },
   { tool: "set_kv", operation: "set KV", args: { key: "k", value: "v" }, segment: "kv", hint: "\nNext: Use the publish_kv tool to publish a new copy." },
   { tool: "delete_resource", operation: "delete", args: { type: "html" }, segment: "html", hint: `\n${defaultNext(404)}` },
-].map((row) => ({ ...row, body: goneBody(row.segment) as Record<string, unknown> })).concat([
+// A gone publication is a guided answer (nothing other arguments can open); a wrong type stays a tool error the call can fix.
+].map((row) => ({ ...row, body: goneBody(row.segment) as Record<string, unknown>, outcome: { done: false } as Record<string, unknown> })).concat([
   { tool: "update_html", operation: "update HTML", args: { content: "x" }, segment: "html",
     body: wrongTypeBody("PUT", "json", "/api/json/public/aBcDeFgHiJ"),
-    hint: "\nNext: Wrong type for this id: repeat the write at resourceUrl (https://brewpage.app/api/json/public/aBcDeFgHiJ)." },
+    hint: "\nNext: Wrong type for this id: repeat the write at resourceUrl (https://brewpage.app/api/json/public/aBcDeFgHiJ).", outcome: { isError: true } },
   { tool: "delete_resource", operation: "delete", args: { type: "html" }, segment: "html",
     body: wrongTypeBody("DELETE", "kv", "/api/kv/public/aBcDeFgHiJ"),
-    hint: "\nNext: Wrong type for this id: repeat the write at resourceUrl (https://brewpage.app/api/kv/public/aBcDeFgHiJ)." },
+    hint: "\nNext: Wrong type for this id: repeat the write at resourceUrl (https://brewpage.app/api/kv/public/aBcDeFgHiJ).", outcome: { isError: true } },
 ])) {
   test(`${scenario.tool} 404 ${scenario.body.code ?? "gone"} of ${scenario.operation} relays the server answer plus its hint`, { timeout: 10_000 }, async (t) => {
     // GIVEN a deleted or expired publication.
@@ -1338,8 +1350,8 @@ for (const scenario of [
     // WHEN its owner writes to it.
     const result = await f.call(scenario.tool, { namespace: "public", id: "aBcDeFgHiJ", ownerToken: "fixture-owner", ...scenario.args });
     // THEN body relayed verbatim; wrong type names resourceUrl, else an update names its publish tool; no retry.
-    assert.deepEqual({ isError: result.isError, text: result.content[0].text, requests: f.requests.length }, {
-      isError: true, requests: 1,
+    assert.deepEqual(json({ isError: result.isError, done: result.structuredContent?.done, text: result.content[0].text, requests: f.requests.length }), {
+      ...scenario.outcome, requests: 1,
       text: noted(scenario.tool, `Failed to ${scenario.operation} (404): ${JSON.stringify(scenario.body)}${scenario.hint}`),
     }, "404 relay and publish-tool hint are exact");
   });
@@ -1514,7 +1526,7 @@ const DOMAIN_REFUSALS: DomainRefusal[] = [
     tail: "\nThis profile cannot add custom domains: tell the user; repeating the call does not help." },
   { ...SET_REFUSAL, response: DOMAIN_CODE(409, "DOMAIN_SUSPENDED"), prefix: "Failed to set domain (409): ", tail: `\n${DOMAIN_SUSPENDED_TEXT}` },
   { ...SET_REFUSAL, response: DOMAIN_CODE(404, "PUBLICATION_UNAVAILABLE"), prefix: "Failed to set domain (404): ",
-    tail: "\nThe publication is missing or expired (outside public a wrong token answers the same): check type, namespace, id and the token." },
+    tail: "\nThe publication is missing or expired (outside public a wrong token answers the same): check type, namespace, id and the token.", outcome: { done: false } },
   { ...SET_REFUSAL, response: DOMAIN_CODE(404, "FEATURE_DISABLED"), prefix: "Failed to set domain (404): ", tail: "\nTemporary: tell the user and try again later." },
   { ...SET_REFUSAL, response: DOMAIN_CODE(503, "DOMAIN_INTAKE_PAUSED"), prefix: "Failed to set domain (503): ", tail: "\nTemporary: tell the user and try again later." },
   { ...SET_REFUSAL, response: DOMAIN_CODE(503, "HOSTING_CREATION_PAUSED"), headers: { "Retry-After": "1" }, prefix: "Failed to set domain (503): ",
@@ -1526,9 +1538,9 @@ const DOMAIN_REFUSALS: DomainRefusal[] = [
   { tool: "list_domains", args: { ownerToken: "fixture-owner" }, response: ADMIN_TOKEN_REQUIRED, headers: NO_HEADERS, prefix: "Failed to list domains (403): ",
     tail: "\nThis call needs an admin profile token. With a publish-scope profile token or an owner token added to the profile, pass type, namespace and id." },
   { tool: "list_domains", args: DOMAIN_BY_PUBLICATION, response: DOMAIN_NOT_FOUND, headers: NO_HEADERS, prefix: "Failed to read domain (404): ",
-    tail: "\nNo custom domain there: list_domains shows the profile's custom domains; set_domain connects one." },
+    tail: "\nNo custom domain there: list_domains shows the profile's custom domains; set_domain connects one.", outcome: { done: false } },
   { tool: "remove_domain", args: DOMAIN_BY_HOSTNAME, response: DOMAIN_NOT_FOUND, headers: NO_HEADERS, prefix: "Failed to remove domain (404): ",
-    tail: "\nNo custom domain there: list_domains shows the profile's custom domains; set_domain connects one." },
+    tail: "\nNo custom domain there: list_domains shows the profile's custom domains; set_domain connects one.", outcome: { done: false } },
 // The hint of a row is its `Next:` line; a row without one gets the line of its status.
 ].map((row) => ({ ...row, tail: row.tail.includes("\n") ? row.tail.replace("\n", "\nNext: ") : `${row.tail}\n${defaultNext(row.response.status)}` }));
 
@@ -1542,8 +1554,10 @@ for (const scenario of DOMAIN_REFUSALS) {
     // WHEN the domain tool runs.
     const result = await f.call(scenario.tool, scenario.args);
     // THEN the server answer is verbatim, followed by Retry-After and the hint for that code.
-    assert.deepEqual({ isError: result.isError, text: result.content[0].text, requests: f.requests.length },
-      { isError: true, text: `${scenario.prefix}${JSON.stringify(scenario.response)}${scenario.tail}`, requests: 1 }, "domain refusal mapping is exact");
+    // A 404 of a missing publication or domain is guided; every other refusal stays a tool error.
+    assert.deepEqual(json({ isError: result.isError, done: result.structuredContent?.done, text: result.content[0].text, requests: f.requests.length }),
+      { ...((scenario as { outcome?: object }).outcome ?? { isError: true }), text: `${scenario.prefix}${JSON.stringify(scenario.response)}${scenario.tail}`, requests: 1 },
+      "domain refusal mapping is exact");
   });
 }
 
@@ -1578,11 +1592,14 @@ const AMBIGUOUS_NOTICE = { code: "domain-profile-ambiguous",
   message: "Custom domain not set: this token is in several profiles. Set the domain with a profile token of the profile that should hold it." };
 const NOT_ELIGIBLE_NOTICE = { code: "domain-not-eligible", message: "Custom domain not set: not available with a password. Remove the password to use a custom domain." };
 const NOT_REGISTERED_NOTICE = { code: "domain-not-registered", message: "Custom domain not set: example.com isn't registered yet. " +
-  "Buy it from a domain registrar first, then set it with PUT /api/publications/html/public/aBcDeFgHiJ/domain." };
+  "Use a free option: a brewpage.app link name for a public page in your profile. Or buy the domain from a registrar first, " +
+  "then set it with PUT /api/publications/html/public/aBcDeFgHiJ/domain. Just bought it? Try again in a few minutes." };
 const NOT_REGISTERED_NEXT = "The domain is not registered yet: ask the user to buy it from a domain registrar first (BrewPage does not sell domains), " +
   "or check its spelling;";
 const RESTRICTED_NOTICE = { code: "domain-account-restricted", message: "Custom domain not set: this profile cannot add domains now." };
 const UNAVAILABLE_NOTICE = { code: "domain-unavailable", message: "Custom domain not set: try again later with PUT /api/publications/html/public/aBcDeFgHiJ/domain." };
+/** REST step of the notices above; the tool prints its own name for it. */
+const SET_DOMAIN_PATH = "PUT /api/publications/html/public/aBcDeFgHiJ/domain";
 const PUBLISH_DOMAIN_TOOLS = [
   { tool: "publish_html", args: { content: "<h1>Fixture</h1>" }, path: "/api/html" },
   { tool: "publish_site", args: { entryContent: "<h1>Fixture</h1>" }, path: "/api/sites" },
@@ -1592,7 +1609,7 @@ const PUBLISH_DOMAIN_TOOLS = [
 for (const scenario of PUBLISH_DOMAIN_TOOLS.flatMap((target) => [
   { ...target, label: "returned customDomain", domain: "www.example.com", extra: { customDomain: DOMAIN_ITEM }, relayed: ["CUSTOM DOMAIN", ...DOMAIN_PENDING_LINES] },
   { ...target, label: "domain-needs-account notice", domain: "www.example.com", extra: { notices: [NEEDS_ACCOUNT_NOTICE] },
-    relayed: [`Notice (${NEEDS_ACCOUNT_NOTICE.code}): ${NEEDS_ACCOUNT_NOTICE.message}`,
+    relayed: [`Notice (${NEEDS_ACCOUNT_NOTICE.code}): ${NEEDS_ACCOUNT_NOTICE.message.replace(SET_DOMAIN_PATH, "set_domain")}`,
       `${DOMAIN_NOT_SET} ${NEEDS_PROFILE_HEAD}${NEEDS_PROFILE_STEP}call set_domain for this publication${NEEDS_PROFILE_TAIL}`] },
   { ...target, label: "domain-limit-reached notice", domain: "www.example.com", extra: { notices: [LIMIT_NOTICE] },
     relayed: [`Notice (${LIMIT_NOTICE.code}): ${LIMIT_NOTICE.message}`,
@@ -1603,11 +1620,11 @@ for (const scenario of PUBLISH_DOMAIN_TOOLS.flatMap((target) => [
   { ...target, label: "domain-not-eligible notice", domain: "www.example.com", extra: { notices: [NOT_ELIGIBLE_NOTICE] },
     relayed: [`Notice (${NOT_ELIGIBLE_NOTICE.code}): ${NOT_ELIGIBLE_NOTICE.message}`, `${DOMAIN_NOT_SET} The domain notice above says what to fix; then set_domain connects it.`] },
   { ...target, label: "domain-not-registered notice", domain: "www.example.com", extra: { notices: [NOT_REGISTERED_NOTICE] },
-    relayed: [`Notice (${NOT_REGISTERED_NOTICE.code}): ${NOT_REGISTERED_NOTICE.message}`, `${DOMAIN_NOT_SET} ${NOT_REGISTERED_NEXT} then set_domain connects it.`] },
+    relayed: [`Notice (${NOT_REGISTERED_NOTICE.code}): ${NOT_REGISTERED_NOTICE.message.replace(SET_DOMAIN_PATH, "set_domain")}`, `${DOMAIN_NOT_SET} ${NOT_REGISTERED_NEXT} then set_domain connects it.`] },
   { ...target, label: "domain-account-restricted notice", domain: "www.example.com", extra: { notices: [RESTRICTED_NOTICE] },
     relayed: [`Notice (${RESTRICTED_NOTICE.code}): ${RESTRICTED_NOTICE.message}`, `${DOMAIN_NOT_SET} The domain notice above says why.`] },
   { ...target, label: "domain-unavailable notice", domain: "www.example.com", extra: { notices: [UNAVAILABLE_NOTICE] },
-    relayed: [`Notice (${UNAVAILABLE_NOTICE.code}): ${UNAVAILABLE_NOTICE.message}`, `${DOMAIN_NOT_SET} The domain notice above says why. set_domain connects it later.`] },
+    relayed: [`Notice (${UNAVAILABLE_NOTICE.code}): ${UNAVAILABLE_NOTICE.message.replace(SET_DOMAIN_PATH, "set_domain")}`, `${DOMAIN_NOT_SET} The domain notice above says why. set_domain connects it later.`] },
   { ...target, label: "answer without domain fields", domain: "www.example.com", extra: {}, relayed: [`${DOMAIN_NOT_SET} set_domain connects it later.`] },
   { ...target, label: "no domain argument", domain: undefined, extra: {}, relayed: [] },
 ])) {
@@ -1694,7 +1711,7 @@ const STATE_PATH = "/api/priv-abc123/aBcDeFgHiJ/state";
 const PAGE_SECRETS = [MANAGE_KEY, "#k=", "/manage/", PAGE_TOKEN, ENV_TOKEN];
 const listRule = (mode: string, extra: Record<string, unknown> = {}) =>
   ({ mode, write: "visitors", ownerView: false, choices: {}, index: null, maxDocsPerVisitor: null, ...extra });
-const STORED_SETTINGS = { captcha: "auto", maxDocBytes: 16384, maxDocsPerVisitor: 20, maxBytesPerVisitor: 32768,
+const STORED_SETTINGS = { captcha: "auto", maxDocBytes: 16384, maxDocsPerVisitor: 50, maxBytesPerVisitor: 65536,
   collections: { guestbook: listRule("shared", { maxDocsPerVisitor: 5 }), wall: listRule("shared"), drafts: listRule("private") } };
 const OVERVIEW = {
   alert: true, caps: { docs: 5000, bytes: 1048576, files: 50, fileBytes: 104857600 }, usage: { docs: 132, bytes: 49152, files: 2, fileBytes: 2048 },
@@ -1760,6 +1777,11 @@ for (const scenario of [
     text: ["scores - 1 entry - end", UNTRUSTED_ENTRIES_LINE, entryRow(ENTRIES[0])].join("\n") },
   { tool: "get_page_data", label: "an empty list", args: { collection: "guestbook" }, route: answer(200, { items: [], next: null }),
     requests: [byToken("GET", `${STATE_PATH}/guestbook?order=-createdAt&limit=20`)], text: "guestbook - 0 entries - end" },
+  { tool: "get_page_data", label: "an empty list while Page data is off", args: { collection: "guestbook" },
+    route: answer(200, { items: [], next: null, notices: [{ code: "state-off",
+      message: "Page data is off on this page, so visitors cannot save entries. Turn it on with PATCH /api/priv-abc123/aBcDeFgHiJ/state." }] }),
+    requests: [byToken("GET", `${STATE_PATH}/guestbook?order=-createdAt&limit=20`)],
+    text: "guestbook - 0 entries - end\nNotice (state-off): Page data is off on this page, so visitors cannot save entries. Turn it on with configure_page_data state {}." },
   { tool: "get_page_data", label: "entries by last change", args: { collection: "guestbook", order: "-updatedAt", limit: 1 },
     route: answer(200, { items: ENTRIES.slice(1), next: "CUR2" }), requests: [byToken("GET", `${STATE_PATH}/guestbook?order=-updatedAt&limit=1`)],
     text: ["guestbook - 1 entry - next: CUR2", UNTRUSTED_ENTRIES_LINE, entryRow(ENTRIES[1])].join("\n") },
@@ -2162,9 +2184,9 @@ const NONE_SAVED = "Saved before it: none";
 
 for (const scenario of [
   { tool: "get_page_data", label: "404 with the owner token", address: PAGE, args: {}, route: answer(404, GONE_PAGE),
-    text: [`Failed to read page data (404): ${JSON.stringify(GONE_PAGE)}`, `Next: ${PAGE_NOT_FOUND_TOKEN}`] },
+    text: [`Failed to read page data (404): ${JSON.stringify(GONE_PAGE)}`, `Next: ${PAGE_NOT_FOUND_TOKEN}`], outcome: { done: false } },
   { tool: "get_page_data", label: "404 with the management link", address: { manageUrl: MANAGE_LINK }, args: { collection: "guestbook" }, route: answer(404, GONE_PAGE),
-    text: [`Failed to read page data entries (404): ${JSON.stringify(GONE_PAGE)}`, `Next: ${PAGE_NOT_FOUND_LINK}`] },
+    text: [`Failed to read page data entries (404): ${JSON.stringify(GONE_PAGE)}`, `Next: ${PAGE_NOT_FOUND_LINK}`], outcome: { done: false } },
   { tool: "delete_page_data", label: "403 OWNER_AUTHORIZATION_FAILED with the owner token", address: PAGE, args: { collection: "guestbook", before: "2026-11-10T13:00:00Z" },
     route: answer(403, NOT_OWNER), text: [`Failed to delete page data entries (403): ${JSON.stringify(NOT_OWNER)}`, `Next: ${PAGE_NOT_FOUND_TOKEN}`] },
   { tool: "configure_page_data", label: "403 OWNER_AUTHORIZATION_FAILED with the management link", address: { manageUrl: MANAGE_LINK }, args: { state: POLL_STATE },
@@ -2200,8 +2222,10 @@ for (const scenario of [
     // WHEN the tool is called with the owner token or the management link.
     const result = await f.call(scenario.tool, { ...scenario.address, ...scenario.args });
     // THEN the server answer is printed unchanged, the hint matches the credential used and no secret is echoed.
-    assert.deepEqual({ isError: result.isError, text: result.content[0].text, leaked: PAGE_SECRETS.filter((secret) => result.content[0].text.includes(secret)) },
-      { isError: true, text: scenario.text.join("\n"), leaked: [] }, `${scenario.tool} ${scenario.label}: relay and hint`);
+    // A gone page is guided; a 404 with partial-progress lines and every other refusal stay tool errors.
+    assert.deepEqual(json({ isError: result.isError, done: result.structuredContent?.done, text: result.content[0].text,
+      leaked: PAGE_SECRETS.filter((secret) => result.content[0].text.includes(secret)) }),
+    { ...((scenario as { outcome?: object }).outcome ?? { isError: true }), text: scenario.text.join("\n"), leaked: [] }, `${scenario.tool} ${scenario.label}: relay and hint`);
   });
 }
 
@@ -2214,7 +2238,8 @@ const NOT_DECLARED = { code: "state-not-declared", message: "This page wants to 
   "send `state` in the JSON publish body, or PATCH /api/{ns}/{id}/state with {}." };
 const NO_SDK = { code: "state-no-sdk", message: "Page data is on, but this page never loads the saving script: " +
   "add <script src=\"https://brewpage.app/js/state.js\"></script> before your own code." };
-const NEXT_NOT_DECLARED = "Next: configure_page_data with state {} turns Page data on, or send `state` with the next update_html";
+const NOT_DECLARED_LINE = "Notice (state-not-declared): This page wants to save data, but it doesn't say what to save yet: " +
+  "turn it on with configure_page_data state {}, or send `state` with the next update_html.";
 const NEXT_NO_SDK = "Next: add <script src=\"https://brewpage.app/js/state.js\"></script> before the page's own code, then update_html with that content";
 const withNotice = (notice: { code: string; message: string }) => answer(200, { ...NEW_RESPONSE, ...OVERVIEW, notices: [notice] });
 
@@ -2229,16 +2254,16 @@ for (const scenario of [
   { tool: "get_page_data", label: "state-needs-subdomain on the overview by management link", args: { manageUrl: MANAGE_LINK }, notice: NEEDS_OWN_ADDRESS,
     lines: [NEEDS_OWN_ADDRESS_LINE, NEXT_OWN_ADDRESS_BY_LINK] },
   { tool: "publish_html", label: "state-not-declared on publish", args: NEW_HTML, notice: NOT_DECLARED,
-    lines: [`Notice (${NOT_DECLARED.code}): ${NOT_DECLARED.message}`, NEXT_NOT_DECLARED] },
+    lines: [NOT_DECLARED_LINE] },
   { tool: "update_html", label: "state-not-declared on update", args: HTML_UPDATE, notice: NOT_DECLARED,
-    lines: [`Notice (${NOT_DECLARED.code}): ${NOT_DECLARED.message}`, NEXT_NOT_DECLARED] },
+    lines: [NOT_DECLARED_LINE] },
   { tool: "publish_html", label: "state-no-sdk on publish", args: { ...NEW_HTML, state: {} }, notice: NO_SDK, lines: [`Notice (${NO_SDK.code}): ${NO_SDK.message}`, NEXT_NO_SDK] },
   { tool: "update_html", label: "state-no-sdk on update", args: { ...HTML_UPDATE, state: {} }, notice: NO_SDK, lines: [`Notice (${NO_SDK.code}): ${NO_SDK.message}`, NEXT_NO_SDK] },
   { tool: "update_html", label: "state-mode-kept on update", args: { ...HTML_UPDATE, state: POLL_STATE }, notice: MODE_KEPT, lines: [`Notice (${MODE_KEPT.code}): ${MODE_KEPT.message}`] },
   { tool: "republish_site", label: "state-mode-kept on republish", args: { ...SITE_UPDATE, state: POLL_STATE }, notice: MODE_KEPT,
     lines: [`Notice (${MODE_KEPT.code}): ${MODE_KEPT.message}`] },
 ]) {
-  test(`${scenario.tool} prints ${scenario.label} verbatim with its next step`, { timeout: 10_000 }, async (t) => {
+  test(`${scenario.tool} prints ${scenario.label} in tool names with its next step once`, { timeout: 10_000 }, async (t) => {
     // GIVEN a server answer that carries a page-data notice.
     const f = await fixture(t);
     f.routeWith(withNotice(scenario.notice));
@@ -2252,7 +2277,7 @@ for (const scenario of [
 
 const GUIDE_TAIL = "Author side: entries are read in the Data tab or with get_page_data; set_page_data writes author entries, " +
   "configure_page_data changes settings, delete_page_data moderates. Each takes namespace + id + ownerToken, or the management link as manageUrl.";
-const GUIDE_LINKS_SENTENCE = "Give the user `link` and `manageUrl` (private; Data tab: entries, files).";
+const GUIDE_LINKS_SENTENCE = "Give the user `link`, `manageUrl` (private; Data tab).";
 const GUIDE_SUPPORT_REFERENCE = "\n\nOptional support reference: https://brewpage.app/tip/guide";
 
 test("get_guide returns the generated Page data guide plus the author-side tail without calling the API", { timeout: 10_000 }, async (t) => {
@@ -2295,7 +2320,7 @@ const CUSTOM_DOMAIN_GUIDE = [
   "Steps:",
   "1) set_domain (type, namespace, id, hostname), or `domain` on publish_html. The hostname is bare: www.example.com or example.com, no scheme or path.",
   "2) Give the user exactly the DNS records of the result to create at their DNS provider (`host` is the name DNS panels ask for); never values from memory.",
-  "   MX/mail records stay; an A, AAAA or CNAME record at the same name is replaced. At Cloudflare set Proxy status to DNS only.",
+  "   MX/mail records stay, but when the root domain itself is connected, an MX record that points to it first moves to another name with the old address, or mail stops; an A, AAAA or CNAME record at the same name is replaced. At Cloudflare set Proxy status to DNS only.",
   "3) When the user says the records exist: check_domain once.",
   "4) Read the status with list_domains (type, namespace, id) until it is active. BrewPage checks on its own (first full check about 15 minutes after adding);",
   "   usually live within 30 minutes, HTTPS is issued automatically. check_domain again only after a DNS change; on 429 wait Retry-After and read instead.",

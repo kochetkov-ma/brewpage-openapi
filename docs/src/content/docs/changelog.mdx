@@ -6,6 +6,112 @@ order: 5
 
 # Changelog
 
+## MCP 3.17.0 — a title of up to 200 characters never stops a publish
+
+`title` on `publish` no longer refuses a call when the HTML has another `<title>` or one that cannot be read, with `verbatim: false`, or with `kind` `file`, `json` or `kv`. It is not stored, except for `kind: "secret"`, where it works as before. When it differs from the name BrewPage gives the publication, or the receipt does not report that name, a notice says what names it: the page's own `<title>`, else its first heading or text; the top heading of a Markdown page; the entry page of a site; the filename of a file. JSON and KV publications have no title. Only a title over 200 Unicode code points is refused.
+
+A download from `url` that answers `401` or `403` also offers `kind: "html"` with `content`. Refused badge changes and extensions keep their next step in Claude and Meta AI, and the answer about a shared list of people names the page's settings. The DNS steps for a root domain cover an MX record that points to it. The `page-data` guide names the current visitor defaults: 50 entries and 64 KiB. 13 tools; names and arguments unchanged, and calls that worked before work as before.
+
+## API contract 2.147.6 — which file types can be uploaded
+
+`FileLimitsResponse` of `GET /api/limits` has a new required `allowedExtensions`: the file extensions `POST /api/files` and `PUT /api/files/{ns}/{id}` accept, without the dot. 89 paths and 122 operations; Page data host 21 operations, all unchanged.
+
+Changed answer of the same release that the schema does not show: `422` for a refused file type on these two routes no longer has `supportedTypes`, which listed page formats, not file types. Its `message` ends with "Allowed file types: GET /api/limits."; a refused app package keeps its own message. `422` of `POST /api/html` and `415` keep `supportedTypes`.
+
+## API contract 2.145.3 — why visitors could not save
+
+`StateConfigResponse` of `GET /api/{ns}/{id}/state` has an optional `visitorSizeLimitReached` (`at`, `setting`, `limit`): visitors could not save at `maxDocBytes` or `maxBytesPerVisitor` in the last 7 days, and `setting` names the one to raise. It is absent otherwise. 89 paths and 122 operations; Page data host 21 operations, all unchanged.
+
+Answers of the same release that the schema does not list: a KV call with a wrong body shows the expected one, and `ttl` sent with an update names the call that keeps a page longer.
+
+## MCP 3.16.0 — visitors choose what they share, and your own page sign-ins
+
+`state.signIn` on `publish`, `update_publication` and `publication_settings` takes `ask`: `email` (`"optional"` or `"required"`) and `name` (`"optional"`); visitors choose what to share. `signIn.roles` is gone: a role is any text of up to 40 characters except `owner`, `user` and `visitor`, and `write` and `read` of a list take up to 8 of them undeclared. `read_page_data` with `users: true` takes `q` (search in nickname, name, email, role and ID), `role` and `cursor`; a person has `nickname`, `nicknameAuto`, `grants` and what they shared, no longer `name` and `role`. `write_page_data` with `users` takes rows of `email` and `grants`, or of `id` with `grants` or `blocked`; `name` and a bare `role` are no longer accepted. Entries of a page with visitor sign-in name the person who saved them in `user`.
+
+`account` has three new actions for pages where the connected user signed in as a visitor: `page_sign_ins` (`cursor`), `update_page_sign_in` (`signInId` with `nickname`, `stopSharing` or both) and `disconnect_page_sign_in` (`signInId`, or `all: true`). The list needs `account:read`, the changes `account:write`. The guides follow: in a page's code `s.user.nickname`, in server code `event.visitor.nickname` and `event.visitor.email`. Three refusals and notices about visitor sign-in read more clearly in Claude and Meta AI. 13 tools; names unchanged.
+
+## API contract 2.144.0 — visitors choose what they share, people of a page in pages
+
+`signIn` in the page data settings takes `ask` (`StateSignInAsk`): `email` (`optional` or `required`) and `name` (`optional`). `signIn.roles` is gone from the request and the answer; when it is sent, it is ignored with a notice. A role is any text of 1 to 40 characters except `owner`, `user` and `visitor`, and `write` and `read` of a list take up to 8 of them.
+
+`listPageDataUsers` answers pages of 50 with `next` and, on the first page, `roles`; it takes `q`, `role` and `cursor`, and the owner comes first. Changed for generated clients: `StateUser` has `nickname`, `nicknameAuto`, `grants`, `firstSignInAt` and the shared `firstName` and `lastName` in place of `name` and `role`, `email` is absent instead of `null`, and `owner` marks you. `addPageDataUsers` and `changePageDataUser` take `grants` (`{"role": "..."}`, `{}` clears it); `name` and a bare `role` answer `400` `STATE_INVALID`, and so does a change of the owner. `StateEntry.user` and the last CSV column name the person who saved an entry.
+
+Page data host: `listUsers`, `addUsers`, `changeUser` and `deleteUser` under `/_bp/state/v1/_users` for the owner signed in on the page; `SignedInUser` has `nickname`, `nicknameAuto`, `grants` and what the person shared in place of `name`; `403` `STATE_CONSENT_REQUIRED` when the page needs something the person did not agree to share; a save takes `If-None-Match: *` (only where the caller has nothing under this key yet, else `409`).
+
+`GET /api/limits` adds `newPublications` (`maxPublicPerHour`, `maxPublicPer12Hours`, `maxNonPublicPerHour`) and, for KV, `maxNewKeysAtOnce` and `newKeysPerHour`: what one IP can create without an account. `StatsResponse` adds `signInPages`, `signInAccountsToday` and `totalSignInAccounts`. 89 paths and 122 operations, unchanged; Page data host 14 paths and 21 operations, four new.
+
+## Page data packages 0.5.0 — visitors choose what they share, on your machine too
+
+`npx brewpage-data dev` and `createDev()` follow the new visitor sign-in: `signIn.ask`, nicknames, roles as any text, a required email checked before `onSignIn`, and the owner as a person who can sign in (`dev.signIn("owner")`). `State.users` is new for the signed-in owner: `list` (`q`, `role`, `cursor`), `invite`, `setRole`, `block` and `remove`; anybody else gets `not_owner`. `users.json` rows add `nickname`, `email`, `firstName`, `lastName` and `share`; their `name` is only your handle for the person and never reaches the page. Changed: `PageUser` has `nickname`, `nicknameAuto`, `grants` and the shared `email`, `firstName`, `lastName` in place of `name`; `visitor` in `lambda.js` has the same fields beside `role` and `user`; `signIn.roles` is ignored with a notice. Pages without `signIn` are unchanged.
+
+## MCP 3.15.0 — sites with images, and answers that name the way on
+
+A site file of `publish` and `update_publication` takes `encoding: "base64"` for images, fonts and other binary files. A file under an image path whose content is not an image refuses the whole call. A connected BrewPage account publishes and updates such a site directly, without `ownerToken`. A failed download from `url` names its cause, an unknown field is answered with the fields that fit, a management link sent as `link` for a change is answered with `manageUrl`, and `link` can come with the matching `kind`. `read_page_data` with `collection` passes on why a list is empty (`state-off`, `state-list-not-declared`). The 13 tools keep their names, and existing calls work as before.
+
+One call to the remote server takes a request of up to 28 MiB; above it the answer names the ZIP upload.
+
+## API contract 2.141.0 — why a list of visitor entries is empty
+
+`StateListResponse` of `GET /api/{ns}/{id}/state/{col}` has an optional `notices` array of `PublishNotice` (`code`, `message`): `state-off` when Page data is off on the page, `state-list-not-declared` when an empty list is not declared there. It is absent when there is nothing to say. 89 paths and 122 operations; Page data host 17 operations, both unchanged.
+
+Answers of the same release that the schema does not list, with their status and `code` as before: `403` and `404` on owner calls name the headers `X-Owner-Token` and `X-Manage-Key`, a missing or wrong password names `X-Password`, and `429` of the hourly update limit names the page. Creating or updating a site can return the notice `site-files-missing`: the entry page links to files the site does not hold.
+
+## MCP 3.14.0 — pages with visitor sign-in, users and roles
+
+`state` on `publish`, `update_publication` and `publication_settings` takes visitor sign-in: `signIn` (`who`: `"anyone"` or `"list"`, `roles`, `newRole`, `users`: the link of another page of yours whose people this page shares) and, per list, role names in `write` and the new `read` (`"everyone"`, `"accounts"` or role names, with `mode: "shared"`). `read_page_data` with `users: true` lists the people and the pages that share the list; `write_page_data` with `users` adds or changes people by `email` (`name`, `role`), or changes `role` and `blocked` by `id`; `delete_page_data` with `userId` removes one. `collection` and `docs` are no longer required by the schema of these tools: entries still need them, a people request goes without them. People requests need the connected owning account or a token of its profile; a management link alone gets `403` `STATE_PROFILE_REQUIRED`. 13 tools; names unchanged, existing calls keep their arguments.
+
+## API contract 2.138.0 — visitor sign-in, roles and people of a page
+
+`signIn` in the page data settings (`who`: `anyone` or `list`, `roles`, `newRole`, `users`) turns visitor sign-in on, and `true` turns it on with the defaults; `null` or `false` turns it off and keeps the people, and a settings `PATCH` without `signIn` leaves it as it was. `write` of a list and its new `read` are one of their words or an array of role names; `StateListSettings.write` was a string before, so a generated client needs the union. `read` is left out of the answer when everyone reads. New owner operations: `listPageDataUsers`, `addPageDataUsers` (1-100 people by email), `changePageDataUser` (`role`, `blocked`) and `deletePageDataUser` (`204`), all under `/api/{ns}/{id}/state/_users`; without the profile that holds the page they answer `403` `STATE_PROFILE_REQUIRED`. The settings `PATCH` adds `409` `STATE_USERS_EXIST`. Server code: `handlers` can name `onSignIn`, and `trigger` of a run can be `sign_in`. Page data host: `signIn` and `user` in the ping, `role` and `user` in the answer that completes a sign-in, `role` is no longer limited to `owner` and `visitor`, `403` `STATE_SIGN_IN_REFUSED` on sign-in and `STATE_ROLE_REQUIRED` on a save. 89 paths and 122 operations, four new; Page data host 17 operations, unchanged.
+
+## Page data packages 0.4.0 — visitor sign-in on your machine
+
+`npx brewpage-data dev` runs `signIn` pages with made-up people from `users.json` (`name`, `role`, `listed`; three samples without the file), a local sign-in picker, `s.user`, role names in `s.role`, the `read` and `write` rules and `onSignIn`. In `createDev()`, `dev.signIn("Ann")` signs a person in with the `who` check and `onSignIn`; `dev.as({ user: "Ann" })` acts as that person without them. Publishing sends `signIn` as written and never the made-up people. The types add `State.user` (`PageUser` or `null`) and the codes `role_required` and `sign_in_refused`; `Role` now takes any role name besides `"owner"` and `"visitor"`. The owner's own saves now run `beforeWrite` and `onEntry` in `dev`, as on BrewPage; 0.3.0 skipped both.
+
+## MCP 3.13.0 — messages from server code in Telegram and by email
+
+`notifications` with `action: "set_settings"` takes `settings.groups.telegram` (messages that your pages' server code sends to Telegram); 3.12.3 refused the key. The answer of `get_settings` and `set_settings` carries `telegramState`: `ready`, `not_linked` (no Telegram in the profile), `bot_not_started` (press Start in @brewpage_bot) or `unavailable`. `read_publication` with `view: "lambda"` shows `notices` of each run: the delivery of its Telegram and email messages. Tool texts name the `channels` of `bp.notify.owner`, the new group and state, and `?as=markdown`, which returns a published HTML page, site page or document as Markdown outside the tools. The Page data and server code guides in `get_guide` follow the published texts. 13 tools; names unchanged, existing calls keep their arguments.
+
+## API contract 2.137.0 — documents and web pages as Markdown
+
+New operation `POST /api/convert` (tag `Convert`, no account): one document as the multipart field `file`, or a public web address as JSON `url`, answers `markdown`, `format` and `notIncluded` (what was left out) and publishes nothing. Its refusals carry a `code` that starts with `CONVERT_`: `400`, `413`, `415`, `422`, `502` and `503`; `429` and `503` come with `Retry-After`. Both short links, `GET /{ns}/{id}` and `GET /{ns}/{id}/{sub}`, take `as=markdown` and answer `text/markdown`, with `dl=1` as a download; they answer `415` for JSON, KV, code, images, media and archives, and a custom domain ignores the parameter. `GET /api/limits` adds the required block `convert` with `enabled`, `urls`, `maxFileBytes` and `extensions`. Notification settings take the group `telegram` and answer the required `telegramState`: `ready`, `not_linked`, `bot_not_started` or `unavailable`. A run in `GET /api/{ns}/{id}/lambda/runs` lists `notices`, the Telegram and email messages it sent to the page's owner, each with `channel`, `state` (`queued`, `sent`, `folded` or `failed`) and, when it failed, `reason`. Existing calls keep their arguments. 87 paths and 118 operations, one new; Page data host 17 operations, unchanged.
+
+## Page data packages 0.3.0 — messages in Telegram and by email
+
+`bp.notify.owner` takes `channels`, a list of `"telegram"` and `"email"`, with the checks, order and error texts of BrewPage; 0.2.1 refused it. `npx brewpage-data dev` prints the channels in the terminal, shows them in the viewer and returns them from `dev.notices()` when the code gave a list. Nothing is sent from your machine, and the hourly summary is not imitated.
+
+## MCP 3.12.3 — security updates
+
+Dependencies: `parse5` 7.3.0 -> 8.1.1 (GHSA-wp8c-jm64-5g84) and `cross-spawn` 7.0.6 -> 7.1.2 (GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f; the server never starts programs through it). Only in the container image and the lock file: `hono` 4.13.20 -> 4.13.28 (GHSA-fchq-xxfc-3c5m and later fixes) and `@hono/node-server` 2.1.11 -> 2.1.13. `publish` with `title` no longer answers an error before any write when the first 16,384 characters of the HTML hold two consecutive lone low surrogates. The Page data guide in `get_guide` is resynced with the published `llms-full.txt`. The package needs Node.js 20.19 or newer (20 before). 13 tools; names, arguments and tool texts unchanged.
+
+## API contract 2.134.4 — the public list is refreshed in the background
+
+The description of `GET /galleries` now says that the list is refreshed in the background; it named a cache of about two hours before. Description only: parameters, schemas and answers are unchanged. 86 paths and 117 operations, unchanged; Page data host 17 operations, unchanged.
+
+## MCP 3.12.2 — sites of up to 300 files
+
+`publish` and `update_publication` take up to 300 `files` per call (200 before), the site limit of BrewPage. The package README keeps setup, tools and self-hosting; the 2.1.2 reference is now the page [MCP 2.x tools](/brewpage-openapi/mcp-tools-2x/).
+
+## API contract 2.133.4 — a link to a page that is not ready yet
+
+Resolving a link (`GET /api/links/resolve`) to a public page or site that is not ready yet answers the same `503` with `code` `PUBLICATION_OPENS_SOON`, `retryAfterSeconds` and `Retry-After: 15` as reading it: it opens in about a minute, so send the same request again then. It answered `404` before. The contract now lists this `503` on all nine reads that can answer it: page, page source, page settings, site, site file, link resolve, owner check and both short links. 86 paths and 117 operations, unchanged; Page data host 17 operations, unchanged.
+
+## API contract 2.133.0 — clearer answers
+
+A public page or site that is not ready yet answers `503` with `code` `PUBLICATION_OPENS_SOON`, `retryAfterSeconds` and `Retry-After: 15` on reads by API and by short link: it opens in about a minute, so read it again then. It answered `410` before; `410` now means it is gone. `422` `OBFUSCATED_CODE_NOT_ALLOWED` says what to do next: for a page, try again later and write to info@brewpage.app if it is refused again; for server code, send readable source. When `POST /api/html` or `POST /api/files` reaches its limit, the `429` message adds that many files can go up as one site: a ZIP with an `index.html`. `400` `DOMAIN_NOT_REGISTERED` also names a free option: a brewpage.app link name for a public page in your profile. Match on the status and `code`, not the message. 86 paths and 117 operations, unchanged; Page data host 17 operations.
+
+## MCP 3.12.1 — the 3.12 changes on npm, steady on Node.js 20 and 22
+
+The first published release of the 3.12 changes below (3.12.0 was not published to npm). It also keeps one request-context store per process instead of one per request: on Node.js 20 and 22 each new store made every later call slower, so a long-running server slowed down over time; Node.js 24 was not affected. 13 tools; names, arguments, tool texts and instructions unchanged.
+
+## MCP 3.12.0 — guided answers and a wider first consent
+
+A valid call that BrewPage answered without doing it now returns a result without `isError`: a publication that does not open or no longer exists (`404` on any tool, except `WRONG_RESOURCE_TYPE` and `FEATURE_DISABLED`), or a change sent without owner proof from an unsigned client. The text is unchanged; `structuredContent` is `{"done":false,"outcome":"not_found"|"owner_proof_needed","guidance":...}`. An answer with partial progress lines stays a tool error. Argument errors, unknown tool names (`-32602`), sign-in and token challenges (`401`) and missing permissions (`403`) are unchanged on `tools/call`; a rejected bearer on `tools/list`, `ping` or any other method now answers `401` with the same `WWW-Authenticate` and a JSON-RPC error (`-32000`) for the request id instead of a tool result. The default consent, and `brewpage-mcp login` without `--scope`, covers `publications:read`, `publications:write`, `page-data:read`, `page-data:write`, `domains:read`, `domains:write` and `account:read`; only `account:write` is a step-up. Metrics: outcome `guided`; reasons `owner_proof`, `sign_in`, `token`, `scope` and `unknown_tool`; client `claude` splits into `claude_ai` (Anthropic egress) and `claude_code` (a Claude User-Agent elsewhere). 13 tools; names, arguments, tool texts and instructions unchanged.
+
+## API contract 2.131.22 — removing your own publication
+
+To remove your own publication, send `POST /api/reports` with `category` `cannot_delete` and `reporterEmail`, plus details proving it is yours; other categories never remove a page on an authorship claim, and a request without an email is not accepted. 86 paths and 117 operations, unchanged; Page data host 17 operations.
+
 ## MCP 3.11.0 — larger videos with a connected account
 
 `publish` and `update_publication` with `kind: "file"` download a source of up to 50 MiB when the call runs on a connected BrewPage account, within 75 seconds; every other call, one with `ownerToken` included, keeps 20 MiB and 30 seconds. A source that is larger or slower is refused with the limit that applied instead of `The source download failed.` When BrewPage is busy with other uploads (`503` with `Retry-After`, a message and no `code`), the compact tools add `"retryable":true` and the next step; the server never repeats an upload itself. Every call that fetches a file now waits for the one large-call slot, also an update that names its target by `link` or `manageUrl`. Memory is released as soon as a call ends. The local stdio package signed in with `brewpage-mcp login` uses the hosted server, so the same limit applies there; its anonymous and owner-token calls keep 20 MiB. 13 tools; names, arguments and compact tool texts unchanged.
@@ -492,10 +598,32 @@ The spec also documents `visibilityNotice` on HTML responses, `result` on the up
 
 MCP 1.9.0: `publish_html` and `update_html` print `deliveryModeReason` and a `Delivery notice:` line when the server returns them. Same sixteen tools, no input changes.
 
+## MCP 1.5.0 to 1.8.0 — more tools, private by default
+
+**1.8.0**, 2026-10-05
+
+- Add `update_hosting` and the optional `deliveryMode` input on publish tools; responses show the server's hosting metadata. Tool count: 15 -> 16.
+
+**1.7.0**, 2026-06-08
+
+- Add `republish_site` -- replace a published site's files at the same URL. Tool count: 14 -> 15.
+
+**1.6.0**, 2026-06-05
+
+- **Private-by-default publishing.** When `namespace` is omitted, all five publish tools (`publish_html`, `publish_file`, `publish_site`, `publish_json`, `publish_kv`) now send an explicit unlisted namespace (`priv-<random>`) instead of letting the backend default to `public`. Omitted namespace = unlisted (reachable only by its link, not gallery-listed, not search-indexed); pass `namespace: "public"` explicitly to list + index. Non-breaking: `namespace` stays optional.
+- Publish responses for non-public namespaces now append an "Unlisted link" notice explaining how to make content public.
+- Tool descriptions and README rewritten to reflect the private-by-default model.
+
+**1.5.0**, 2026-05-21
+
+- Add 8 new MCP tools: `update_html`, `publish_json`, `get_json`, `update_json`, `publish_kv`, `set_kv`, `get_kv`, `search_gallery`.
+- Tool count: 6 -> 14. Full coverage of HTML update, JSON CRUD, KV CRUD, and gallery discovery (incl. owner-scoped listing via `mine=true`).
+- Update operations (`update_html`, `update_json`, `set_kv`) require the original `ownerToken`; `password` (when set) is forwarded as `X-Password`.
+
 ## Spec 1.31.0 / MCP 1.4.0 — Content-Type fallback on `POST /api/html`
 
 `POST /api/html` and `PUT /api/html/{ns}/{id}` now accept raw `text/*` bodies and (POST only) `application/octet-stream`. Binary payloads sniffed as PNG, JPEG, GIF, WEBP, MP4, PDF or ZIP auto-route to `/api/files` and return a 201 with the file resource location. The existing `application/json` contract is unchanged — JSON clients see no difference.
 
-`UnsupportedFileTypeException` now responds with **422 Unprocessable Entity** (was 415). Both 415 and 422 error bodies expose a `supportedTypes` array on `ErrorResponse` listing the MIME types the endpoint accepts, so clients can surface actionable guidance.
+`UnsupportedFileTypeException` now responds with **422 Unprocessable Entity** (was 415). Both 415 and 422 error bodies expose a `supportedTypes` array on `ErrorResponse` listing the MIME types the endpoint accepts, so clients can surface actionable guidance. Since 2.147.6 a `422` for a refused file on `POST /api/files` and `PUT /api/files/{ns}/{id}` has no `supportedTypes`: read `files.allowedExtensions` of `GET /api/limits`.
 
 For the full MIME → format dispatch table and ready-to-paste `curl` examples, see the live BrewPage [`/llms-full.txt`](https://brewpage.app/llms-full.txt). The interactive OpenAPI explorer is published at [kochetkov-ma.github.io/brewpage-openapi](https://kochetkov-ma.github.io/brewpage-openapi/).

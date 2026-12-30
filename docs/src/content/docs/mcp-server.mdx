@@ -6,9 +6,9 @@ order: 3
 
 # MCP Server
 
-Last updated: 2026-12-04
+Last updated: 2026-12-28
 
-`brewpage-mcp` 3.11.0 provides 13 tools to publish and manage HTML, Markdown, JSON, KV, files, multi-file sites and visitor entries. It runs locally over stdio (Node.js 20 or newer) or remotely over Streamable HTTP. Start with `publish`; saved 2.x and 1.x calls remain callable. [Compact tool and local account setup](https://github.com/kochetkov-ma/brewpage-openapi/tree/main/mcp-server)
+`brewpage-mcp` 3.17.0 provides 13 tools to publish and manage HTML, Markdown, JSON, KV, files, multi-file sites and visitor entries. It runs locally over stdio (Node.js 20.19 or newer) or remotely over Streamable HTTP. Start with `publish`; saved 2.x and 1.x calls remain callable. [Compact tool and local account setup](https://github.com/kochetkov-ma/brewpage-openapi/tree/main/mcp-server)
 
 ## Installation
 
@@ -61,7 +61,7 @@ Local fallback (stdio, needs Node.js; the same tools): add to Claude Desktop's `
   "mcpServers": {
     "brewpage": {
       "command": "npx",
-      "args": ["-y", "brewpage-mcp@3.11.0"]
+      "args": ["-y", "brewpage-mcp@3.17.0"]
     }
   }
 }
@@ -72,7 +72,7 @@ Local fallback (stdio, needs Node.js; the same tools): add to Claude Desktop's `
 The remote command above is the default. Sign in (recommended): type `/mcp`, pick **brewpage** and choose **Authenticate**, or run `claude mcp login brewpage` in a terminal. Local fallback: register a project-scoped stdio server:
 
 ```bash
-claude mcp add --transport stdio --scope project brewpage -- npx -y brewpage-mcp@3.11.0
+claude mcp add --transport stdio --scope project brewpage -- npx -y brewpage-mcp@3.17.0
 ```
 
 This writes `.mcp.json` in the project root; user-scoped registration uses `--scope user`. See the [official Claude Code MCP guide](https://code.claude.com/docs/en/mcp).
@@ -80,7 +80,7 @@ This writes `.mcp.json` in the project root; user-scoped registration uses `--sc
 ### One-liner
 
 ```bash
-npx -y brewpage-mcp@3.11.0
+npx -y brewpage-mcp@3.17.0
 ```
 
 This starts a stdio server for an MCP client, not an interactive publishing shell. Other clients can use the same `npx` command and pinned arguments.
@@ -93,16 +93,16 @@ The 13 compact tools are the default list. A publication is addressed by `kind`,
 |------|-------------------------------------|
 | `publish` | Create a page (`content`, optional `format`), a site (`kind: "site"`, `files`, `entry`), a file (`kind: "file"`, `url`), JSON (`json`) or KV (`key`, `value`); `public: true` lists it; optional `password`, `ttlDays`, `tags`, `domain`, `linkName`, `template`; Page data with `state`, server code with `lambda` (the text of `lambda.js`); `kind: "secret"` with `title` and `text` shares a one-time secret |
 | `list_publications` | List your publications (`scope: "mine"`, filters `kind`, `status`, `tag`, `q`, `expiring`, `cursor`) or search the public gallery (`scope: "gallery"`) |
-| `read_publication` | `link` (any browser address, whole) reads content with no owner proof; read `view`: `content` (default), `source`, `settings`, `stats` or `lambda` (server code, switches, counters and the newest runs; older runs by the returned `offset`); long content continues by `offset` |
+| `read_publication` | `link` (any browser address, whole) reads content with no owner proof; read `view`: `content` (default), `source`, `settings`, `stats` or `lambda` (server code, switches, counters and the newest runs; older runs by the returned `offset`); long content continues by `offset`. Outside the tool, a GET of the link with `?as=markdown` returns an HTML page, a site page or a document (PDF, docx, xlsx, pptx, OpenDocument) as Markdown, except on a custom domain |
 | `update_publication` | Replace the content of a publication you own; a site update replaces the whole file set (send every file and the `entry`); `state` changes Page data, `lambda` alone changes only the server code, `lambda: null` removes it |
 | `publication_settings` | Change only what you send: `listed`, `badgeHidden`, `title`, `tags`, `password`, `extend`, `deliveryMode`, `linkName`, `comments`, `state`, `lambda: {enabled}` (server code on or off); one `action` alone: `make_private`, `make_public`, `rotate_link`, `reset_manage_link`, `revoke_reader_access` |
 | `delete_publication` | Delete a publication you own; for KV, `key` deletes one key |
 | `domains` | `action`: `list`, `get`, `add`, `attach`, `check`, `detach` or `remove` a custom domain (`hostname`, target `kind`, `namespace`, `id`) |
-| `read_page_data` | Without `collection`: Page data settings and usage; with it: entries (`order`, `limit`, `cursor`), `countBy` totals, `include: "files"` uploads; `format: "csv"` or `fileId` answers how to download |
-| `write_page_data` | Write up to 20 author entries (`collection`, `docs` of `{key, value, version}`) without republishing |
-| `delete_page_data` | Delete entries (`docIds`), uploads (`fileIds`), a time range (`after`, `before`) or the whole list (`all: true`) |
-| `account` | `action`: `status`, `tokens`, `bind_token`, `mint_token`, `rename_token`, `revoke_token`, `revoke_others`, `claim`, `unclaim` |
-| `notifications` | `action`: `list`, `unread_count`, `mark_read`, `get_settings`, `set_settings`, `get_page_switch`, `set_page_switch` |
+| `read_page_data` | Without `collection`: Page data settings and usage; with it: entries (`order`, `limit`, `cursor`), `countBy` totals, `include: "files"` uploads; `format: "csv"` or `fileId` answers how to download; `users: true` lists the people of a page with visitor sign-in (`q` searches, `role` filters, `cursor` reads on) |
+| `write_page_data` | Write up to 20 author entries (`collection`, `docs` of `{key, value, version}`) without republishing; or `users` to invite people to a page with visitor sign-in (`email`, `grants`) or change them (`id`, `grants`, `blocked`) |
+| `delete_page_data` | Delete entries (`docIds`), uploads (`fileIds`), a time range (`after`, `before`) or the whole list (`all: true`); or remove one person (`userId`) |
+| `account` | `action`: `status`, `tokens`, `bind_token`, `mint_token`, `rename_token`, `revoke_token`, `revoke_others`, `claim`, `unclaim`; for pages where you signed in as a visitor: `page_sign_ins`, `update_page_sign_in`, `disconnect_page_sign_in` |
+| `notifications` | `action`: `list`, `unread_count`, `mark_read`, `get_settings`, `set_settings`, `get_page_switch`, `set_page_switch`. `settings`: `enabled`, `channel` (`site`, `site_email`) and `groups` (`pages`, `entries`, `comments`, `telegram`); the answer adds `telegramState`: `ready`, `not_linked`, `bot_not_started` or `unavailable` |
 | `get_guide` | `topic`: `publishing`, `page-data`, `lambda`, `templates` (with `q`), `custom-domain`, `links`, `limits`, `stats` or `account` |
 
 ## Legacy tool reference
@@ -181,11 +181,42 @@ read_page_data(manageUrl="<management link>", collection="votes", countBy="choic
 delete_page_data(manageUrl="<management link>", collection="guestbook", all=true)
 ```
 
+### Visitor sign-in, users and roles
+
+A page in your BrewPage profile can have its own sign-in. `signIn` says what the page asks for, and the lists name the roles that write and read them:
+
+```
+publish(content="<!doctype html>...", state={"signIn": {"ask": {"email": "optional"}, "newRole": "student"},
+  "collections": {"grades": {"mode": "shared", "write": ["teacher"], "read": ["teacher", "student"]}}})
+write_page_data(link="<page link>", users=[{"email": "ann@example.org", "grants": {"role": "teacher"}}])
+read_page_data(link="<page link>", users=true, q="ann")
+write_page_data(link="<page link>", users=[{"id": "u_0123456789abcdef", "blocked": true}])
+delete_page_data(link="<page link>", userId="u_0123456789abcdef")
+```
+
+`ask` takes `email` (`"optional"` or `"required"`) and `name` (`"optional"`): visitors see what the page asks for and choose what to share. Everybody has a nickname on the page, their own or a random one. A role is any text of up to 40 characters except `owner`, `user` and `visitor`; you declare it nowhere.
+
+Anyone can sign in by default and gets `newRole`; with `"who": "list"` only people already on the list can. `signIn.users` with the link of another page of yours shares one list of people between both pages. One call invites up to 100 people by `email`, or changes `grants` and `blocked` by `id`; `grants: {}` clears the role, and BrewPage sends no mail. `read_page_data` with `users: true` shows 50 people at a time: `q` searches nickname, name, email, role and ID, `role` keeps one role (`owner` = you, `user` = no role). Entries of the page name the person who saved them in `user`. A removed person can join again unless `who` is `"list"`, so block to keep someone out. You see an email or a name only if the person shared it, and the email you invited. People requests need the connected owning account or a token of its profile; a management link alone is refused. A sent `signIn` replaces the earlier one as a whole, and `signIn: null` turns sign-in off and keeps the people. Sign-in protects lists and server code, not the text of the page itself.
+
+### Pages where you signed in
+
+The other side: pages of other people where you signed in as a visitor. Ask "which pages am I signed in to, and what do they see?" with your BrewPage account connected:
+
+```
+account(action="page_sign_ins")
+account(action="update_page_sign_in", signInId="<id from the list>", nickname="Annie", stopSharing=["email"])
+account(action="disconnect_page_sign_in", signInId="<id from the list>")
+```
+
+An empty `nickname` gives you a new random one. `all: true` instead of `signInId` disconnects you from every page; the assistant does that only when you ask. If a page requires your email, only disconnecting stops sharing it. To share more, open your BrewPage profile yourself.
+
 After publishing, the assistant gives you the page link and the management link (private: whoever has it can edit or delete the page and read what visitors saved) and keeps the owner token for later updates; neither is ever posted publicly. The page-data tools take `kind`, `namespace`, `id` and `ownerToken`, or the management link alone as `manageUrl`, which works in a later chat when the token is not at hand. Saved calls of `get_page_data`, `set_page_data` and `configure_page_data` still run ([legacy reference](#legacy-tool-reference)).
 
 ## Server Code
 
-Where list rules end (check or fix a save, act after it, take a slot once), an HTML page or site can carry server code with Brew Lambda: a `lambda.js` file of at most 32 KiB that runs on BrewPage, never in the browser, for example to refuse a double booking. A page that only saves and shows entries needs none. It needs a free BrewPage profile; test it locally first with `npx brewpage-data@0.2.1 dev` ([Brew Lambda](https://brewpage.app/lambda)). The compact tools handle it: `get_guide` with `topic: "lambda"` first, then `lambda` on `publish` or `update_publication` (an update with only `lambda` changes only the code; `null` removes it), `read_publication` with `view: "lambda"` for the code, switches and recent runs, and `publication_settings` with `lambda` to switch it off or on.
+Where list rules end (check or fix a save, act after it, take a slot once), an HTML page or site can carry server code with Brew Lambda: a `lambda.js` file of at most 32 KiB that runs on BrewPage, never in the browser, for example to refuse a double booking. A page that only saves and shows entries needs none. It needs a free BrewPage profile; test it locally first with `npx brewpage-data@0.5.0 dev` ([Brew Lambda](https://brewpage.app/lambda)). The compact tools handle it: `get_guide` with `topic: "lambda"` first, then `lambda` on `publish` or `update_publication` (an update with only `lambda` changes only the code; `null` removes it), `read_publication` with `view: "lambda"` for the code, switches and recent runs, and `publication_settings` with `lambda` to switch it off or on.
+
+The code can message you, the page's owner, in your own words: `bp.notify.owner({title, text, channels: ["telegram", "email"]})`. The notice on the site always comes; each channel you name gets the text too, except that the email shows a general line instead of a message that names another site. Many messages in an hour arrive as one summary. For Telegram, connect it to your profile and press Start in [@brewpage_bot](https://t.me/brewpage_bot). `notifications` with `action: "set_settings"` and `settings: {"groups": {"telegram": false}}` turns these Telegram messages off, and `notices` of each run in `view: "lambda"` show the delivery.
 
 ```
 get_guide(topic="lambda")
@@ -218,11 +249,11 @@ update_publication(kind="site", namespace="public", id="aBcDeFgHiJ", ownerToken=
 read_publication(kind="json", namespace="public", id="aBcDeFgHiJ")
 ```
 
-A file is fetched from its public URL: up to 5 MiB, a video up to 20 MiB, or up to 50 MiB when the call runs on a connected BrewPage account (an `ownerToken` alone keeps 20 MiB). Call `get_guide(topic="limits")` before publishing a large or multi-file site. A request is at most 25 MiB; a site at most 200 files, 5 MiB per file and 20 MiB in total; each path at most 380 characters. System files such as `.DS_Store` and `__MACOSX/` are skipped and never count; files with an unsupported extension or a too-long path are skipped and reported in notices. Without `entry`, the root `index.html` is the entry, else the shallowest HTML file. A site limit hit answers 400 with a message naming the limit, as does a PDF/Office file that is unreadable or password-protected; 413 means the request is over 25 MiB, has too many files and form fields, or a file name/path is too long; 422 means no servable file is left; 503 means busy: retry after `Retry-After` seconds (failed publish tools print it).
+A file is fetched from its public URL: up to 5 MiB, a video up to 20 MiB, or up to 50 MiB when the call runs on a connected BrewPage account (an `ownerToken` alone keeps 20 MiB). Call `get_guide(topic="limits")` before publishing a large or multi-file site. A request is at most 25 MiB; a site at most 300 files, 5 MiB per file and 20 MiB in total; each path at most 380 characters. In MCP 3.12.1 and earlier, `publish` and `update_publication` take up to 200 files per call; for a larger site, send a ZIP to `POST /api/sites`, or to `PUT /api/sites/{ns}/{id}` to replace an existing one. System files such as `.DS_Store` and `__MACOSX/` are skipped and never count; files with an unsupported extension or a too-long path are skipped and reported in notices. Without `entry`, the root `index.html` is the entry, else the shallowest HTML file. A site limit hit answers 400 with a message naming the limit, as does a PDF/Office file that is unreadable or password-protected; 413 means the request is over 25 MiB, has too many files and form fields, or a file name/path is too long; 422 means no servable file is left; 503 means busy: retry after `Retry-After` seconds (failed publish tools print it).
 
 ### Change Settings
 
-`publication_settings` changes settings of a publication you own; only the arguments you send change and the link stays. Address it by `kind` (`html`, `site`, `file`, `json`, or `kv`), `namespace`, `id` and `ownerToken`, or by `manageUrl` alone, and send at least one of: `listed` (list or unlist a public publication in the gallery and sitemap), `badgeHidden` (hide or show the BrewPage badge, up to 5 hidden per profile), `title` (at most 200 characters; empty restores the title from the content), `tags`, `password` (set it, or `null` to remove it; HTML pages, sites and files), `extend` (`true` keeps the publication for the longest time the profile allows), `deliveryMode`, `linkName`, `comments`, `state` (Page data rules; `null` turns it off and keeps the entries) or `lambda` (`{"enabled": false}` stops the server code, `null` reports its switches). Several settings in one call run one after another; the answer lists each outcome and stops at the first failure. A disruptive `action` (`make_private`, `make_public`, `rotate_link`, `reset_manage_link`, `revoke_reader_access`) goes alone and changes the address or access. Saved `set_publication` and `make_private` calls still run.
+`publication_settings` changes settings of a publication you own; only the arguments you send change and the link stays. Address it by `kind` (`html`, `site`, `file`, `json`, or `kv`), `namespace`, `id` and `ownerToken`, or by `manageUrl` alone, and send at least one of: `listed` (list or unlist a public publication in the gallery and sitemap), `badgeHidden` (hide or show the BrewPage badge, up to 5 hidden per profile), `title` (at most 200 characters; empty restores the title from the content), `tags`, `password` (set it, or `null` to remove it; HTML pages, sites and files), `extend` (`true` keeps the publication for the longest time the profile allows), `deliveryMode`, `linkName`, `comments`, `state` (Page data rules; `null` turns it off and keeps the entries) or `lambda` (`{"enabled": false}` stops the server code, `null` reports its switches). Several settings in one call run one after another; the answer lists each outcome and stops at the first failure. A disruptive `action` (`make_private`, `make_public`, `rotate_link`, `reset_manage_link`, `revoke_reader_access`) goes alone and changes the address or access; after `make_public` the former private link leads to the new address for 30 days. Saved `set_publication` and `make_private` calls still run.
 
 `deliveryMode` moves an eligible NEW publication (not a site, not a non-public `html`-format HTML page) between Promotion and Dedicated subdomain. Sites and non-public `html`-format HTML pages are always on their subdomain, and OLD links keep their address. The result states the mode in effect, with a `Delivery notice:` line when a reason applies; a paused change answers 503. Always use the returned primary link; the reserved publication host survives both directions.
 
@@ -246,7 +277,7 @@ delete_publication(kind="kv", namespace="public", id="aBcDeFgHiJ", ownerToken="t
 
 Save a newly issued anonymous owner token privately. Reuse existing owner proof when the publication belongs to it. For a connected account, the account manages the publication.
 
-Optional: sign in free (Google or any email) at https://account.brewpage.app to never lose your pages or tokens and to mint tokens that never expire. Not needed to publish.
+Optional: sign in free (Google, GitHub, Telegram or email) at https://account.brewpage.app to never lose your pages or tokens and to mint tokens that never expire. Not needed to publish.
 
 Pass it to owner-only tools and to `search_gallery(mine=true, ownerToken="tok_...")` to list your resources. The four publish tools accept an existing `ownerToken` to keep new content under the same owner.
 

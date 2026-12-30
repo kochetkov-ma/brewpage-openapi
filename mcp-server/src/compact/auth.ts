@@ -2,6 +2,7 @@ import { COMPACT_TOOL_NAMES, isClientAbort, type ApiAnswer, type BridgeInputs, t
 import { legacyAccountScopes } from "./legacy-account.js";
 import { DEFAULT_ACCOUNT_ORIGIN, fromAccountLink } from "./account-url.js";
 import { deadlines } from "../deadlines.js";
+import { jsonBody } from "../json-body.js";
 
 export const MCP_PATH = "/mcp";
 /** Same server and tools, 401 until sign-in: some hosts start OAuth only on that answer to the connect. */
@@ -13,8 +14,9 @@ const SCOPES: readonly Scope[] = [
   "domains:read", "domains:write", "account:read", "account:write",
 ];
 const KNOWN_SCOPES = new Set<string>(SCOPES);
-/** One consent covers publish, list and status; app `McpScope.DEFAULT_BUNDLE` pins the same values. */
-export const DEFAULT_SCOPE_BUNDLE: readonly Scope[] = ["publications:read", "publications:write", "account:read"];
+/** One consent covers publish, Page data, domains and status; only account:write is step-up. App `McpScope.DEFAULT_BUNDLE` pins the same values. */
+export const DEFAULT_SCOPE_BUNDLE: readonly Scope[] = ["publications:read", "publications:write", "page-data:read", "page-data:write",
+  "domains:read", "domains:write", "account:read"];
 const scopeUnion = (...sets: ReadonlyArray<readonly Scope[]>): Scope[] => SCOPES.filter((scope) => sets.some((set) => set.includes(scope)));
 const OPERATIONS = new Set<string>([...COMPACT_TOOL_NAMES.filter((name) => name !== "get_guide"),
   "publish_file", "update_file", "merge_page_data", "search_gallery", "limits"]);
@@ -96,7 +98,7 @@ export function createBridge(origin: string, serviceSecret: string | undefined, 
     const headers = new Headers(proof);
     headers.set("X-BP-MCP-Service", serviceSecret);
     if (bearer && !proof) headers.set("Authorization", `Bearer ${bearer}`);
-    if (typeof body === "string") headers.set("Content-Type", "application/json");
+    if (body !== undefined && !(body instanceof FormData)) headers.set("Content-Type", "application/json");
     let response: Response | undefined;
     try {
       response = await fetchBackend(url, { method: "POST", headers, body, redirect: "error", signal });
@@ -134,7 +136,7 @@ export function createBridge(origin: string, serviceSecret: string | undefined, 
     const owner = options && "proof" in options ? options.proof : undefined;
     const proof = owner ? "ownerToken" in owner ? { "X-Owner-Token": owner.ownerToken } : { "X-Manage-Key": owner.manageKey } : undefined;
     if (!bearer && !proof) return { ok: false, status: 401, data: { code: "missing_account_proof" }, headers: new Headers() };
-    return post(`/operations/${operation}`, JSON.stringify(args), proof as Record<string, string> | undefined, signal);
+    return post(`/operations/${operation}`, jsonBody(args), proof as Record<string, string> | undefined, signal);
   };
 
   return {
@@ -191,11 +193,13 @@ export function createStdioBridge(baseUrl: string, configuredResource?: string, 
       const payload = object(await response.json());
       checkCancellation(signal);
       const result = object(payload.result);
-      if (response.ok && payload.id === 1 && result.isError !== true) {
+      // A guided answer (done false) refused the change as surely as a tool error.
+      const refused = result.isError === true || object(result.structuredContent).done === false;
+      if (response.ok && payload.id === 1 && !refused) {
         const state = object(result.structuredContent).mergedState;
         return state && typeof state === "object" && !Array.isArray(state) ? reply(200, state) : uncertain();
       }
-      if (response.ok && payload.id === 1 && result.isError === true) {
+      if (response.ok && payload.id === 1 && refused) {
         return reply(409, { code: "merge_refused", message: "BrewPage rejected the Page data change. Read its current settings." });
       }
       return uncertain();
@@ -261,7 +265,7 @@ export function toolAuthority(name: string | undefined, sent: Record<string, unk
     case "domains":
       return selected(args.action === undefined || ["list", "get", "check"].includes(String(args.action)) ? ["domains:read"] : ["domains:write"]);
     case "account":
-      return selected([args.action === undefined || args.action === "status" || args.action === "tokens" ? "account:read" : "account:write"]);
+      return selected([args.action === undefined || ["status", "tokens", "page_sign_ins"].includes(String(args.action)) ? "account:read" : "account:write"]);
     case "notifications":
       return selected(["mark_read", "set_settings", "set_page_switch"].includes(String(args.action)) ? ["account:write"] : ["account:read"]);
     default:

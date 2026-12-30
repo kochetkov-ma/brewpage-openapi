@@ -88,6 +88,12 @@ const PUBLISH_ROWS = [
   ['an HTML page with state and lambda, public', { 'index.html': '<h1>Hi</h1>', 'lambda.js': LAMBDA, 'state.json': '{"collections":{"notes":{}}}' }, ['--public'], [
     { method: 'POST', url: '/api/html?ns=public', token: TOKEN, type: 'application/json', body: { content: '<h1>Hi</h1>', state: { collections: { notes: {} } }, lambda: LAMBDA } },
   ]],
+  ['a page with signIn and fake users', { 'index.html': '<h1>Hi</h1>', 'state.json': '{"signIn":{"who":"list","newRole":"Helper","users":"own"}}', 'users.json': '[{"name":"Ann"}]' }, [], [
+    { method: 'POST', url: '/api/html', token: TOKEN, type: 'application/json', body: { content: '<h1>Hi</h1>', state: { signIn: { who: 'list', newRole: 'Helper', users: 'own' } } } },
+  ]],
+  ['a site without signIn that has a users.json of its own', { 'index.html': '<h1>Hi</h1>', 'users.json': '[1]' }, [], [
+    { method: 'POST', url: '/api/sites', token: TOKEN, type: 'application/json', body: { files: [{ path: 'index.html', content: '<h1>Hi</h1>' }, { path: 'users.json', content: '[1]' }] } },
+  ]],
   ['a text-only site', { 'index.html': '<h1>Hi</h1>', 'data/menu.json': '{"tea":2}', 'lambda.js': LAMBDA }, [], [
     { method: 'POST', url: '/api/sites', token: TOKEN, type: 'application/json', body: { files: [{ path: 'data/menu.json', content: '{"tea":2}' }, { path: 'index.html', content: '<h1>Hi</h1>' }], lambda: LAMBDA } },
   ]],
@@ -233,6 +239,30 @@ test('GIVEN dev --live on a published page WHEN its endpoint reads and writes TH
     },
     'live mode',
   );
+});
+
+test('GIVEN dev on a project whose endpoint notifies the owner WHEN it is called THEN the terminal shows each notice with its channels', async (t) => {
+  const dir = folder({ 'index.html': '<h1>Hi</h1>', 'lambda.js': 'export const endpoints = { async go(req, bp) { for (const m of [{}, { channels: [] }, { channels: ["telegram", "email", "telegram"] }]) await bp.notify.owner({ title: "Booking", text: "Ann,\\nmon-10", ...m }); return 1; } };' });
+  const child = spawn(process.execPath, [CLI, 'dev', dir, '--port', '0', '--memory'], { env: { PATH: process.env.PATH, HOME: process.env.HOME } });
+  t.after(() => child.kill('SIGKILL'));
+  let stdout = '';
+  const base = await new Promise((found) => child.stdout.on('data', (c) => {
+    stdout += c;
+    const m = /Viewer: http:\/\/localhost:(\d+)\//.exec(stdout);
+    if (m) found(`http://127.0.0.1:${m[1]}`);
+  }));
+  const call = await fetch(`${base}/_bp/dev/api/call`, { method: 'POST', body: '{"name":"go"}' }).then((r) => r.json());
+  const exit = new Promise((r) => child.on('close', r));
+  child.kill('SIGINT');
+  assert.deepEqual({ call, exit: await exit, notices: stdout.split('\n').filter((l) => l.startsWith('  notice')) }, {
+    call: 1,
+    exit: 0,
+    notices: [
+      '  notice (captured, not sent): Booking: Ann, mon-10',
+      '  notice (captured, not sent; channels: none): Booking: Ann, mon-10',
+      '  notice (captured, not sent; channels: telegram, email): Booking: Ann, mon-10',
+    ],
+  }, 'notice lines');
 });
 
 test('GIVEN dev on a project WHEN the page and the viewer are opened and the process gets SIGINT THEN both answer and it exits 0 with its state file', async (t) => {

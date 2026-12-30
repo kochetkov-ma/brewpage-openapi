@@ -7,7 +7,7 @@ Custom domains need a free BrewPage profile: sign in at X1, press Add existing t
 This profile already uses all X1 custom domains. Remove or move one.
 This token is in several profiles. Set the domain with a profile token of the profile that should hold it.
 Adding custom domains is paused for now. Try again later.
-X1 isn't registered yet. Buy it from a domain registrar first, then X1. Just bought it? Try again in a few minutes.
+X1 isn't registered yet. Use a free option: a brewpage.app link name for a public page in your profile. Or buy the domain from a registrar first, then add it here. Just bought it? Try again in a few minutes.
 Checked a moment ago. Try again in X1 seconds.
 The DNS records are found and the HTTPS certificate is being issued; nothing to change. Read X1 until status is active, usually within 30 minutes.
 The DNS records are verified; nothing to change. Read X1 until serving is true.
@@ -105,9 +105,9 @@ anchor.exact must be 1-X1 characters.
 anchor.X1 must be 1-X1 characters.
 limit must be 1-X1.
 cursor must be the next value of an earlier page.
-Publishing refused: hiding, removing or changing the BrewPage badge is not allowed. Remove the CSS or script that targets the badge and publish again. Signed in, you can turn the badge off on up to 5 publications.
+Publishing refused: hiding, removing or changing the BrewPage badge is not allowed. Remove the code that hides the badge, then publish again; the same content will be refused again. To hide the badge, publish without that code first, then turn the badge off for that publication with a free profile (up to 5): https://brewpage.app/help#hide-badge
 Encrypted pages are not accepted: content that is encrypted inside the page and decrypted in the browser cannot be checked, so it is not published. To protect a page, publish it unencrypted and use BrewPage's own page password: send the X-Password header with the publish request, or fill in Password under More settings when you publish; readers enter it before the page opens. To send a secret, create a one-time secret link instead: https://brewpage.app/one-time-secret (API: POST /api/secrets). Help: https://brewpage.app/help
-Obfuscated code is not accepted: this page was not published. To keep a page private, protect it with a password (Password under More settings when you publish, or the X-Password header in the API), or share the link only with people you trust.
+This page was not accepted: the automatic check could not approve it, so it was not published. Try again later. If it is refused again, contact us: info@brewpage.app.
 Not found or expired. Publish a new copy with POST /api/X1.
 Wrong type: this id is X1. Use X1 X1.
 Unsupported Accept header. Send Accept: X1 (or */*).
@@ -138,7 +138,7 @@ X1 must not contain NUL (U+0000) characters
 Title must be one line of text without control characters.
 Each tag must be 1-X1 characters.
 A tag must be one line of text without commas or control characters.
-New ownerToken: keep it; send it as X-Owner-Token on later publishes and updates. Give the user link and manageUrl (private: it edits or deletes this publication).
+New ownerToken: keep it; send it as X-Owner-Token on later publishes and updates. To change this publication, PUT the whole new version to ownerLink instead of a new POST: the link stays. Give the user link and manageUrl (private: it edits or deletes this publication).
 TTL X1 X1 is above the X1-day maximum; set to X1 X1.
 TTL X1 X1 is below the X1-day minimum; set to X1 day.
 Republishing keeps the address mode; change it in Manage.
@@ -219,11 +219,11 @@ File type could not be determined; give the file a supported extension
 Bytes are not text (NUL or control bytes). Save text as UTF-8 or UTF-16 with a BOM; upload binaries under their real type.
 Too many partner requests; retry later.
 The archive expands past its X1 archive expansion limit, skipped system files included. Remove unneeded files such as __MACOSX/ and re-create the ZIP.
-File 'X1' is over X1; sites allow at most X1 per file. Shrink or remove it and try again.
+File 'X1' is over X1; sites allow at most X1 per file (videos X1). Shrink or remove it and try again.
 Site files add up to more than X1 uncompressed; sites allow at most X1 in total. Remove some files and try again.
 The archive has more than X1 files; sites allow at most X1 files (system files such as .DS_Store don't count). Remove some files and try again.
 Invalid path: 'X1' contains '..'; use paths relative to the site folder.
-File 'X1' is X1; sites allow at most X1 per file. Shrink or remove it and try again.
+File 'X1' is X1; sites allow at most X1 per file (videos X1). Shrink or remove it and try again.
 Site files add up to X1; sites allow at most X1 in total. Remove some files and try again.
 No HTML file found in upload. X1 Add an .html page, or publish the code as text via POST /api/html.
 This site serves a file named lambda.js or with the same bytes as `lambda`, so `lambda` alone would publish your server code: send the site files again together with `lambda` (that file is then left out), or rename or change the file.
@@ -279,3 +279,124 @@ schedule.example.org points elsewhere: replace its CNAME record with the CNAME r
 The HTTPS certificate could not be issued. Make sure exactly the DNS records in records[] exist exactly as given (at Cloudflare set Proxy status to DNS only). Then call POST /api/domains/schedule.example.org/check once and read GET /api/domains/schedule.example.org until status is active.
 The DNS records broke after going live; the domain is still served until 2026-12-30T10:00:00Z, then disconnected. Restore exactly the DNS records in records[] at the DNS provider. Then call POST /api/domains/schedule.example.org/check once and read GET /api/domains/schedule.example.org until status is active.
 Delete the AAAA record of schedule.example.org listed in records[]: it points elsewhere. Then call POST /api/domains/schedule.example.org/check once and read GET /api/domains/schedule.example.org until status is active.
+Custom domain not set: X1 isn't registered yet. Use a free option: a brewpage.app link name for a public page in your profile. Or buy the domain from a registrar first, then set it with PUT /api/publications/X1/X1/X1/domain. Just bought it? Try again in a few minutes.
+Obfuscated server code is not accepted: nothing was published. Send readable source code instead.
+Rate limited. Retry after X1 s. After the wait, many files can go up as one site: a ZIP with an index.html. A free account gets higher limits: X1
+This page opens in about a minute.
+Not found, or the owner key is missing or wrong. Send X-Owner-Token (ownerToken from the create answer) or X-Manage-Key (the part after #k= in manageUrl). Have neither? Ask the user for the management link.
+Missing X-Owner-Token header. Send X-Owner-Token (ownerToken from the create answer) or X-Manage-Key (the part after #k= in manageUrl). Have neither? Ask the user for the management link.
+Not the owner: this X-Owner-Token did not create it. Send X-Owner-Token (ownerToken from the create answer) or X-Manage-Key (the part after #k= in manageUrl). Have neither? Ask the user for the management link.
+Invalid X-Manage-Key. Send X-Owner-Token (ownerToken from the create answer) or X-Manage-Key (the part after #k= in manageUrl). Have neither? Ask the user for the management link.
+Password missing or wrong: send it as X-Password.
+Too many updates of this page in the last hour. Retry after X1 s.
+Too many updates of this page in the last hour. Retry after X1 s. A free account gets higher limits: X1
+X1 links to X1 files this site does not hold: X1, X1, X1 and X1 more. Send the site again with every file and its path, or as a ZIP.
+Page data is off on this page, so visitors cannot save entries. Turn it on with PATCH /api/X1/X1/state.
+List 'X1' is not declared on this page. The page declares no lists.
+List 'X1' is not declared on this page. Declared lists: X1, X1.
+List 'X1' is not declared on this page. Declared lists: X1, X1. Signed-in and invited people: GET /api/X1/X1/state/_users.
+This page needs your agreement to share what it asks for.
+This user list is full (10,000 people).
+Managing users needs the BrewPage profile that holds this page. Sign in or use its profile token.
+This page already has a user list with people. If other pages share it, send your whole state with signIn.users "own" to PATCH /api/{ns}/{id}/state first; else delete its people first. Or keep the list.
+The request has a mistake: an invited person who never signed in can't be blocked. Delete the invitation instead. Nothing was changed.
+This list already has visitors' entries, so more people can't be allowed to read it. Use a new list name for the wider version.
+List X1 keeps who can read it (visitor entries exist); use a new list name to let more people read.
+Visitor sign-in was not turned on or changed. Send the same publish or setting again with the X-Owner-Token header set to the token the user gave you (or your own), if it belongs to a BrewPage profile.
+The page in signIn.users is not a page of yours with visitor sign-in. This page keeps the list of people it had, or gets a new one.
+This page keeps its user list: it has people and other pages share it. To start a new one, send your whole state with signIn.users "own" to PATCH /api/{ns}/{id}/state.
+onSignIn is saved but does not run: this page has no sign-in. Turn it on with `signIn` in `state`.
+Setting signIn.newRole must be a role of 1 to 40 characters, no control characters, not owner, user or visitor; dropped.
+Setting read of list X1 needs signIn; kept as sent, it lets nobody in until then.
+The data settings has a mistake: signIn.ask.name must be "optional". Nothing was changed.
+The request has a mistake: send grants or blocked in users[X1]. Nothing was changed.
+The request has a mistake: grants.role must be null or a role of 1 to 40 characters, no control characters, not owner, user or visitor. Nothing was changed.
+The request has a mistake: users[X1].email is the page owner's own address. Nothing was changed.
+The request has a mistake: the page's owner has every right here and can't be changed. Nothing was changed.
+The request has a mistake: the page's owner can't be deleted. Nothing was changed.
+The request has a mistake: nickname must be 1 to 40 characters and not look like a random one. Nothing was changed.
+The data settings has a mistake: write "author" of list X1 needs mode "shared". Nothing was changed.
+The data settings has a mistake: read of list X1 needs mode "shared". Nothing was changed.
+The data settings has a mistake: read of list X1 needs signIn. Nothing was changed.
+The data settings has a mistake: write of list X1 needs signIn. Nothing was changed.
+The data settings has a mistake: they are larger than 16 KB. Nothing was changed.
+The data settings has a mistake: a number in them is too long or a value is nested too deep. Nothing was changed.
+The data settings has a mistake: they must be a JSON object. Nothing was changed.
+The data settings has a mistake: they hold more than one JSON value. Nothing was changed.
+The data settings has a mistake: they are not valid JSON. Nothing was changed.
+The data settings has a mistake: they declare more than 32 lists. Nothing was changed.
+The data settings has a mistake: accountOffer must be true or false. Nothing was changed.
+The data settings has a mistake: the list name _storage is reserved. Nothing was changed.
+The data settings has a mistake: a choice of list X1 holds a \u0000 or an unpaired surrogate. Nothing was changed.
+The data settings has a mistake: the choice "other" of list X1 is reserved. Nothing was changed.
+The data settings has a mistake: choices.X1 of list X1 allows at most 32 values. Nothing was changed.
+The data settings has a mistake: list X1 allows at most 4 choices fields. Nothing was changed.
+The data settings has a mistake: a setting name holds a \u0000 or an unpaired surrogate. Nothing was changed.
+Setting signIn must be an object, true, false or null; left as it was.
+Setting signIn.who must be "anyone" or "list"; read as "list".
+Setting signIn.users must be a page link or "own"; dropped.
+Setting signIn.ask must be an object; dropped, nothing is asked.
+Setting signIn.ask.email must be "optional" or "required"; dropped, it is not asked.
+Setting signIn.ask.name must be "optional"; dropped, it is not asked.
+Setting signIn.ask.name must be "optional"; read as "optional".
+Setting write of list X1 must be a list of up to 8 roles, each 1 to 40 characters, no control characters, not owner, user or visitor; read as [], nobody but the author.
+Setting write of list X1 must be "visitors", "author" or "accounts"; read as [], nobody but the author.
+Setting read of list X1 must be "everyone", "accounts" or a list of up to 8 roles, each 1 to 40 characters, no control characters, not owner, user or visitor; read as [], nobody but the author.
+Setting write of list X1 needs signIn; kept as sent, it lets nobody in until then.
+Setting read of list X1 needs mode "shared"; dropped, the list stays private.
+`state` was a JSON string; its text was read as the settings object.
+`state` value "X1" read as {}: page data on with default settings.
+`state` settings read from the inner `X1` object.
+Unknown `state` key X1 ignored.
+X1 more unknown `state` keys ignored.
+X1 more `state` values read in their closest valid form.
+`X1` value "X1" read as true.
+`collections.X1` value true read as {}.
+`collections.X1` value "X1" read as {"mode":"shared"}.
+`collections` list of names read as lists with default settings.
+`X1.choices.X1` value X1 read as the text "X1".
+Limit X1 set to X1, the highest allowed.
+Limit X1 set to X1, the lowest allowed.
+The request has a mistake: share must be an object. Nothing was changed.
+The request has a mistake: share holds a key this page does not ask for. Nothing was changed.
+The request has a mistake: share.email must be the address the screen offered. Nothing was changed.
+The request has a mistake: share.name must be an object with firstName and lastName. Nothing was changed.
+The request has a mistake: share.name needs a first or last name. Nothing was changed.
+The request has a mistake: share.name.firstName must be a text of up to 64 characters. Nothing was changed.
+The request has a mistake: q is longer than 100 characters. Nothing was changed.
+The request has a mistake: q must be text. Nothing was changed.
+The request has a mistake: role must be owner, user or a role of 1 to 40 characters, no control characters, not owner, user or visitor. Nothing was changed.
+The request has a mistake: users[X1].email is not an email address. Nothing was changed.
+The request has a mistake: blocked in users[X1] must be true or false. Nothing was changed.
+The request has a mistake: users[X1] must be an object. Nothing was changed.
+The request has a mistake: the body takes only grants and blocked. Nothing was changed.
+The request has a mistake: it is not valid JSON. Nothing was changed.
+The request has a mistake: send users with 1 to 100 people. Nothing was changed.
+The request has a mistake: the cursor is not valid. Nothing was changed.
+Saving is not available on this page right now.
+Page data can be used only from the page itself.
+Not found in this list.
+Only the page's author can change this list.
+There is no room to save more on this page.
+This is too big to save in one entry. Make it shorter.
+Only the page's owner can do this.
+Sign in to BrewPage to save here.
+This list does not take files.
+This kind of file can't be uploaded to this list.
+This file is too big to upload here.
+This file can't be uploaded here.
+This page could not accept that right now. Please try again.
+The author of this page has not given you access.
+Your role can't change this list.
+You have reached what one visitor can save here. Remove an older entry of yours to make room.
+You have reached what one visitor can save here. Remove an older file of yours to make room.
+Not extended, the expiry stays as it was. Add your owner token to a free profile (X1), then send this call again.
+Not extended, the expiry stays as it was. Add this publication to a free profile by its manage link at X1, then send this call again.
+If an MX record points to X1 itself, first point it to another name with the old address, such as mail.X1, or mail stops arriving.
+TTL 'X1' was ignored; updates keep the original expiry. To keep it longer, POST /api/{type}/{ns}/{id}/extend with an owner token that is in a free profile.
+Malformed request body: send JSON {"key": "color", "value": "red"}; value is a string
+Malformed request body: send JSON {"value": "red"}; value is a string
+Content-Type 'X1' is not supported; accepted: application/json, application/*+json: send JSON {"key": "color", "value": "red"}; value is a string
+Content-Type 'X1' is not supported; accepted: application/json, application/*+json: send JSON {"value": "red"}; value is a string
+This entry is over X1 bytes, the page's maxDocBytes. Raise maxDocBytes in the page's state (up to X1), or keep a growing list as many entries, not one.
+This entry is over X1 bytes, the highest maxDocBytes. Keep a growing list as many entries, not one.

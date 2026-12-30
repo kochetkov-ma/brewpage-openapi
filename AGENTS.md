@@ -1,3 +1,8 @@
+---
+last_updated: "2026-12-14"
+update_every: 10d
+---
+
 # BrewPage OpenAPI contributor guidance
 
 Keep schema authority with the backend export; do not hand-edit generated OpenAPI copies or provenance. Use the import and verification flow in [README.md](README.md). Treat the Gemini context, install pins and public examples as product behavior: verify changes against the matching published API or MCP contract.

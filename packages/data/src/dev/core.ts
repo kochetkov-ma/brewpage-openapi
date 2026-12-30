@@ -2,7 +2,7 @@
 // Typed view of the synced runner core (lambda/runner/core, scripts/sync-lambda.mjs); same engine and texts as the server.
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
-export type Trigger = "entry" | "comment" | "before_write" | "endpoint";
+export type Trigger = "entry" | "comment" | "before_write" | "sign_in" | "endpoint";
 export type Outcome = "ok" | "threw" | "cpu" | "wall" | "memory" | "stack" | "host_calls" | "output" | "crash";
 
 export interface RunLimits {

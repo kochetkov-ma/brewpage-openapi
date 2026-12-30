@@ -34,8 +34,9 @@ function runLines(r: Run): string[] {
   for (const c of r.calls) {
     lines.push(c.error ? `  ${c.op} ${c.error.code}: ${c.error.message}` : `  ${c.op} ok`);
     if (c.op === "notify.owner" && !c.error) {
-      const m = c.args.message as { title?: string; text?: string };
-      lines.push(`  notice (captured, not sent): ${clean(m.title)}: ${clean(m.text)}`);
+      const m = c.args.message as { title?: string; text?: string; channels?: string[] | null };
+      const channels = m.channels ? `; channels: ${[...new Set(m.channels)].join(", ") || "none"}` : "";
+      lines.push(`  notice (captured, not sent${channels}): ${clean(m.title)}: ${clean(m.text)}`);
     }
   }
   for (const l of r.logs) lines.push(`  console.${l.level}: ${l.text}`);

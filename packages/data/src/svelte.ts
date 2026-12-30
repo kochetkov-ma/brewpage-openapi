@@ -49,7 +49,7 @@ export const role: Readable<Role> = derived(
     if (!$data.state) return;
     let live = true;
     $data.state.onRole((next) => {
-      if (live) set(next === "owner" ? "owner" : "visitor");
+      if (live) set(next);
     });
     return () => {
       live = false;

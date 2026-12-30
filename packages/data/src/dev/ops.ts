@@ -3,8 +3,8 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import type { Json, Trigger } from "./core.js";
-import { ruleOf, type StateConfig } from "./state-config.js";
-import { contentTypeOf as contentType, item, publicId, type Comment, type Entry, type Store } from "./store.js";
+import { isObject, ruleOf, type StateConfig } from "./state-config.js";
+import { contentTypeOf as contentType, item, publicId, type Comment, type Entry, type NoticeChannel, type Store } from "./store.js";
 import { DEV_TEXTS, OP_TEXTS, RUN_CAPS, SERVER_OP_TEXTS, STATE_TEXTS, fill, type OpCapKey } from "./texts.js";
 
 export class OpError extends Error {
@@ -79,7 +79,7 @@ const CAP_OF: Record<string, OpCapKey> = {
   "site.write": "site",
   fetch: "fetch",
 };
-const BEFORE_WRITE_OPS = new Set(["data.get", "data.list", "data.count"]);
+const READER_OPS =new Set(["data.get", "data.list", "data.count"]);
 const WRITES = new Set([...Object.keys(CAP_OF).filter((op) => op !== "fetch"), "comments.reply", "comments.remove"]);
 const callName = (op: string): string => (op === "fetch" ? "fetch" : `bp.${op}`);
 
@@ -110,7 +110,6 @@ export const kotlinTrim = (s: string): string => s.replace(new RegExp(`^${KOTLIN
 
 const utf8 = (s: string): number => Buffer.byteLength(s, "utf8");
 const chars = (s: string): number => [...s].length;
-const isObject = (v: Json | undefined): v is { [key: string]: Json } => v !== null && typeof v === "object" && !Array.isArray(v);
 const invalid = (call: string, what: string): OpError => new OpError("invalid_argument", fill(OP_TEXTS.option, { call, what }));
 // What `JSON.stringify(arg ?? null)` shows in a refusal (server OpArgs.shown: cut at 200 characters).
 const shown = (v: Json | undefined): string => {
@@ -122,6 +121,24 @@ const shown = (v: Json | undefined): string => {
 export function cleanText(raw: string, max: number): string | null {
   const text = kotlinTrim(raw.replace(/\r\n?/g, "\n").replace(COMMENT_DROPPED, ""));
   return text !== "" && chars(text) <= max ? text : null;
+}
+
+// Java `\R` (server LambdaNotifyOps.LINE_BREAK): each line break of a notice becomes one space.
+const LINE_BREAK = /\r\n|[\n\u000B\f\r\u0085\u2028\u2029]/g;
+const noticeText = (v: Json | undefined, max: number): string | null => (typeof v === "string" ? cleanText(v.replace(LINE_BREAK, " "), max) : null);
+
+/** Server LambdaNoticeCheck.linkAllowed: this origin, no user part; spaces and controls are refused before `URL` drops them. */
+function noticeLink(link: Json, origin: string): link is string {
+  if (typeof link !== "string" || link.length > 2048 || /[\p{Z}\p{Cc}]/u.test(link) || !URL.canParse(link)) return false;
+  const url = new URL(link);
+  return url.username === "" && url.password === "" && url.origin === origin;
+}
+
+/** `channels` of bp.notify.owner without repeats (server LambdaNotifyOps.named); absent or null = null. */
+function noticeChannels(v: Json | undefined): NoticeChannel[] | null {
+  if (v === undefined || v === null) return null;
+  if (!Array.isArray(v) || !v.every((c) => c === "telegram" || c === "email")) throw new OpError("invalid_argument", OP_TEXTS.notifyChannels);
+  return [...new Set(v as NoticeChannel[])];
 }
 
 function depth(v: Json, d = 0): number {
@@ -442,7 +459,7 @@ export function createOps(ctx: OpContext, trigger: Trigger, handler: string, cal
   };
 
   const run = async (op: string, a: Record<string, Json>): Promise<Json> => {
-    if (trigger === "before_write" && !BEFORE_WRITE_OPS.has(op)) throw new OpError("not_allowed", fill(OP_TEXTS.beforeWrite, { op: callName(op) }));
+    if ((trigger === "before_write" || trigger === "sign_in") && !READER_OPS.has(op)) throw new OpError("not_allowed", fill(trigger === "sign_in" ? OP_TEXTS.onSignIn : OP_TEXTS.beforeWrite, { op: callName(op) }));
     const call = callName(op);
     switch (op) {
       case "data.get": {
@@ -561,17 +578,14 @@ export function createOps(ctx: OpContext, trigger: Trigger, handler: string, cal
       case "notify.owner": {
         const m = a.message;
         if (!isObject(m)) throw new OpError("invalid_argument", OP_TEXTS.notifyFields);
-        if (Object.hasOwn(m, "channels")) throw new OpError("invalid_argument", OP_TEXTS.notifyChannels);
-        // Server LambdaNotifyOps: line breaks read as spaces, then the comment text rules (code points).
-        const title = typeof m.title === "string" ? cleanText(m.title.replace(/\n/g, " "), 80) : null;
-        const text = typeof m.text === "string" ? cleanText(m.text.replace(/\n/g, " "), 500) : null;
+        const channels = noticeChannels(m.channels);
+        const title = noticeText(m.title, 80);
+        const text = noticeText(m.text, 500);
         if (title === null || text === null) throw new OpError("invalid_argument", OP_TEXTS.notifyFields);
         const link = m.link;
-        if (link !== undefined && !(typeof link === "string" && link.length <= 2048 && URL.canParse(link) && new URL(link).origin === page_.origin)) {
-          throw new OpError("invalid_argument", OP_TEXTS.notifyLink);
-        }
+        if (link !== undefined && !noticeLink(link, page_.origin)) throw new OpError("invalid_argument", OP_TEXTS.notifyLink);
         spend(op);
-        ctx.store.notice(link === undefined ? { title, text } : { title, text, link: link as string });
+        ctx.store.notice({ title, text, ...(link === undefined ? {} : { link }), ...(channels === null ? {} : { channels }) });
         return { sent: true };
       }
       case "site.list": {

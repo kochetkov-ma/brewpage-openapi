@@ -169,6 +169,7 @@ for (const row of EXAMPLES) {
 const tryIt = (body) => `export const endpoints = { async go(req, bp) { try { return await (async () => { ${body} })(); } catch (e) { return e.code + ": " + e.message; } } };`;
 const refused = (url) => `not_allowed: fetch refused: ${url} is not a public https:// address. Only public https:// URLs work.`;
 const BW_ONLY = (op) => `not_allowed: ${op} is not available in beforeWrite: it may only read with bp.data.get, bp.data.list and bp.data.count. Do it in onEntry, which runs after the save.`;
+const BAD_CHANNELS = 'invalid_argument: bp.notify.owner: channels must be a list of "telegram" and "email", or left out.';
 
 const ENDPOINT_ROWS = [
   ['private and non-https fetch targets', "const out = []; for (const u of ['http://example.com/', 'https://example.com:8443/', 'https://127.0.0.1/', 'https://2130706433/', 'https://10.0.0.5/', 'https://169.254.169.254/', 'https://[::1]/', 'https://[::ffff:127.0.0.1]/', 'https://localhost/', 'https://postgres/', 'https://user:pw@example.com/']) { try { await fetch(u); out.push('ok'); } catch (e) { out.push(e.code + ': ' + e.message); } } return out;", {}, [
@@ -191,7 +192,14 @@ const ENDPOINT_ROWS = [
     'not_found: bp.account: ref must be {type, namespace, id} from bp.account.list() of your own profile.',
     { type: 'json', contentType: 'application/json', text: '{"a":1}' },
   ]],
-  ['notify channels',"return await bp.notify.owner({ title: 't', text: 'x', channels: ['mail'] });", {}, 'invalid_argument: bp.notify.owner: channels are not available yet.'],
+  ['notify channels refused before the other fields and never counted', "const out = []; for (const m of [{ channels: ['mail'] }, { channels: 'email', title: 't', text: 'x' }, { channels: { 0: 'email' }, title: 't', text: 'x' }, { channels: ['email', null], title: 't', text: 'x' }, { channels: ['Email'], title: 't', text: 'x', link: 'https://other.example/' }, { channels: ['email'], text: 'x', link: 'https://other.example/' }, { channels: ['email'], title: 't', text: 'x' }]) { try { out.push(await bp.notify.owner(m)); } catch (e) { out.push(e.code + ': ' + e.message); } } return out;", {}, [
+    BAD_CHANNELS, BAD_CHANNELS, BAD_CHANNELS, BAD_CHANNELS, BAD_CHANNELS,
+    'invalid_argument: bp.notify.owner needs {title, text}: title 1-80 and text 1-500 characters.',
+    { sent: true },
+  ]],
+  ['notice links with a user part, whitespace or a control character, then an encoded one', "const out = []; for (const link of ['https://paypal.com@localdev.example/', 'https://:pw@localdev.example/', 'https://localdev.example/a b', ' https://localdev.example/', 'https://localdev.example/a\\nb', 'https://localdev.example/\\u0001', 'https://localdev.example/\\u0085', 'https://localdev.example/\\u00a0', 'https://localdev.example/a%20b?day=1#x']) { try { out.push(await bp.notify.owner({ title: 't', text: 'x', link })); } catch (e) { out.push(e.code + ': ' + e.message); } } return out;", { url: 'https://localdev.example/' }, [
+    ...Array(8).fill("invalid_argument: bp.notify.owner: link must be an address on this page's own host."), { sent: true },
+  ]],
   ['site write on an HTML page', "return await bp.site.write('data/a.json', '{}');", {}, 'not_allowed: bp.site.write works only on sites; this page is one HTML page.'],
   ['account read without the owner setting', 'return await bp.account.list();', {}, 'not_granted: bp.account needs the owner switch "Reads your other pages" for this page: turn it on in the manage page or with publication_settings lambda.accountRead.'],
   ['account read with the owner setting', "const l = await bp.account.list(); return [l, await bp.account.read(l.items[0]), await bp.account.data(l.items[0]).get('votes', 'a')];", {
@@ -223,6 +231,24 @@ for (const [name, body, options, expected] of ENDPOINT_ROWS) {
   });
 }
 
+// The contract corpus compares a notice's title and text only: the captured channels are asserted here.
+const NOTICE_ROWS = [
+  ['channels left out', '', {}],
+  ['channels null', 'channels: null', {}],
+  ['channels an empty list', 'channels: []', { channels: [] }],
+  ['channels telegram', "channels: ['telegram']", { channels: ['telegram'] }],
+  ['channels email', "channels: ['email']", { channels: ['email'] }],
+  ['channels both, repeated, beside an address and a chat id', "channels: ['email', 'telegram', 'email'], to: 'x@example.com', email: 'x@example.com', chatId: 1", { channels: ['email', 'telegram'] }],
+  ['every kind of line break in title and text', "title: 'New\\rbooking\\r\\nnow', text: 'a\\nb\\rc\\r\\nd\\u000Be\\u000Cf\\u0085g\\u2028h\\u2029i'", { title: 'New booking now', text: 'a b c d e f g h i' }],
+];
+
+for (const [name, field, captured] of NOTICE_ROWS) {
+  test(`GIVEN notify ${name} WHEN the endpoint notifies the owner THEN the captured notice is exact, on one line, with channels only when given`, async (t) => {
+    const dev = await open(t, { source: tryIt(`return await bp.notify.owner({ title: 't', text: 'x', ${field} });`) });
+    assert.deepEqual({ answer: await dev.call('go'), notices: dev.notices() }, { answer: { sent: true }, notices: [{ title: 't', text: 'x', ...captured }] }, name);
+  });
+}
+
 test('GIVEN a site folder WHEN an endpoint lists, reads and writes members THEN only data members are written, 2 per run', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'bp-dev-site-'));
   mkdirSync(join(dir, 'data'));
@@ -251,6 +277,7 @@ test('GIVEN a site folder WHEN an endpoint lists, reads and writes members THEN 
 test('GIVEN beforeWrite calling a write, fetch, notify and site op WHEN a visitor saves THEN each call is refused not_allowed and the save goes on', async (t) => {
   const dev = await open(t, {
     source: "export async function beforeWrite(event, bp) { for (const f of [() => bp.data.set('l', 'k', 1), () => fetch('https://api.example.com/'), () => bp.notify.owner({ title: 't', text: 'x' }), () => bp.site.list(), () => bp.data.get('l', 'k')]) { try { await f(); } catch (e) {} } }",
+    limits: { before_write: { wallMs: 10000 } },
   });
   const saved = await dev.entry('notes', { text: 'hi' }, { key: 'n1' });
   assert.deepEqual(

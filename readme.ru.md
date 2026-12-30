@@ -11,7 +11,7 @@
 [BrewPage](https://brewpage.app) — бесплатный хостинг HTML-страниц, Markdown-документов, многофайловых сайтов, AI-артефактов, JSON-документов, хранилищ ключ-значение и файлов. Регистрация и API-ключ не нужны. Используйте ссылку `link` из ответа без изменений: публикация может открываться по пути BrewPage или на собственном поддомене.
 
 - **HTML и Markdown** — сырой HTML или Markdown, отрисованный в оформленную страницу, до 5 МиБ, с короткой ссылкой.
-- **Сайты** — ZIP-архив или отдельные файлы (до 200 файлов, до 5 МиБ каждый, всего до 20 МиБ; актуальные значения: `GET /api/limits`).
+- **Сайты** — ZIP-архив или отдельные файлы (до 300 файлов, до 5 МиБ каждый (видео до 20 МиБ), всего до 20 МиБ; актуальные значения: `GET /api/limits`).
 - **Ключ-значение** — пары в хранилище по namespace и ID, до 1000 ключей, изменяются владельцем на месте.
 - **JSON** — произвольные документы до 1 МиБ, до 10 000 документов в namespace.
 - **Файлы** — изображения, PDF, видео, аудио, архивы, код; до 5 МиБ (видео до 20 МиБ, через REST с `X-Owner-Token` бесплатного профиля до 50 МиБ), с предпросмотром.
@@ -85,7 +85,7 @@ claude mcp add --transport http brewpage --scope user https://brewpage.app/mcp
   "mcpServers": {
     "brewpage": {
       "command": "npx",
-      "args": ["-y", "brewpage-mcp@3.11.0"]
+      "args": ["-y", "brewpage-mcp@3.17.0"]
     }
   }
 }
@@ -108,6 +108,7 @@ claude mcp add --transport http brewpage --scope user https://brewpage.app/mcp
 | Интерактивная документация | https://kochetkov-ma.github.io/brewpage-openapi/ |
 | GitHub Action | https://github.com/kochetkov-ma/brewpage-action |
 | Плагины и навык публикации | https://github.com/kochetkov-ma/brewpage-publish-plugins |
+| Код 27 официальных шаблонов, каждый в одном HTML-файле: например, игры, формы, опросы и планировщики, которые сохраняют то, что вводят посетители | https://github.com/kochetkov-ma/brewpage-templates |
 | Релизы | https://github.com/kochetkov-ma/brewpage-openapi/releases |
 
 Зеркала репозитория: [GitFlic](https://gitflic.ru/project/brewcode/brewpage-openapi), [SourceCraft](https://sourcecraft.dev/kochetkov-ma/brewpage-openapi), [GitVerse](https://gitverse.ru/brewpage/brewpage-openapi).

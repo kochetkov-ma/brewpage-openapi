@@ -7,7 +7,10 @@ import { AGENT_INSTRUCTIONS, agentTool } from "./agent-texts.js";
 import { linkOnlyPlan, type LinkOnlyAgent } from "./agents.js";
 import { RETIRED_ARGUMENT, RETIRED_TOOLS, retiredNote } from "./compat.js";
 import { connectionRequired, localSignIn, toolAuthority, type Bridge } from "./compact/auth.js";
-import { bridgeOutcomeUnknown, COMPACT_TOOL_NAMES, isClientAbort, isTimeout, sourceRefusal, SourceTooLarge, SourceTooSlow, type CompactContext, type CompactToolName, type FailureReason, type Refusal as CompactRefusal, type Scope, type SelfHostedAccount, type Target, type ToolAnswer, type ToolShape, type ToolSpec } from "./compact/context.js";
+import { fixableMiss, listNoticeLines, notDone, notDoneOrFailed, noticeInTools, OWNER_KEY_HELP, refusalInFields } from "./compact/guidance.js";
+import { holdsInfinity, jsonBody } from "./json-body.js";
+import { fetchApi } from "./multipart.js";
+import { bridgeOutcomeUnknown, COMPACT_TOOL_NAMES, isClientAbort, isTimeout, sourceRefusal, SourceStatus, SourceTooLarge, SourceTooSlow, type CompactContext, type CompactToolName, type FailureDetail, type FailureReason, type Refusal as CompactRefusal, type Scope, type SelfHostedAccount, type Target, type ToolAnswer, type ToolShape, type ToolSpec } from "./compact/context.js";
 import { registerAccountGuides, selfHostedSignInHint } from "./compact/account-guides.js";
 import { ACCOUNT_LINK_NEEDS_ACCOUNT, DEFAULT_ACCOUNT_ORIGIN, fromAccountLink } from "./compact/account-url.js";
 import { legacyAccountScopes, signedLegacyCall, type CompactDispatch } from "./compact/legacy-account.js";
@@ -88,11 +91,11 @@ const STORED_TOKEN_SENT = "this server's signed-in token";
 const NEW_GUIDE_TOPICS = new Set(["publishing", "limits", "stats", "account", "lambda", "links"]);
 const MANAGED_HTML_TOOL = "publish_html";
 
-export type { FailureReason };
+export type { FailureDetail, FailureReason };
 
 export interface ServerOptions {
-  /** Called once per failed tool call with its class; never an argument, a token or answer text. */
-  onFailure?: (reason: FailureReason) => void;
+  /** Called for a failed or guided tool call with its class and declared names or codes; never an argument value, a token or answer text. */
+  onFailure?: (reason: FailureReason, detail?: FailureDetail) => void;
   /** BrewPage origin for API calls; default https://brewpage.app. */
   baseUrl?: string;
   /** Transport profile; default LOCAL. */
@@ -190,7 +193,6 @@ const NEEDS_SUBDOMAIN_KEY_TAIL = " (needs the owner token; without it the user o
 /** `Next:` line per page-data notice code that has a fix the agent can make itself. */
 const PAGE_DATA_NOTICE_NEXT = new Map([
   [NEEDS_SUBDOMAIN_CODE, NEEDS_SUBDOMAIN_NEXT],
-  ["state-not-declared", "Next: configure_page_data with state {} turns Page data on, or send `state` with the next update_html"],
   ["state-no-sdk", "Next: add <script src=\"https://brewpage.app/js/state.js\"></script> before the page's own code, then update_html with that content"],
 ]);
 const PAGE_DATA_TAB_LINE = "Page data entries: the user reads them in the Data tab of the management link (MANAGE LINK below); get_page_data reads them too.";
@@ -430,7 +432,7 @@ const DOMAIN_REASONS: Record<string, string> = {
 };
 const DOMAIN_READ_STATUS = "read the status with list_domains (same type, namespace and id, or hostname)";
 const DOMAIN_NEXT_CREATE = "Next: give the user exactly these DNS records to create at their DNS provider (`host` is the name DNS panels ask for). " +
-  "MX/mail records stay; an A, AAAA or CNAME record at the same name is replaced. When the user says the records exist, call check_domain once, then " +
+  "MX/mail records stay, but when the root domain itself is connected, an MX record that points to it first moves to another name with the old address, or mail stops; an A, AAAA or CNAME record at the same name is replaced. When the user says the records exist, call check_domain once, then " +
   DOMAIN_READ_STATUS + " until it is active: BrewPage checks on its own (first full check about 15 minutes after adding), " +
   "usually live within 30 minutes, HTTPS is automatic. Call check_domain again only after a DNS change.";
 const DOMAIN_NEXT_VERIFYING = "Next: DNS records are found and HTTPS is being issued. To follow it, " + DOMAIN_READ_STATUS +
@@ -446,7 +448,7 @@ const CUSTOM_DOMAIN_GUIDE = [
   "Steps:",
   "1) set_domain (type, namespace, id, hostname), or `domain` on publish_html. The hostname is bare: www.example.com or example.com, no scheme or path.",
   "2) Give the user exactly the DNS records of the result to create at their DNS provider (`host` is the name DNS panels ask for); never values from memory.",
-  "   MX/mail records stay; an A, AAAA or CNAME record at the same name is replaced. At Cloudflare set Proxy status to DNS only.",
+  "   MX/mail records stay, but when the root domain itself is connected, an MX record that points to it first moves to another name with the old address, or mail stops; an A, AAAA or CNAME record at the same name is replaced. At Cloudflare set Proxy status to DNS only.",
   "3) When the user says the records exist: check_domain once.",
   "4) Read the status with list_domains (type, namespace, id) until it is active. BrewPage checks on its own (first full check about 15 minutes after adding);",
   "   usually live within 30 minutes, HTTPS is issued automatically. check_domain again only after a DNS change; on 429 wait Retry-After and read instead.",
@@ -651,6 +653,10 @@ function ownerNext(operation: string, status: number, data: unknown, fromEnv: bo
   return hints.length ? hints.join(" ") : undefined;
 }
 
+/** The API's answer without its step about a management link, which these tools do not take. */
+const tokenOnly = (data: unknown): unknown => JSON.parse(JSON.stringify(data ?? null)
+  .replaceAll(OWNER_KEY_HELP, "Send ownerToken (from the create answer)."));
+
 /** Hint line of a 409 on a frozen old publication, else none. */
 function oldReadOnlyHint(status: number, data: unknown, operation: string): string[] {
   if (status !== 409 || (data as { code?: unknown } | null)?.code !== OLD_READ_ONLY_CODE) return [];
@@ -715,7 +721,8 @@ function hostingResponseLines(data: Record<string, unknown>): string[] {
 function notices(data: Record<string, unknown>): Array<{ code: string; message: string }> {
   if (!Array.isArray(data.notices)) return [];
   return data.notices.filter((n): n is { code: string; message: string } =>
-    typeof n === "object" && n !== null && typeof n.code === "string" && typeof n.message === "string");
+    typeof n === "object" && n !== null && typeof n.code === "string" && typeof n.message === "string")
+    .map(({ code, message }) => ({ code, message: noticeInTools(message, "legacy") }));
 }
 
 /** Each tolerated-input adjustment, verbatim; the credential alert prints separately, first.
@@ -739,7 +746,7 @@ function credentialAlertLines(data: Record<string, unknown>): string[] {
   return alerts.length ? [...alerts, ``] : [];
 }
 
-const SIGN_IN_HINT = "Optional: sign in free (Google or any email) at https://account.brewpage.app to never lose your pages or tokens and to mint tokens that never expire. Not needed to publish.";
+const SIGN_IN_HINT = "Optional: sign in free (Google, GitHub, Telegram or email) at https://account.brewpage.app to never lose your pages or tokens and to mint tokens that never expire. Not needed to publish.";
 
 /** Private management link (present only when minted) and the public listing state. */
 function ownerLinkLines(data: Record<string, unknown>): string[] {
@@ -808,7 +815,7 @@ const OFFSET_SCHEMA = z.number().int().min(0).optional().describe("Character off
 /** Stdio source download: plain fetch with the client User-Agent; a non-2xx answer becomes the tool error. */
 async function plainFetchSource(url: string, userAgent: string, signal?: AbortSignal): Promise<Blob> {
   const res = await fetch(url, { headers: { "User-Agent": userAgent }, signal });
-  if (!res.ok) throw new Error(`Failed to fetch file from URL: ${res.status} ${res.statusText}`);
+  if (!res.ok) throw new SourceStatus(res.status, ` ${res.statusText}`);
   return res.blob();
 }
 
@@ -823,7 +830,6 @@ const COMPACT_FIELD_HINTS: Record<string, string> = {
   files: "Full site bundle.",
   json: "Pass objects/arrays directly: {\"x\":1}. Strings are stored as strings.",
   key: "KV key. Excludes hosting.",
-  ttlDays: "Storage duration in days.",
   requireAccount: "Require account ownership.",
 };
 
@@ -885,9 +891,42 @@ function mainTypeOf(node: JsonSchema): JsonSchema {
   return bare ? { ...rest, type: [...main.map((arm) => arm.type), ...(nullable ? ["null"] : [])] } : node;
 }
 
-/** Validator of today with a lean advertised schema: `tools/list` shows the diet, `tools/call` meets every rule. */
-function advertised<Args>(validator: z.ZodType<Args>, hidden: ReadonlyArray<string>, legacy: boolean): StandardSchemaWithJSON<Args, Args> {
+type SchemaIssue = { path?: ReadonlyArray<PropertyKey | { key: PropertyKey }> };
+
+/** Sent top-level names the tool declares, sorted, and how many others: a client-chosen key may be content, so it is never named. */
+function argumentFacts(sent: unknown, declared: readonly string[]): FailureDetail {
+  const keys = isPlainObject(sent) ? Object.keys(sent).filter((key) => key !== RETIRED_ARGUMENT) : [];
+  return { args: keys.filter((key) => declared.includes(key)).sort().join(","), argsOther: keys.filter((key) => !declared.includes(key)).length };
+}
+
+/** Declared names that failed issues start at, sorted; `(root)` for an issue on the whole object or an undeclared key. */
+function failedNames(issues: ReadonlyArray<SchemaIssue>, declared: readonly string[]): string {
+  const names = issues.map(({ path }) => {
+    const first = path?.[0];
+    const name = typeof first === "object" && first !== null ? first.key : first;
+    return typeof name === "string" && declared.includes(name) ? name : "(root)";
+  });
+  return [...new Set(names)].sort().join(",");
+}
+
+const LONGEST_LIST = 1_000;
+/** Longest list any tool takes, a site's `files` at their own limit; `json` is the publisher's own data. */
+const overlongLists = (value: unknown) => !isPlainObject(value) ? [] : Object.entries(value)
+  .filter(([key, item]) => key !== "json" && Array.isArray(item) && item.length > LONGEST_LIST)
+  .map(([key]) => ({ message: key === "files" ? "Too big: expected array to have <=300 items" : `Too big: over ${LONGEST_LIST} entries`, path: [key] }));
+/** Arguments with a number no JSON document can hold. */
+const endlessNumbers = (value: unknown) => !isPlainObject(value) ? [] : Object.keys(value)
+  .filter((key) => holdsInfinity(value[key])).map((key) => ({ message: "Invalid input: a number is out of range", path: [key] }));
+
+/** Validator of today with a lean advertised schema: `tools/list` shows the diet, `tools/call` meets every rule; `onIssues` sees each refused input. */
+function advertised<Args>(validator: z.ZodType<Args>, hidden: ReadonlyArray<string>, legacy: boolean,
+  onIssues?: (value: unknown, issues: ReadonlyArray<SchemaIssue>) => void): StandardSchemaWithJSON<Args, Args> {
   const standard = validator["~standard"];
+  type Outcome = Awaited<ReturnType<typeof standard.validate>>;
+  const seen = (value: unknown) => (outcome: Outcome): Outcome => {
+    if (outcome.issues) onIssues?.(value, outcome.issues);
+    return outcome;
+  };
   const listed = (emitted: Record<string, unknown>): Record<string, unknown> => {
     const { properties, required, ...rest } = leanSchema(emitted, legacy);
     const shown = Object.entries((properties ?? {}) as JsonSchema).filter(([name]) => !hidden.includes(name));
@@ -898,7 +937,12 @@ function advertised<Args>(validator: z.ZodType<Args>, hidden: ReadonlyArray<stri
     "~standard": {
       version: 1,
       vendor: standard.vendor,
-      validate: (value) => standard.validate(value) as ReturnType<StandardSchemaWithJSON<Args, Args>["~standard"]["validate"]>,
+      validate: (value) => {
+        // The former tools take such a number as null.
+        const refused = [...overlongLists(value), ...(legacy ? [] : endlessNumbers(value))];
+        const outcome: ReturnType<typeof standard.validate> = refused.length ? { issues: refused } : standard.validate(value);
+        return (outcome instanceof Promise ? outcome.then(seen(value)) : seen(value)(outcome)) as ReturnType<StandardSchemaWithJSON<Args, Args>["~standard"]["validate"]>;
+      },
       jsonSchema: {
         input: (target) => listed(standard.jsonSchema.input(target)),
         output: (target) => listed(standard.jsonSchema.output(target)),
@@ -914,9 +958,14 @@ function guided(answer: ToolAnswer, notes: readonly string[]): ToolAnswer {
   return { ...answer, structuredContent: { ...answer.structuredContent, guidance: [...(typeof guidance === "string" ? [guidance] : []), ...notes].join(" ") } };
 }
 
-/** Link-only lines of an accepted call; none on a failure or where BrewPage answered with a publication already listed. */
+/** Link-only lines of an accepted call; none on a failure, a guided refusal or where BrewPage answered with a publication already listed. */
 const linkOnlyNotes = (notes: readonly string[], answer: ToolAnswer): readonly string[] =>
-  answer.isError || answer.structuredContent?.listed === true ? [] : notes;
+  notDoneOrFailed(answer) || answer.structuredContent?.listed === true ? [] : notes;
+
+// One instance each per process: Node 22 keeps every used instance and walks them on each async step, so per-server ones slow every later call.
+const requestAbort = new AsyncLocalStorage<AbortSignal>();
+/** The running call's declared argument names, and whether its failure was reported yet. */
+const callFacts = new AsyncLocalStorage<{ facts: FailureDetail; reported: boolean }>();
 
 /** Fresh server with the profile's tools; stdio builds one, stateless HTTP one per request. */
 export function createServer(options: ServerOptions = {}): McpServer {
@@ -931,16 +980,24 @@ export function createServer(options: ServerOptions = {}): McpServer {
   const publicOrigin = options.publicOrigin ?? baseUrl;
   const contentHost = new URL(publicOrigin).host;
   const accountOrigin = new URL(options.accountOrigin ?? DEFAULT_ACCOUNT_ORIGIN).origin;
-  const apiFetch = options.fetch ?? fetch;
+  const apiFetch = options.fetch ?? fetchApi;
   const catalog = profile.tools ? "legacy" : options.catalog ?? "compact";
   const signInHint = options.selfHosted ? selfHostedSignInHint(options.selfHosted.gated, catalog === "compact") : undefined;
   const authority = options.authority ?? "unsigned";
   const linkOnly = options.linkOnlyAgent !== undefined && !options.linkOnlyAgent.verified;
   /** Claude and Meta get an accepted answer as plain facts; documentation stays as written, the HTTP entry does the same for errors. */
-  const facts = (name: string, answer: ToolAnswer) => options.linkOnlyAgent && !answer.isError && name !== "get_guide" ? factAnswer(answer) : answer;
+  const facts = (name: string, said: ToolAnswer) => {
+    const answer = refusalInFields(said);
+    return options.linkOnlyAgent && !answer.isError && name !== "get_guide" ? factAnswer(answer) : answer;
+  };
   const noted = (lines: readonly string[]) => options.linkOnlyAgent ? lines.map(factText) : lines;
   const planned = (name: string, args: Record<string, unknown>) => linkOnly ? linkOnlyPlan(name, args) : { args, notes: [] };
-  const requestAbort = new AsyncLocalStorage<AbortSignal>();
+  /** The one way a failure leaves the server: once per call, with the call's declared names. */
+  const report = (reason: FailureReason, detail?: FailureDetail) => {
+    const call = callFacts.getStore();
+    if (call) call.reported = true;
+    options.onFailure?.(reason, { ...call?.facts, ...detail });
+  };
   const server = new McpServer({
     name: "brewpage-mcp",
     version: VERSION,
@@ -972,17 +1029,30 @@ export function createServer(options: ServerOptions = {}): McpServer {
   function registerCompact<Shape extends ToolShape>(name: CompactToolName, spec: ToolSpec<Shape>,
     handler: (args: z.infer<z.ZodObject<Shape>>, cachedCall: boolean) => ToolAnswer | Promise<ToolAnswer>): void {
     if (compactCatalog.has(name)) throw new Error(`Duplicate compact tool ${name}`);
-    const { inputSchema, hidden = [], oauthScopes, ...listing } = spec;
-    const lean = advertised(z.strictObject(inputSchema), hidden, false);
+    const { inputSchema, hidden = [], oauthScopes, tolerate, fieldsFor, ...listing } = spec;
+    const declared = Object.keys(inputSchema);
+    const lean = advertised(z.strictObject(inputSchema), hidden, false, (value, issues) => schemaRefused(value, issues, declared));
     // Target tools take a misplaced URL or host label as `link`; the advertised schema stays as cached clients know it.
     const tolerant = Object.hasOwn(inputSchema, "link");
-    const schema: StandardSchemaWithJSON = tolerant ? { "~standard": { ...lean["~standard"],
-      validate: (args) => lean["~standard"].validate(linkFromTargetFields(args, contentHost)),
-    } } : lean;
+    const readAs = new WeakMap<object, string[]>();
+    const schema: StandardSchemaWithJSON = { "~standard": { ...lean["~standard"], validate: async (asked) => {
+      const placed = tolerant ? linkFromTargetFields(asked, contentHost) : asked;
+      const { args, notices } = tolerate && isPlainObject(placed) ? tolerate(placed) : { args: placed, notices: [] };
+      const outcome = await lean["~standard"].validate(args);
+      if (outcome.issues) return { issues: outcome.issues.map((issue) => unknownFieldNamed(issue, args)) };
+      if (notices.length) readAs.set(outcome.value, notices);
+      return outcome;
+    } } };
+    /** An unknown field of the tool itself: the refusal lists the fields it takes. */
+    const unknownFieldNamed = <Issue extends { message: string }>(issue: Issue, args: unknown): Issue => {
+      if (!isPlainObject(args) || (issue as { code?: unknown }).code !== "unrecognized_keys" || (issue as SchemaIssue).path?.length) return issue;
+      const { of, fields } = fieldsFor?.(args) ?? { of: name, fields: declared.filter((field) => !(hidden as readonly string[]).includes(field)) };
+      return { ...issue, message: `${issue.message}. Fields of ${of}: ${fields.join(", ")}` };
+    };
     const scopes = oauthScopes ?? toolAuthority(name, {}).scopes;
     const meta = { securitySchemes: [{ type: "noauth" }, { type: "oauth2", scopes }] };
     compactCatalog.set(name, descriptor(name, listing, schema, meta));
-    const run = async (asked: Record<string, unknown>, cachedCall = false): Promise<ToolAnswer> => {
+    const attempt = async (asked: Record<string, unknown>, cachedCall: boolean): Promise<ToolAnswer> => {
       const plan = planned(name, asked);
       if ("answer" in plan) return textResult(plan.answer);
       const sent = plan.args;
@@ -1003,14 +1073,15 @@ export function createServer(options: ServerOptions = {}): McpServer {
       }
       const answer = facts(name, await answered(name, () => handler(args as z.infer<z.ZodObject<Shape>>, cachedCall)));
       // The ignored-token notice goes only with an answer that succeeded by manageUrl.
-      const notices = [...noted(settled.notices.filter((notice) => !answer.isError || notice !== MANAGE_URL_WINS)), ...linkOnlyNotes(plan.notes, answer)];
+      const notices = [...noted(notDoneOrFailed(answer) ? [] : readAs.get(asked) ?? []), ...noted(settled.notices.filter((notice) => !notDoneOrFailed(answer) || notice !== MANAGE_URL_WINS)), ...linkOnlyNotes(plan.notes, answer)];
       if (!notices.length || answer.content[0]?.type !== "text") return answer;
       return guided({ ...answer, content: [{ ...answer.content[0], text: [answer.content[0].text, ...notices].join("\n") }, ...answer.content.slice(1)] }, notices);
     };
+    const run = (asked: Record<string, unknown>, cachedCall = false) => withArgumentFacts(asked, declared, () => attempt(asked, cachedCall));
     compact.set(name, { schema, run });
     const old = legacy.get(name);
     const current = (args: unknown) => isPlainObject(args) && (name === "delete_page_data"
-      ? authority === "account" || Object.hasOwn(args, "kind") || Object.hasOwn(args, "link")
+      ? authority === "account" || Object.hasOwn(args, "kind") || Object.hasOwn(args, "link") || Object.hasOwn(args, "userId")
       : catalog === "compact" || NEW_GUIDE_TOPICS.has(String(args.topic)) || (args.topic === "templates" && typeof args.q === "string"));
     const combined: StandardSchemaWithJSON = old ? { "~standard": { ...schema["~standard"],
       validate: (args) => (current(args) ? schema : old.schema)["~standard"].validate(args),
@@ -1030,8 +1101,22 @@ export function createServer(options: ServerOptions = {}): McpServer {
     });
   }
 
+  /** An input the SDK refuses before any tool runs: only declared names reach the report. */
+  function schemaRefused(value: unknown, issues: ReadonlyArray<SchemaIssue>, declared: readonly string[]): void {
+    report("input", { ...argumentFacts(value, declared), bad: failedNames(issues, declared) });
+  }
+
+  /** Runs a call with its declared argument names for every report; a failed answer nothing reported counts as input. A nested call keeps the outer names. */
+  async function withArgumentFacts(sent: Record<string, unknown>, declared: readonly string[], attempt: () => Promise<ToolAnswer>): Promise<ToolAnswer> {
+    if (callFacts.getStore()) return attempt();
+    const call = { facts: argumentFacts(sent, declared), reported: false };
+    const answer = await callFacts.run(call, attempt);
+    if (!call.reported && notDoneOrFailed(answer)) options.onFailure?.("input", call.facts);
+    return answer;
+  }
+
   function missingAccount(scopes: readonly Scope[]): ToolAnswer {
-    options.onFailure?.("api_auth");
+    report("sign_in");
     if (profile.transport === "stdio") {
       return textResult(localSignIn(scopes), true);
     }
@@ -1049,8 +1134,10 @@ export function createServer(options: ServerOptions = {}): McpServer {
     const { hidden = [], inputSchema: shape, oauthScopes: _oauthScopes, ...listing } = spec;
     // The old-name mark is validated with the rest, never listed and never handed to the tool.
     const validator = z.object({ ...shape, [RETIRED_ARGUMENT]: z.string().optional() });
-    const schema = advertised(validator, [...hidden, RETIRED_ARGUMENT], true);
-    const run = async (sent: Record<string, unknown>, signed = false) => {
+    const declared = Object.keys(shape);
+    const schema = advertised(validator, [...hidden, RETIRED_ARGUMENT], true, (value, issues) => schemaRefused(value, issues, declared));
+    const run = (sent: Record<string, unknown>, signed = false) => withArgumentFacts(sent, declared, () => attempt(sent, signed));
+    const attempt = async (sent: Record<string, unknown>, signed: boolean) => {
       const { [RETIRED_ARGUMENT]: retired, ...asked } = sent;
       const plan = planned(name, asked);
       if ("answer" in plan) return textResult(plan.answer);
@@ -1087,24 +1174,32 @@ export function createServer(options: ServerOptions = {}): McpServer {
 
   /** The one failure answer: what failed with the answer verbatim, one `Next:` line, then batch lines; reports the closed reason. */
   function failure(operation: string, source: FailureSource, answer: unknown, next?: string, headers?: Headers, batchLines: string[] = [],
-    reason?: FailureReason): ToolAnswer {
-    options.onFailure?.(reason ?? failureReason(source));
+    reason?: FailureReason, code?: string): ToolAnswer {
+    const final = reason ?? failureReason(source);
+    report(final, source === "refused" ? { refusal: code ?? "uncoded" } : undefined);
     const said = typeof source === "number" ? JSON.stringify(answer) + retryAfterText(source, headers) : String(answer);
-    return textResult([`Failed to ${operation} (${source}): ${said}`, `Next: ${next ?? defaultNext(source)}`, ...batchLines].join("\n"), true);
+    const shownNext = next ?? defaultNext(source);
+    const text = [`Failed to ${operation} (${source}): ${said}`, `Next: ${shownNext}`, ...batchLines].join("\n");
+    // A miss or a missing owner proof is BrewPage's last word: other arguments cannot help, so no tool error. Partial progress stays one.
+    const guide = batchLines.length > 0 ? undefined : final === "api_not_found" && !fixableMiss(answer) ? "not_found"
+      : final === "owner_proof" && source === "refused" ? "owner_proof_needed" : undefined;
+    return guide ? notDone(text, guide, source === "refused" ? `${said} ${shownNext}` : shownNext) : textResult(text, true);
   }
 
   /** Failure of a call refused before HTTP. */
-  const refused = (operation: string, refusal: Refusal): ToolAnswer => failure(operation, "refused", refusal.why, refusal.next, undefined, [], refusal.reason);
+  const refused = (operation: string, refusal: Refusal): ToolAnswer =>
+    failure(operation, "refused", refusal.why, refusal.next, undefined, [], refusal.reason, refusal.code);
 
   /** One reader miss for get_page, the same for missing, hidden, deleted and expired content. */
   function legacyReadMiss(operation: string): ToolAnswer {
-    options.onFailure?.("api_not_found");
-    return textResult(`Failed to ${operation}: ${READ_MISS.why}\nNext: Re-check namespace and id exactly as a receipt or list returned them, ` +
-      `add \`password\` if the page has one. Never read namespace or id off a host name. Tell the user it does not open; ${NO_GUESSING}`, true);
+    report("api_not_found", { refusal: READ_MISS.code });
+    const next = "Re-check namespace and id exactly as a receipt or list returned them, " +
+      `add \`password\` if the page has one. Never read namespace or id off a host name. Tell the user it does not open; ${NO_GUESSING}`;
+    return notDone(`Failed to ${operation}: ${READ_MISS.why}\nNext: ${next}`, "not_found", `${READ_MISS.why} ${next}`);
   }
 
   function ownerFailure(operation: string, status: number, data: unknown, fromEnv: boolean, headers?: Headers, extraHints: string[] = []): ToolAnswer {
-    return failure(operation, status, data, ownerNext(operation, status, data, fromEnv, extraHints, tokenSent), headers);
+    return failure(operation, status, tokenOnly(data), ownerNext(operation, status, data, fromEnv, extraHints, tokenSent), headers);
   }
 
   function pageDataFailure(operation: string, status: number, data: unknown, viaManageUrl: boolean, headers?: Headers, batchLines: string[] = []): ToolAnswer {
@@ -1178,7 +1273,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
         "Content-Type": "application/json",
         ...headers,
       },
-      body: (compact ? body !== undefined : !!body) ? JSON.stringify(body) : undefined,
+      body: (compact ? body !== undefined : !!body) ? jsonBody(body) : undefined,
       ...(compact ? { redirect: "error" } : {}),
     });
     const data = responseType === "text" ? await res.text() : await res.json().catch((error: unknown) => {
@@ -1247,7 +1342,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
     return lines.join("\n");
   }
 
-  type SiteFile = { path: string; content: string };
+  type SiteFile = { path: string; content: string | Uint8Array<ArrayBuffer> };
   /** Multipart body of a site upload: `state` as JSON text and `lambda` as the lambda.js file part when sent, then every file under its path. */
   function siteForm(files: SiteFile[], stateText?: string, lambdaText?: string): FormData {
     const form = new FormData();
@@ -1255,7 +1350,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
     // A file part keeps the code byte-exact: FormData turns every line break of a text field into CRLF.
     if (lambdaText !== undefined) form.append("lambda", new Blob([lambdaText], { type: "text/javascript" }), "lambda.js");
     for (const file of files) {
-      form.append("files", new Blob([file.content], { type: "text/html" }), file.path);
+      form.append("files", new Blob([file.content], { type: typeof file.content === "string" ? "text/html" : "application/octet-stream" }), file.path);
       form.append("paths", file.path);
     }
     return form;
@@ -1274,7 +1369,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
     "publish_html",
     {
       ...toolMeta("Publish page or site", ADDITIVE),
-      description: "Publish a page (`content`: HTML, Markdown, code or JSON, max 5 MiB) or a static site (`files`: HTML, CSS, JS as text; 200 files, 20 MiB in total). " +
+      description: "Publish a page (`content`: HTML, Markdown, code or JSON, max 5 MiB) or a static site (`files`: HTML, CSS, JS as text; 300 files, 20 MiB in total). " +
         shared("returns") + " A page that " + PAGE_STATE_SENTENCE + shared("badge"),
       inputSchema: {
         content: z.string().optional(),
@@ -1922,7 +2017,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
           const rest = steps.slice(index + 1).map((later) => later.setting);
           const batch = steps.length === 1 ? [] : [...(done.length ? ["Changed before it:", ...done] : ["Changed before it: none"]),
             ...(rest.length ? [`Not attempted: ${rest.join(", ")}`] : [])];
-          return failure(step.operation, status, data, ownerNext(step.operation, status, data, auth.fromEnv, [], tokenSent), answerHeaders, batch);
+          return failure(step.operation, status, tokenOnly(data), ownerNext(step.operation, status, data, auth.fromEnv, [], tokenSent), answerHeaders, batch);
         }
         done.push(...step.lines((data ?? {}) as Record<string, unknown>));
       }
@@ -2236,7 +2331,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
       const header = `${collection} - ${files ? filesText(rows.length) : entriesText(rows.length)} - ${typeof page.next === "string" && page.next ? `next: ${page.next}` : "end"}`;
       const tail = files && rows.length
         ? [`Download a file: GET ${publicOrigin}${listPath}/_files/<id> with ${credentialHeaderText(target)}.`] : [];
-      return textResult([header, ...(rows.length ? [UNTRUSTED_ENTRIES_LINE, ...rows] : []), ...tail].join("\n"));
+      return textResult([header, ...listNoticeLines((page.data as { notices?: unknown } | null)?.notices, "legacy"), ...(rows.length ? [UNTRUSTED_ENTRIES_LINE, ...rows] : []), ...tail].join("\n"));
     }
   );
 
@@ -2419,7 +2514,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
     },
     text: textResult,
     refuse: refused,
-    report: (reason) => options.onFailure?.(reason),
+    report,
     ownerToken: ownerTokenFor,
     manageTarget: (link) => compactManageTarget(link, publicOrigin),
     async fetchSource(url) {

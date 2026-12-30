@@ -1,7 +1,7 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { createServer, type IncomingHttpHeaders } from "node:http";
+import { createServer, type IncomingHttpHeaders, type IncomingMessage, type ServerResponse } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
 import { gzipSync } from "node:zlib";
 import { tmpdir } from "node:os";
@@ -11,10 +11,15 @@ import { EventEmitter, once } from "node:events";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { ACCOUNT_SOURCE, fetchSourceSafely, isBlockedSource, Pool, RequestSlot, STANDARD_SOURCE } from "../dist/http.js";
 import { COMPACT_TOOL_NAMES, LEGACY_TOOL_NAMES } from "../dist/compact/context.js";
-import { COMPACT_INSTRUCTIONS } from "../dist/tools.js";
+import { OWNER_PROOF_NEEDED, READ_MISS } from "../dist/compact/links.js";
+import { classifyClient, outcomeClass } from "../dist/metrics.js";
+import { agentOf } from "../dist/agents.js";
+import { COMPACT_INSTRUCTIONS, createServer as createMcpServer } from "../dist/tools.js";
 
 const PACKAGE_VERSION = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
 const HTTP_ENTRY = fileURLToPath(new URL("../dist/http.js", import.meta.url));
@@ -28,6 +33,8 @@ const sourceFailure = (message: string) => `Failed to upload file (source): ${me
   "Next: `url` must be a public http(s) address that answers without sign-in; a local path, a sandbox path or pasted content cannot be fetched. " +
   "Text you hold (HTML, Markdown, code) publishes with publish_html `content`. The same URL again helps only after a time-out or a download limit.";
 const MIB = 1024 * 1024;
+/** First-consent scopes; app `McpScope.DEFAULT_BUNDLE` pins the same list. */
+const BUNDLE = "publications:read publications:write page-data:read page-data:write domains:read domains:write account:read";
 
 interface RequestSnapshot { method: string; url: string; headers: IncomingHttpHeaders }
 
@@ -42,10 +49,10 @@ const PUBLISH = toolCall("publish_html", { content: "<p>x</p>" });
  * Backend counts open calls; `hold` = answers wait for `backend.release()`; `shared`/`list` = shared-egress CIDRs and list body. */
 async function fixture(t: TestContext, trusted = "127.0.0.1/32",
   { hold = false, shared = "", list = "", gzip = false, redirect = false, metrics = "", body = LIMITS as unknown,
-    catalog = "legacy", bridgeSecret, respond, mode, authToken, ownerToken, nodeOptions }: { hold?: boolean; shared?: string; list?: string; gzip?: boolean; redirect?: boolean;
+    catalog = "legacy", bridgeSecret, respond, mode, authToken, ownerToken, nodeOptions, atStart, apiUrl }: { hold?: boolean; shared?: string; list?: string; gzip?: boolean; redirect?: boolean;
       metrics?: string; body?: unknown; catalog?: string; bridgeSecret?: string;
       respond?: (request: RequestSnapshot) => { status: number; body: unknown }; mode?: string; authToken?: string; ownerToken?: string;
-      nodeOptions?: string } = {}) {
+      nodeOptions?: string; atStart?: (req: IncomingMessage, res: ServerResponse) => void; apiUrl?: string } = {}) {
   const stateDir = mode === "standalone" ? mkdtempSync(join(tmpdir(), "bp-standalone-")) : undefined;
   if (stateDir) t.after(() => rmSync(stateDir, { recursive: true, force: true }));
   const requests: RequestSnapshot[] = [];
@@ -67,6 +74,7 @@ async function fixture(t: TestContext, trusted = "127.0.0.1/32",
       backend.events.emit("change");
     });
     backend.events.emit("change");
+    if (atStart) return atStart(req, res);
     const answer = () => {
       const reply = respond?.(snapshot) ?? { status: 200, body };
       res.writeHead(reply.status, { "Content-Type": "application/json" });
@@ -76,7 +84,7 @@ async function fixture(t: TestContext, trusted = "127.0.0.1/32",
   });
   api.listen(0, "127.0.0.1");
   await once(api, "listening");
-  const backendUrl = `http://127.0.0.1:${(api.address() as { port: number }).port}`;
+  const backendUrl = apiUrl ?? `http://127.0.0.1:${(api.address() as { port: number }).port}`;
   const listUrl = list ? await listServer(t, list, { gzip, redirect }) : undefined;
   const child = spawn(process.execPath, [HTTP_ENTRY], {
     env: { PATH: process.env.PATH, NODE_OPTIONS: nodeOptions, BREWPAGE_BACKEND_URL: backendUrl, BREWPAGE_TRUSTED_PROXY_CIDRS: trusted,
@@ -111,10 +119,14 @@ async function fixture(t: TestContext, trusted = "127.0.0.1/32",
     "HTTP entry announces its port and version once");
   const mcpUrl = `http://127.0.0.1:${listening.port}/mcp`;
   t.after(async () => {
-    child.kill("SIGTERM");
-    await once(child, "exit");
+    const left = child.exitCode ?? child.signalCode;
+    if (left === null) {
+      child.kill("SIGTERM");
+      await once(child, "exit");
+    }
     api.closeAllConnections();
     await new Promise<void>((resolve, reject) => api.close((error) => error ? reject(error) : resolve()));
+    assert.equal(left, null, "The server still runs");
   });
   return {
     requests, backendUrl, mcpUrl, logs, events, port: listening.port, child, backend, until, stateDir,
@@ -315,16 +327,15 @@ test("account challenges validate bearer and all requested scopes before any wri
   })));
   // THEN refused writes hit no execution path, and DNS check uses its read scope.
   assert.deepEqual({ metadata, upstream: f.requests.map(({ url }) => url).sort() }, {
-    metadata: [{ status: 401, scope: null, sameChallenge: true }, { status: 401, scope: "publications:read publications:write account:read", sameChallenge: true },
-      { status: 403, scope: "publications:read publications:write page-data:write domains:write account:read", sameChallenge: true },
-      { status: 403, scope: "publications:read publications:write account:read", sameChallenge: true }, { status: 200, scope: null, sameChallenge: false }],
+    metadata: [{ status: 401, scope: null, sameChallenge: true }, { status: 401, scope: BUNDLE, sameChallenge: true },
+      { status: 403, scope: BUNDLE, sameChallenge: true }, { status: 403, scope: BUNDLE, sameChallenge: true }, { status: 200, scope: null, sameChallenge: false }],
     upstream: ["/internal/mcp/v1/operations/domains", ...Array.from({ length: 4 }, () => "/internal/mcp/v1/session")],
   }, "private preflight enforces scope and forwards no denied operation");
 });
 
 test("challenges ask for the default bundle plus held and needed scopes", { timeout: 15_000 }, async (t) => {
-  // GIVEN grants that hold a scope outside the bundle or the whole bundle, and a bridge that refuses for a missing scope.
-  const grants: Record<string, string[]> = { held: ["domains:read"], bundle: ["publications:read", "publications:write", "account:read"] };
+  // GIVEN grants that hold a scope outside the bundle, the old three-scope bundle or the whole bundle, and a bridge that refuses for a missing scope.
+  const grants: Record<string, string[]> = { held: ["account:write"], old: ["publications:read", "publications:write", "account:read"], bundle: BUNDLE.split(" ") };
   const f = await fixture(t, undefined, { catalog: "", bridgeSecret: "mock-internal-service",
     respond: ({ url, headers }) => url === "/internal/mcp/v1/session"
       ? { status: 200, body: { scopes: grants[String(headers.authorization).replace("Bearer ", "")] } }
@@ -335,13 +346,15 @@ test("challenges ask for the default bundle plus held and needed scopes", { time
   const lacks = (scope: string) => `Bearer resource_metadata=${metadata}, error="insufficient_scope", error_description="The BrewPage connection lacks the required permissions.", scope="${scope}"`;
   const rows = [
     { label: "connect for status", token: undefined, name: "account", args: { action: "status", requireAccount: true },
-      expected: { status: 401, header: connect("publications:read publications:write account:read") } },
+      expected: { status: 401, header: connect(BUNDLE) } },
     { label: "connect for Page data", token: undefined, name: "publish", args: { content: "<p>poll</p>", state: {}, requireAccount: true },
-      expected: { status: 401, header: connect("publications:read publications:write page-data:write account:read") } },
+      expected: { status: 401, header: connect(BUNDLE) } },
     { label: "preflight keeps a held scope", token: "held", name: "list_publications", args: {},
-      expected: { status: 403, header: lacks("publications:read publications:write domains:read account:read") } },
-    { label: "bridge refusal keeps the grant", token: "bundle", name: "update_publication", args: { ...target, content: "<p>new</p>" },
-      expected: { status: 403, header: lacks("publications:read publications:write page-data:write account:read") } },
+      expected: { status: 403, header: lacks(`${BUNDLE} account:write`) } },
+    { label: "an old narrow grant steps up to the whole bundle", token: "old", name: "update_publication", args: { ...target, content: "<p>new</p>" },
+      expected: { status: 403, header: lacks(BUNDLE) } },
+    { label: "a need outside the bundle is added", token: "bundle", name: "notifications", args: { action: "mark_read", all: true },
+      expected: { status: 403, header: lacks(`${BUNDLE} account:write`) } },
   ];
   // WHEN each call reaches its challenge.
   const actual = [];
@@ -351,7 +364,7 @@ test("challenges ask for the default bundle plus held and needed scopes", { time
     await answer.body?.cancel();
     actual.push({ label, expected: { status: answer.status, header: answer.headers.get("WWW-Authenticate") } });
   }
-  // THEN one consent covers publish, list and status, and re-consent never drops a held scope.
+  // THEN one consent covers publish, Page data, domains, list and status, and re-consent never drops a held scope.
   assert.deepEqual(actual, rows.map(({ label, expected }) => ({ label, expected })), "each challenge names the bundle, held and needed scopes in catalog order");
 });
 
@@ -362,7 +375,7 @@ test("the sign-in address challenges every unsigned request and serves the same 
       : { status: 401, body: { code: "invalid_token" } } });
   const own = await fixture(t, undefined, { mode: "standalone" });
   const metadata = 'resource_metadata="https://brewpage.app/.well-known/oauth-protected-resource/mcp/account"';
-  const bundle = 'scope="publications:read publications:write account:read"';
+  const bundle = `scope="${BUNDLE}"`;
   const connect = { status: 401, header: `Bearer ${metadata}, ${bundle}` };
   const expired = { status: 401, header: `Bearer ${metadata}, error="invalid_token", error_description="The BrewPage connection is expired or invalid. Reconnect in this client."` };
   const initialize = JSON.stringify(INITIALIZE);
@@ -542,6 +555,13 @@ for (const scenario of [
   { label: "string body", trusted: "127.0.0.1/32", headers: XFF, method: "POST", body: "\"initialize\"", status: 400, code: -32600, message: "Invalid Request." },
   { label: "batch body", trusted: "127.0.0.1/32", headers: XFF, method: "POST", body: "[]", status: 400, code: -32600, message: "Batch requests are not supported." },
   { label: "malformed JSON", trusted: "127.0.0.1/32", headers: XFF, method: "POST", body: "{", status: 400, code: -32700, message: "Parse error." },
+  { label: "a body over the publishing limit", trusted: "127.0.0.1/32", headers: XFF, method: "POST", body: " ".repeat(28 * MIB + 1), status: 413, code: -32000,
+    message: "The request is over 28 MiB, the limit here. A site also goes as a ZIP: POST https://brewpage.app/api/sites, multipart field `archive` " +
+      "(PUT https://brewpage.app/api/sites/<ns>/<id> to update). A file also goes by its public link, as `url`." },
+  { label: "more values than a JSON document holds", trusted: "127.0.0.1/32", headers: XFF, method: "POST", body: `[${"1,".repeat(600_000)}1]`, status: 413, code: -32000,
+    message: "The JSON of this request has too many values. One JSON document holds up to 1 MiB." },
+  { label: "a handshake over 1,000 values", trusted: "127.0.0.1/32", headers: XFF, method: "POST", status: 400, code: -32600, message: "Invalid Request.", id: 7,
+    body: JSON.stringify({ ...INITIALIZE, id: 7, params: { ...INITIALIZE.params, capabilities: Object.fromEntries(Array.from({ length: 1_001 }, (_, key) => [key, {}])) } }) },
 ]) {
   test(`${scenario.label} is rejected with ${scenario.status}`, { timeout: 15_000 }, async (t) => {
     // GIVEN the HTTP entry with the scenario's proxy trust.
@@ -550,7 +570,7 @@ for (const scenario of [
     const res = await f.post(scenario.headers, scenario.method, scenario.body);
     // THEN it is refused before MCP handling, without a session id or a backend call.
     assert.deepEqual({ status: res.status, body: await res.json(), session: res.headers.get("mcp-session-id"), backend: f.requests.length },
-      { status: scenario.status, body: { jsonrpc: "2.0", error: { code: scenario.code, message: scenario.message }, id: null },
+      { status: scenario.status, body: { jsonrpc: "2.0", error: { code: scenario.code, message: scenario.message }, id: scenario.id ?? null },
         session: null, backend: 0 }, `${scenario.label} answers ${scenario.status}`);
   });
 }
@@ -608,21 +628,21 @@ test("a tools/call log line names only registered tools and caps the method", { 
 
 const USAGE_SERIES = [
   'brewpage_mcp_requests_total{method="tools/list",client="other"} 1',
-  'brewpage_mcp_requests_total{method="tools/call",client="claude"} 1',
+  'brewpage_mcp_requests_total{method="tools/call",client="claude_ai"} 1',
   'brewpage_mcp_requests_total{method="tools/call",client="chatgpt"} 1',
   'brewpage_mcp_requests_total{method="tools/call",client="other"} 4',
   'brewpage_mcp_requests_total{method="initialize",client="other"} 1',
-  'brewpage_mcp_tool_calls_total{tool="get_limits",client="claude",outcome="ok"} 1',
+  'brewpage_mcp_tool_calls_total{tool="get_limits",client="claude_ai",outcome="ok"} 1',
   'brewpage_mcp_tool_calls_total{tool="get_limits",client="chatgpt",outcome="ok"} 1',
   'brewpage_mcp_tool_calls_total{tool="get_limits",client="other",outcome="ok"} 1',
   'brewpage_mcp_tool_calls_total{tool="get_json",client="other",outcome="ok"} 1',
   'brewpage_mcp_tool_calls_total{tool="publish_file",client="other",outcome="tool_error"} 1',
   'brewpage_mcp_tool_calls_total{tool="unknown",client="other",outcome="error"} 1',
   'brewpage_mcp_tool_failures_total{tool="publish_file",reason="source"} 1',
-  'brewpage_mcp_tool_failures_total{tool="unknown",reason="input"} 1',
+  'brewpage_mcp_tool_failures_total{tool="unknown",reason="unknown_tool"} 1',
   'brewpage_mcp_unknown_tool_total{asked="nope"} 1',
   'brewpage_mcp_connects_total{method="initialize",family="smoke-client"} 1',
-  'brewpage_mcp_clients_today{client="claude"} 1',
+  'brewpage_mcp_clients_today{client="claude_ai"} 1',
   'brewpage_mcp_clients_today{client="chatgpt"} 1',
   'brewpage_mcp_clients_today{client="other"} 1',
 ];
@@ -654,7 +674,7 @@ for (const scenario of [
       logged: f.logs.slice(3, 6).map(({ tool, outcome, reason }) => ({ tool, outcome, reason })) },
     { status: scenario.status, series: [...scenario.series].sort(), addresses: false,
       logged: [{ tool: "get_json", outcome: "ok", reason: undefined }, { tool: "publish_file", outcome: "tool_error", reason: "source" },
-        { tool: "unknown", outcome: "rpc_error", reason: "input" }] }, `${scenario.label} reads the usage metrics`);
+        { tool: "unknown", outcome: "rpc_error", reason: "unknown_tool" }] }, `${scenario.label} reads the usage metrics`);
   });
 }
 
@@ -789,13 +809,14 @@ for (const target of ["http://127.0.0.1:{port}/source-file", "http://169.254.169
 }
 
 for (const scenario of [
-  { label: "standard publish_html", content: "<p>x</p>", cap: 2 },
-  { label: "heavy publish_html", content: "x".repeat(1.5 * MIB), cap: 1 },
+  { label: "standard publish_html", tool: "publish_html", args: { content: "<p>x</p>" }, cap: 2 },
+  { label: "heavy publish_html", tool: "publish_html", args: { content: "x".repeat(1.5 * MIB) }, cap: 1 },
+  { label: "publish_json of many values", tool: "publish_json", args: { json: Array(100_001).fill(1) }, cap: 1 },
 ]) {
   test(`${scenario.label}: slots stay held until the handler settles; disconnect aborts the backend call`, { timeout: 15_000 }, async (t) => {
     // GIVEN a backend that never answers and one client filling its ${scenario.cap} slot(s).
     const f = await fixture(t, "127.0.0.1/32", { hold: true });
-    const call = () => f.raw(rawPost("198.51.100.1", toolCall("publish_html", { content: scenario.content })));
+    const call = () => f.raw(rawPost("198.51.100.1", toolCall(scenario.tool, scenario.args)));
     const held = Array.from({ length: scenario.cap }, call);
     await f.until(() => f.backend.open === scenario.cap);
     // WHEN one more call arrives, then the client disconnects every held call and calls again.
@@ -844,6 +865,49 @@ test("a write burst never holds light slots: another client's tools/list answers
   // THEN it is served from the light pool while the writes wait.
   assert.deepEqual({ status: res.status, tools, backendOpen: f.backend.open }, { status: 200, tools: 25, backendOpen: 8 },
     "queued writes released their light slots");
+});
+
+/** 300 files of 60,000 characters. */
+const LARGE_SITE = toolCall("publish", { kind: "site", files: Array.from({ length: 300 }, (_, at) => ({ path: `${at || "index"}.html`, content: "x".repeat(60_000) })) });
+for (const row of [
+  { label: "an answer", text: 'Failed to publish (413) {"code":"TOO_LARGE","message":"Too large."}', atStart: (req: IncomingMessage, res: ServerResponse) => {
+    req.resume();
+    res.writeHead(413, { "Content-Type": "application/json" }).end('{"code":"TOO_LARGE","message":"Too large."}');
+  } },
+  { label: "a closed connection", text: 'Failed to publish (502) {"code":"WRITE_OUTCOME_UNKNOWN","message":"Check the current publication or owner listing before retrying. BrewPage did not return a write receipt."}', atStart: (req: IncomingMessage) => { req.socket.destroy(); } },
+]) {
+  test(`${row.label} before the end of an upload is told to the client`, { timeout: 15_000 }, async (t) => {
+    // GIVEN an API that does not wait for the whole site
+    const f = await fixture(t, undefined, { catalog: "compact", atStart: row.atStart });
+
+    // WHEN the site is sent, then the tools are listed
+    const result = (await (await f.post({ "X-Forwarded-For": "203.0.113.9" }, "POST", LARGE_SITE)).json()).result;
+    const after = await f.post({ "X-Forwarded-For": "203.0.113.9" }, "POST", TOOLS_LIST);
+
+    // THEN the call names the failure and the next one is answered
+    assert.deepEqual({ isError: result.isError, text: result.content[0].text.split("\n")[0], after: after.status },
+      { isError: true, text: row.text, after: 200 }, "The failure is named and the next call is answered");
+  });
+}
+
+test("a cancelled upload gives its slot back", { timeout: 15_000 }, async (t) => {
+  // GIVEN an API that does not answer
+  const silent = createTcpServer().listen(0, "127.0.0.1");
+  t.after(() => silent.close());
+  await once(silent, "listening");
+  const f = await fixture(t, undefined, { catalog: "compact", apiUrl: `https://127.0.0.1:${(silent.address() as { port: number }).port}` });
+
+  // WHEN it is cancelled
+  const { socket } = f.raw(rawPost("203.0.113.9", LARGE_SITE));
+  const [dialled] = await once(silent, "connection") as [Socket];
+  t.after(() => dialled.destroy());
+  dialled.on("error", () => {});
+  socket.destroy();
+  await f.until(() => f.logs.length === 1);
+
+  // THEN the next call is answered
+  const after = await f.post({ "X-Forwarded-For": "203.0.113.9" }, "POST", TOOLS_LIST);
+  assert.equal(after.status, 200, "The next call is answered");
 });
 
 test("a client that leaves while queued for a slot never reaches the backend", { timeout: 15_000 }, async (t) => {
@@ -1399,8 +1463,8 @@ test("standalone deployment token starts gated, is sent on publish and pins sign
 });
 
 for (const scenario of [
-  { label: "hosted", mode: undefined, trusted: "127.0.0.1/32", headers: XFF, authToken: undefined, actions: 9, instructions: COMPACT_INSTRUCTIONS },
-  { label: "standalone", mode: "standalone", trusted: "", headers: BEARER, authToken: DEPLOYER, actions: 11,
+  { label: "hosted", mode: undefined, trusted: "127.0.0.1/32", headers: XFF, authToken: undefined, actions: 12, instructions: COMPACT_INSTRUCTIONS },
+  { label: "standalone", mode: "standalone", trusted: "", headers: BEARER, authToken: DEPLOYER, actions: 14,
     instructions: COMPACT_INSTRUCTIONS.replace("For account ownership, use the BrewPage HTTP connection and set requireAccount=true.",
       "Self-hosted server: never send requireAccount. For the user's BrewPage profile, call account action=sign_in without a token and give the user the returned link; account action=status shows progress. " +
       "Once account action=status shows this server signed in (stored or from deployment), its token counts as owner proof: owner tools use it when no ownerToken or manageUrl is sent.") },
@@ -1412,8 +1476,171 @@ for (const scenario of [
     const init = await (await f.post(scenario.headers)).json() as { result: { instructions: string } };
     const list = await (await f.post(scenario.headers, "POST", TOOLS_LIST)).json() as { result: { tools: Array<{ name: string; inputSchema: { properties: { action?: { enum?: string[] } } } }> } };
     const actions = list.result.tools.find(({ name }) => name === "account")!.inputSchema.properties.action!.enum!;
-    // THEN hosted keeps its 9 actions and instructions; standalone adds sign_in and sign_out and its own account line.
+    // THEN hosted keeps its 12 actions and instructions; standalone adds sign_in and sign_out and its own account line.
     assert.deepEqual({ count: actions.length, signIn: actions.includes("sign_in"), instructions: init.result.instructions },
       { count: scenario.actions, signIn: scenario.mode === "standalone", instructions: scenario.instructions }, `${scenario.label} account catalog`);
   });
 }
+
+const PAGE_LINK = "https://brewpage.app/public/DEMO123456";
+const EXPIRED = "The BrewPage connection is expired or invalid. Reconnect in this client.";
+const OWNER_PROOF_TEXT = `Failed to update publication (refused): ${OWNER_PROOF_NEEDED.why}\nNext: ${OWNER_PROOF_NEEDED.next}`;
+const DELETE_MISS = { code: "PUBLICATION_UNAVAILABLE", message: "Publication not found" };
+/** One row per class: what the client gets on the wire, and the log line's cause fields. */
+const REFUSAL_CLASSES = [
+  { label: "1a schema error: an undeclared key and a value never reach the log", auth: undefined,
+    body: toolCall("read_publication", { kind: "bogus", namespace: "public", id: "DEMO123456", "sk-live-undeclared": "sk-live-SECRETVALUE" }),
+    wire: { status: 200, challenge: null, shape: "result", isError: true, text: "Input validation error: Invalid arguments for tool read_publication: kind: Invalid option: " +
+      'expected one of "html"|"site"|"file"|"json"|"kv"|"secret", Unrecognized key: "sk-live-undeclared". ' +
+      "Fields of read_publication: link, kind, namespace, id, manageUrl, ownerToken, view, key, path, password, offset, range, tz" },
+    log: { outcome: "tool_error", reason: "input", args: "id,kind,namespace", argsOther: 1, bad: "(root),kind" } },
+  { label: "1a coded refusal before the API", auth: undefined, body: toolCall("publish", { content: "<p>x</p>", public: true, namespace: "team-a" }),
+    wire: { status: 200, challenge: null, shape: "result", isError: true, text: "Failed to publish (refused): `public` conflicts with `namespace`.\n" +
+      'Next: Use public:true with namespace omitted or "public", or public:false with namespace omitted or a custom namespace.' },
+    log: { outcome: "tool_error", reason: "input", args: "content,namespace,public", argsOther: 0, refusal: "public_namespace_conflict" } },
+  { label: "1b unsigned update by link: guided, owner proof needed", auth: undefined, body: toolCall("update_publication", { link: PAGE_LINK, content: "<p>x</p>" }),
+    wire: { status: 200, challenge: null, shape: "result", text: OWNER_PROOF_TEXT,
+      structuredContent: { done: false, outcome: "owner_proof_needed", guidance: `${OWNER_PROOF_NEEDED.why} ${OWNER_PROOF_NEEDED.next}` } },
+    log: { outcome: "guided", reason: "owner_proof", args: "content,link", argsOther: 0, refusal: "owner_proof_needed" } },
+  { label: "2 unknown tool: JSON-RPC error as before", auth: undefined, body: toolCall("create_page", {}),
+    wire: { status: 200, challenge: null, shape: "error", error: { code: -32602, message: "Tool create_page not found" } }, log: { outcome: "rpc_error", reason: "unknown_tool" } },
+  { label: "3a requireAccount without an account", auth: undefined, body: toolCall("publish", { content: "<p>x</p>", requireAccount: true }),
+    wire: { status: 401, challenge: `Bearer resource_metadata="https://brewpage.app/.well-known/oauth-protected-resource/mcp", error="invalid_token", error_description="Connect your BrewPage account in this client, then resume the request.", scope="${BUNDLE}"`,
+      shape: "result", isError: true, text: "Connect your BrewPage account in this client, then resume the request." }, log: { outcome: "tool_error", reason: "sign_in", auth: "no_account" } },
+  { label: "3b stale bearer on tools/call", auth: "Bearer revoked", body: toolCall("publish", { content: "<p>x</p>" }),
+    wire: { status: 401, challenge: `Bearer resource_metadata="https://brewpage.app/.well-known/oauth-protected-resource/mcp", error="invalid_token", error_description="${EXPIRED}"`,
+      shape: "result", isError: true, text: EXPIRED }, log: { outcome: "tool_error", reason: "token", auth: "token_rejected" } },
+  { label: "3c malformed Authorization on tools/call", auth: "Basic Zml4dHVyZQ==", body: toolCall("publish", { content: "<p>x</p>" }),
+    wire: { status: 401, challenge: `Bearer resource_metadata="https://brewpage.app/.well-known/oauth-protected-resource/mcp", error="invalid_token", error_description="${EXPIRED}"`,
+      shape: "result", isError: true, text: EXPIRED }, log: { outcome: "tool_error", reason: "token", auth: "bad_header" } },
+  { label: "4 stale bearer on tools/list: JSON-RPC error, same header", auth: "Bearer revoked", body: TOOLS_LIST,
+    wire: { status: 401, challenge: `Bearer resource_metadata="https://brewpage.app/.well-known/oauth-protected-resource/mcp", error="invalid_token", error_description="${EXPIRED}"`,
+      shape: "error", error: { code: -32000, message: EXPIRED } }, log: { outcome: "http_401", auth: "token_rejected" } },
+  { label: "4 malformed Authorization on ping: JSON-RPC error, same header", auth: "Basic Zml4dHVyZQ==", body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+    wire: { status: 401, challenge: `Bearer resource_metadata="https://brewpage.app/.well-known/oauth-protected-resource/mcp", error="invalid_token", error_description="${EXPIRED}"`,
+      shape: "error", error: { code: -32000, message: EXPIRED } }, log: { outcome: "http_401", auth: "bad_header" } },
+  { label: "5 read miss through the link resolver: guided, not found", auth: undefined, body: toolCall("read_publication", { link: PAGE_LINK }),
+    wire: { status: 200, challenge: null, shape: "result", text: `Failed to read publication: ${READ_MISS.why}\nNext: ${READ_MISS.next}`,
+      structuredContent: { done: false, outcome: "not_found", guidance: `${READ_MISS.why} ${READ_MISS.next}` } },
+    log: { outcome: "guided", reason: "api_not_found", args: "link", argsOther: 0, refusal: "read_miss" } },
+  { label: "5 delete of a gone publication: guided, not found", auth: undefined,
+    body: toolCall("delete_publication", { kind: "html", namespace: "public", id: "DEMO123456", ownerToken: "fixture-owner" }),
+    wire: { status: 200, challenge: null, shape: "result", text: `Failed to delete publication (404) ${JSON.stringify({ code: DELETE_MISS.code, message: DELETE_MISS.message })}`,
+      structuredContent: { done: false, outcome: "not_found", guidance: `${READ_MISS.why} ${READ_MISS.next}` } },
+    log: { outcome: "guided", reason: "api_not_found", args: "id,kind,namespace,ownerToken", argsOther: 0 } },
+  { label: "6 scope step-up stays 403", auth: "Bearer narrow", body: toolCall("update_publication", { kind: "html", namespace: "public", id: "DEMO123456", content: "<p>x</p>" }),
+    wire: { status: 403, challenge: `Bearer resource_metadata="https://brewpage.app/.well-known/oauth-protected-resource/mcp", error="insufficient_scope", error_description="The BrewPage connection lacks the required permissions.", scope="${BUNDLE}"`,
+      shape: "result", isError: true, text: "The BrewPage connection lacks the required permissions." }, log: { outcome: "tool_error", reason: "scope", auth: "scope" } },
+];
+
+test("refusal classes: guided results, unchanged errors, JSON-RPC 401 for non-calls, and log causes without values", { timeout: 30_000 }, async (t) => {
+  // GIVEN a hosted server whose verifier knows one narrow grant, a resolver that misses and a delete route that finds nothing.
+  const f = await fixture(t, undefined, { catalog: "", bridgeSecret: "mock-internal-service", respond: ({ url, method, headers }) =>
+    url === "/internal/mcp/v1/session" ? headers.authorization === "Bearer narrow" ? { status: 200, body: { scopes: ["publications:read"] } } : { status: 401, body: { code: "invalid_token" } }
+      : url.startsWith("/api/links/resolve") ? { status: 404, body: { code: "PUBLICATION_UNAVAILABLE" } }
+        : method === "DELETE" ? { status: 404, body: DELETE_MISS } : { status: 200, body: LIMITS } });
+  const actual = [];
+  // WHEN each class reaches the server from its own address.
+  for (const [index, { label, auth, body }] of REFUSAL_CLASSES.entries()) {
+    const answer = await f.post({ "X-Forwarded-For": `198.51.100.${150 + index}`, ...(auth ? { Authorization: auth } : {}) }, "POST", body);
+    const sent = await answer.json();
+    await f.until(() => f.logs.length === index + 1);
+    const { outcome, reason, auth: cause, args, argsOther, bad, refusal } = f.logs[index];
+    actual.push({ label, wire: { status: answer.status, challenge: answer.headers.get("WWW-Authenticate"), shape: "error" in sent ? "error" : "result",
+      isError: sent.result?.isError, error: sent.error, text: sent.result?.content?.[0]?.text, structuredContent: sent.result?.structuredContent },
+    log: { outcome, reason, auth: cause, args, argsOther, bad, refusal } });
+  }
+  // THEN each class answers exactly as designed and its log line names causes and declared names only.
+  const lines = f.logs.map((entry) => JSON.stringify(entry)).join("\n");
+  assert.deepEqual({ rows: JSON.parse(JSON.stringify(actual)), leaked: ["SECRETVALUE", "sk-live", "<p>x</p>", "fixture-owner", "Zml4dHVyZQ", "revoked"].filter((word) => lines.includes(word)) },
+    { rows: JSON.parse(JSON.stringify(REFUSAL_CLASSES.map(({ label, wire, log }) => ({ label, wire, log })))), leaked: [] }, "refusal classes on the wire and in the log");
+});
+
+test("client classes and outcome labels: claude.ai by egress, Claude Code by User-Agent, both the agent claude", () => {
+  // GIVEN the caller signals of each class.
+  const rows = [
+    { egress: "static" as const, userAgent: "python-httpx/0.28.1", client: "claude_ai", agent: "claude" },
+    { egress: "static" as const, userAgent: "claude-code/2.1.346", client: "claude_ai", agent: "claude" },
+    { egress: undefined, userAgent: "Claude-User", client: "claude_code", agent: "claude" },
+    { egress: undefined, userAgent: "claude-code/2.1.346 (sdk-cli)", client: "claude_code", agent: "claude" },
+    { egress: "listed" as const, userAgent: "node", client: "chatgpt", agent: "openai" },
+    { egress: undefined, userAgent: "openai-mcp/1.0.0", client: "chatgpt", agent: "openai" },
+    { egress: undefined, userAgent: "codex-mcp-client/0.177.3", client: "other", agent: "openai" },
+    { egress: undefined, userAgent: "node", client: "other", agent: "other" },
+  ];
+  const outcomes = ["ok", "guided", "tool_error", "client_closed", "rpc_error", "http_401", "exception"];
+  // WHEN each is classified.
+  const actual = rows.map(({ egress, userAgent }) => ({ egress, userAgent, client: classifyClient(egress, userAgent), agent: agentOf(egress, userAgent) }));
+  // THEN the two Claude classes stay one agent, and guided is its own outcome label.
+  assert.deepEqual({ actual, labels: outcomes.map(outcomeClass) },
+    { actual: rows, labels: ["ok", "guided", "tool_error", "client_closed", "error", "error", "error"] }, "client class, agent and outcome label");
+});
+
+test("GET /metrics counts guided calls apart and labels the new failure reasons", { timeout: 15_000 }, async (t) => {
+  // GIVEN the metrics peer and a resolver that misses.
+  const f = await fixture(t, "127.0.0.1/32", { catalog: "", shared: "160.79.104.0/21", metrics: "127.0.0.1/32",
+    respond: ({ url }) => url.startsWith("/api/links/resolve") ? { status: 404, body: { code: "PUBLICATION_UNAVAILABLE" } } : { status: 200, body: LIMITS } });
+  // WHEN claude.ai reads a missing link, Claude Code changes a page without proof, and another client asks for no tool.
+  await f.post({ "X-Forwarded-For": "160.79.104.10", "User-Agent": "Claude-User" }, "POST", toolCall("read_publication", { link: PAGE_LINK }));
+  await f.post({ "X-Forwarded-For": "203.0.113.30", "User-Agent": "claude-code/2.1.346" }, "POST", toolCall("update_publication", { link: PAGE_LINK, content: "<p>x</p>" }));
+  await f.post(XFF, "POST", toolCall("nope", {}));
+  await f.until(() => f.logs.length === 3);
+  const text = await (await fetch(`http://127.0.0.1:${f.port}/metrics`)).text();
+  // THEN guided calls are their own outcome, each keeps its failure reason, and the unknown name is unknown_tool.
+  const series = text.split("\n").filter((line) => /^brewpage_mcp_(tool_calls|tool_failures|clients_today)/.test(line) && !line.endsWith(" 0")).sort();
+  assert.deepEqual(series, [
+    'brewpage_mcp_clients_today{client="claude_ai"} 1',
+    'brewpage_mcp_clients_today{client="claude_code"} 1',
+    'brewpage_mcp_clients_today{client="other"} 1',
+    'brewpage_mcp_tool_calls_total{tool="read_publication",client="claude_ai",outcome="guided"} 1',
+    'brewpage_mcp_tool_calls_total{tool="unknown",client="other",outcome="error"} 1',
+    'brewpage_mcp_tool_calls_total{tool="update_publication",client="claude_code",outcome="guided"} 1',
+    'brewpage_mcp_tool_failures_total{tool="read_publication",reason="api_not_found"} 1',
+    'brewpage_mcp_tool_failures_total{tool="unknown",reason="unknown_tool"} 1',
+    'brewpage_mcp_tool_failures_total{tool="update_publication",reason="owner_proof"} 1',
+  ], "guided outcome, new reasons and the two Claude classes");
+});
+
+/** sha256 of every served instructions text and tools/list below. After 3.16.0 one text moved it: `title` of `publish` is reported, never refused. */
+const CATALOG_DIGEST = "354c4268680738353df250e11dbe6bad10815a36138704ee6d3565752551fbb1";
+
+test("instructions and tools/list keep their pinned bytes for every catalog, address and caller", { timeout: 30_000 }, async (t) => {
+  // GIVEN the hosted entry with Anthropic egress and a bridge that verifies one grant, plus the stdio server in process.
+  const f = await fixture(t, undefined, { catalog: "", shared: "160.79.104.0/21", bridgeSecret: "mock-internal-service",
+    respond: () => ({ status: 200, body: { scopes: ["publications:read", "publications:write", "account:read"] } }) });
+  const callers = [{ "X-Forwarded-For": "160.79.104.10", "User-Agent": "Claude-User" }, { "X-Forwarded-For": "203.0.113.9", "User-Agent": "claude-code/2.1.0" },
+    { "X-Forwarded-For": "203.0.113.9", "User-Agent": "openai-mcp/1.0.0" }, { "X-Forwarded-For": "203.0.113.9", "User-Agent": "node" }];
+  const selections = [{}, { "BrewPage-Tool-Selection": "legacy" }, { "BrewPage-Tool-Selection": "publish_html" }];
+  const signed = [{ path: "/mcp", token: {} }, { path: "/mcp/account", token: { Authorization: "Bearer fixture-grant" } }];
+  const digest = createHash("sha256");
+  const counts: number[] = [];
+  const add = (instructions: unknown, list: { tools: unknown[] }) => {
+    counts.push(list.tools.length);
+    digest.update(`${JSON.stringify([instructions, list])}\n`);
+  };
+  // WHEN each caller initializes and lists tools on each catalog and address.
+  for (const caller of callers) for (const selection of selections) for (const { path, token } of signed) {
+    const headers = { ...caller, ...selection, ...token };
+    const init = await (await f.post(headers, "POST", JSON.stringify(INITIALIZE), path)).json();
+    const list = await (await f.post(headers, "POST", TOOLS_LIST, path)).json();
+    add(init.result.instructions, list.result);
+  }
+  for (const options of [{}, { catalog: "legacy" as const }, { ownerToken: "A".repeat(32) }]) {
+    const [clientPipe, serverPipe] = InMemoryTransport.createLinkedPair();
+    const server = createMcpServer(options);
+    t.after(() => server.close());
+    const replies: unknown[] = [];
+    clientPipe.onmessage = (message) => void replies.push(message);
+    await server.connect(serverPipe);
+    await clientPipe.start();
+    await clientPipe.send({ jsonrpc: "2.0", id: 1, method: "initialize", params: INITIALIZE.params });
+    await clientPipe.send({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
+    while (replies.length < 2) await new Promise((resolve) => setImmediate(resolve));
+    const [init, list] = replies as Array<{ result: { instructions?: string; tools: unknown[] } }>;
+    add(init.result.instructions, list.result);
+  }
+  // THEN the bytes equal the pin: answers may change, what a model reads before a call does not.
+  const hosted = [13, 13, 25, 25, 1, 1];
+  assert.deepEqual({ counts, digest: digest.digest("hex") }, { counts: [...hosted, ...hosted, ...hosted, ...hosted, 13, 25, 13], digest: CATALOG_DIGEST },
+    "instructions and tool descriptors are the pinned ones");
+});

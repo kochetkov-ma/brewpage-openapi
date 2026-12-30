@@ -1,0 +1,73 @@
+{
+  "version": "8.1.1",
+  "content_version": "8.1.0",
+  "generated_by": "brewtools:task-board-setup",
+  "last_updated": "2026-12-22",
+  "cap": 30,
+  "archive": "all",
+  "vars": {
+    "repoName": "brewpage-openapi",
+    "domains": [
+      "API",
+      "MCP",
+      "SDK",
+      "DOCS",
+      "CI"
+    ],
+    "lang": "English",
+    "domainAgents": [
+      {
+        "agent": "api-contract",
+        "domains": [
+          "API"
+        ],
+        "specialty": "OpenAPI and Page Data contracts, provenance"
+      },
+      {
+        "agent": "mcp-tools",
+        "domains": [
+          "MCP"
+        ],
+        "specialty": "MCP tools, answers and guides"
+      },
+      {
+        "agent": "mcp-runtime",
+        "domains": [
+          "MCP"
+        ],
+        "specialty": "MCP transports, sign-in, limits and self-hosting"
+      },
+      {
+        "agent": "page-data-sdk",
+        "domains": [
+          "SDK"
+        ],
+        "specialty": "brewpage-data package, dev server and CLI"
+      },
+      {
+        "agent": "docs-content",
+        "domains": [
+          "DOCS"
+        ],
+        "specialty": "docs site and public texts"
+      },
+      {
+        "agent": "release-ci",
+        "domains": [
+          "CI"
+        ],
+        "specialty": "workflows, versions and releases"
+      }
+    ]
+  },
+  "files": {
+    "features/TRACKER.md": "21c04fd68100f5d1adfb0e89aac1638e31a8d1e7b3d16be633503d488c9b84cc",
+    "features/tasks.mjs": "fab6d75249e2042f66f688b4c0be8c4c0ea2e507eba42de65fb5e1a4409335a5",
+    "features/templates/task.md": "ddaecdeb4504827a691938adbd79b713fb4da590199016998ba53be203dea778",
+    "features/templates/spec.md": "0dd491516b32607493d2742479cbb7245ee5ef0319246be796912a6b2ebab0c8",
+    "agents/task-tracker.md": "3cc34080c71ba2852492d1e428ef7f3e77358c1d18cc3b2f66e51df37ff61da6",
+    "skills/task-board/SKILL.md": "7c3b74b0c6da67d0729714ee9df1368256ead660357c01735451977420f3a89a",
+    "skills/task-spec/SKILL.md": "0b0ecf1053ac50f7b981c33a116d38e4cdc7cd9ad0cd56183e6079c101e191d8",
+    "rules/tasks.md": "02b153fddd041d2c253eb48c8d00be9a21fe593f75913ea7bebb46c697c198d4"
+  }
+}

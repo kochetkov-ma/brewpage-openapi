@@ -185,6 +185,21 @@ assert.equal(schemas.CommentPage.properties.viewer, undefined, 'E4 page omits vi
 assert.deepEqual(schemas.CountsItemGone.required, ['type', 'namespace', 'id', 'state'], 'expired/unavailable = key + state (F27)');
 assert.equal(schemas.CountsItemGone.additionalProperties, false, 'expired/unavailable carry nothing else (F27)');
 assert.deepEqual(schemas.Engagement.required.includes('notices'), false, 'E1 notices omitted when empty (F24)');
+// liveUntil: accepted as date-time or null, answered by every E1 200; notice and refusal texts as the server writes them.
+assert.ok(schemas.Engagement.required.includes('liveUntil'), 'E1 answers always carry liveUntil');
+assert.ok(!schemas.EngagementPatch.required, 'E1 PATCH takes any one field alone');
+for (const name of ['Engagement', 'EngagementPatch']) assert.deepEqual(
+  [schemas[name].properties.liveUntil?.type, schemas[name].properties.liveUntil?.format], [['string', 'null'], 'date-time'], `${name}.liveUntil is a date-time or null`);
+const patchExamples = (status) => Object.values(spec.paths[`${TARGET}/engagement`].patch.responses[status].content['application/json'].examples)
+  .map((example) => deref(example).value);
+assert.deepEqual(patchExamples('200').flatMap((value) => value.notices ?? []), [
+  { code: 'keep-clamped', message: 'keepUntil was lowered to the longest keep allowed.' },
+  { code: 'live-until-lowered', message: 'liveUntil was lowered to 31 days from now.' },
+  { code: 'live-not-available', message: 'Live rooms are not available to this partner now; liveUntil was stored, but no room will open.' },
+], 'E1 PATCH notices as the server writes them');
+assert.deepEqual(patchExamples('400').map((value) => value.message), ['Likes and the badge exist only on html pages and sites.',
+  'liveUntil must be an ISO 8601 date-time or null.', 'Live rooms exist only on html pages and sites.',
+  'Send at least one of badge, likes, comments, keepUntil, liveUntil.'], 'E1 PATCH 400 texts as the server writes them');
 assert.deepEqual(deref(spec.paths[`${BASE}/defaults`].get.responses['200']).content['application/json'].schema,
   { $ref: '#/components/schemas/EngagementDefaultsAnswer' }, 'E9 answers API names (F23)');
 assert.deepEqual(schemas.EngagementDefaultsAnswer.properties.comments, { $ref: '#/components/schemas/CommentsMode' }, 'E9 answer has no null (F23)');

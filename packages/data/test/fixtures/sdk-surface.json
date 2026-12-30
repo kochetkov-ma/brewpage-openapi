@@ -48,6 +48,15 @@
             "retryAfter",
             "serverCode"
           ]
+        },
+        {
+          "name": "lambda",
+          "kind": "method",
+          "type": "function",
+          "params": [
+            "name",
+            "body"
+          ]
         }
       ]
     },
@@ -84,6 +93,16 @@
           "params": [
             "fn"
           ]
+        },
+        {
+          "name": "user",
+          "kind": "getter",
+          "type": "object"
+        },
+        {
+          "name": "users",
+          "kind": "value",
+          "type": "object"
         },
         {
           "name": "identity",
@@ -131,6 +150,54 @@
           "type": "function",
           "params": [
             "opts"
+          ]
+        }
+      ]
+    },
+    "Users": {
+      "frozen": true,
+      "members": [
+        {
+          "name": "list",
+          "kind": "method",
+          "type": "function",
+          "params": [
+            "opts"
+          ]
+        },
+        {
+          "name": "invite",
+          "kind": "method",
+          "type": "function",
+          "params": [
+            "email",
+            "role"
+          ]
+        },
+        {
+          "name": "setRole",
+          "kind": "method",
+          "type": "function",
+          "params": [
+            "id",
+            "role"
+          ]
+        },
+        {
+          "name": "block",
+          "kind": "method",
+          "type": "function",
+          "params": [
+            "id",
+            "on"
+          ]
+        },
+        {
+          "name": "remove",
+          "kind": "method",
+          "type": "function",
+          "params": [
+            "id"
           ]
         }
       ]
@@ -352,6 +419,16 @@
           ]
         },
         {
+          "name": "user",
+          "kind": "value",
+          "type": "object"
+        },
+        {
+          "name": "users",
+          "kind": "value",
+          "type": "object"
+        },
+        {
           "name": "identity",
           "kind": "value",
           "type": "undefined"
@@ -509,6 +586,11 @@
     ],
     "Collection.onStats": [
       "countBy"
+    ],
+    "Users.list": [
+      "q",
+      "role",
+      "cursor"
     ]
   },
   "enums": {
@@ -580,12 +662,17 @@
     "error",
     "file_type",
     "invalid_argument",
+    "lambda_failed",
     "mode_forbidden",
     "network",
     "not_found",
     "not_owner",
     "quota",
     "rate_limited",
+    "refused",
+    "role_required",
+    "sign_in_refused",
+    "timeout",
     "too_large",
     "unavailable",
     "value_refused"

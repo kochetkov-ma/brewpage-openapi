@@ -739,7 +739,7 @@
   const ENDPOINT_NAME = /^[a-z][A-Za-z0-9_]{0,31}$/;
   const exportsOf = (mod, maxEndpoints) => {
     const handlers = [];
-    for (const name of ["onEntry", "onComment", "beforeWrite"]) {
+    for (const name of ["onEntry", "onComment", "beforeWrite", "onSignIn"]) {
       if (mod[name] === undefined) continue;
       if (typeof mod[name] !== "function") throw new TypeError(fill(T.exportsHandler, { export: name }));
       handlers.push(name);
@@ -758,6 +758,13 @@
     }
     if (handlers.length === 0 && endpoints.length === 0) throw new TypeError(T.exportsNone);
     return { handlers, endpoints };
+  };
+  // onSignIn: what JSON would drop or turn into null (NaN, a function, an Error) becomes `false`, a bad return, never "allowed".
+  const signInValue = (key, v) => {
+    if (v === null || typeof v === "string") return v;
+    if (typeof v !== "object") return false;
+    const proto = getPrototypeOf(v);
+    return proto === ObjectPrototype || proto === null ? v : false;
   };
   const ready = H.ready;
   return async function drive(modulePromise, mode, entry, eventJson, resultBytes, maxEndpoints) {
@@ -782,7 +789,7 @@
       if (resultBytes === 0) return "onull";
       let json;
       try {
-        json = stringify(result === undefined ? null : result);
+        json = stringify(result === undefined ? null : result, mode === "handler" && entry === "onSignIn" ? signInValue : undefined);
       } catch (e) {
         return "x" + stringify(describe(e).message);
       }

@@ -5,10 +5,10 @@ export const ACCOUNT_GUIDE = [
   "`/mcp` -> brewpage -> Authenticate (or `claude mcp login brewpage`); Codex",
   "`codex mcp add brewpage --url https://brewpage.app/mcp`, then `codex mcp login brewpage`;",
   "Claude apps: Authentication \"Sign in when needed\", then Connect.",
+  "Mistral Vibe: `vibe mcp add brewpage --url https://brewpage.app/mcp/account`, account needed.",
   "Account write: `publish` with `requireAccount:true`; status: `account({\"action\":\"status\",\"requireAccount\":true})`.",
   "Continue an unsent write after consent.",
-  "macOS stdio: `brewpage-mcp login`, restart the client; for Page data settings run",
-  "`brewpage-mcp login --scope publications:read --scope publications:write --scope account:read --scope page-data:write`.",
+  "macOS stdio: `brewpage-mcp login`, restart the client; one consent covers publishing, Page data and domains.",
   "Anonymity on request: unsigned client, no default owner token. OAuth credentials stay in the client;",
   "earlier pages keep their owner token.",
 ].join("\n") + "\n";

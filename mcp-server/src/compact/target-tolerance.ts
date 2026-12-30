@@ -25,9 +25,9 @@ export const MANAGE_URL_WINS = "Used manageUrl; the ownerToken sent beside it wa
 export const NAMESPACE_DEFAULTED = "No namespace was sent, so public was used. If the publication is not found, send its link as `link` " +
   "or the namespace from its receipt.";
 export const KV_NAMESPACE_NEEDED: Refusal = { why: "A KV store needs its namespace.",
-  next: "Send its link as `link`, or namespace and id exactly as the receipt returned them. Unsure? get_guide topic=links." };
+  next: "Send its link as `link`, or namespace and id exactly as the receipt returned them. Unsure? get_guide topic=links.", code: "kv_namespace_needed" };
 export const NAMESPACE_NEEDED: Refusal = { why: "No namespace was sent, and this operation needs it.",
-  next: "Send the whole link as `link`, or the namespace from the receipt. get_guide topic=links" };
+  next: "Send the whole link as `link`, or the namespace from the receipt. get_guide topic=links", code: "namespace_needed" };
 
 /** Whether a missing namespace may default to public: only routes the API looks up by id alone. */
 export function publicDefaultAllowed(tool: string, args: Record<string, unknown>, authority: "unsigned" | "account"): boolean {
@@ -67,4 +67,12 @@ export function settleTarget(args: Record<string, unknown>, manageTarget: (link:
     notices.push(NAMESPACE_DEFAULTED);
   }
   return { args: settled, notices };
+}
+
+/** `ttl` is read as `ttlDays` outside secrets; a duration text such as `1h` without `kind` may be a secret, so it stays. Content is never read under another name. */
+export function ttlAlias(args: Record<string, unknown>): { args: Record<string, unknown>; notices: string[] } {
+  const { ttl, ...rest } = args;
+  const maybeSecret = rest.kind === "secret" || rest.kind === undefined && typeof ttl === "string" && !/^\s*\d+(?:\.\d+)?\s*$/.test(ttl);
+  if (ttl === undefined || maybeSecret || rest.ttlDays !== undefined) return { args, notices: [] };
+  return { args: { ...rest, ttlDays: ttl }, notices: ["`ttl` was read as `ttlDays`. The field is `ttlDays`; `ttl` is for secrets."] };
 }
