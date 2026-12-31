@@ -211,7 +211,7 @@ After a successful publish, `.github/workflows/dockerhub.yml` copies the same im
 | `delete_resource` | Delete any resource (HTML, site, KV, JSON, file) by owner token |
 | `set_publication` | Change settings of a publication: list or unlist it, hide the badge (up to 5 per profile), rename it, set or remove a password, keep it longer, change its delivery mode |
 | `make_private` | Make a public publication private: new private link, the public link stops working |
-| `set_domain` | Connect a domain you own to an HTML page or site; returns the DNS records to create |
+| `set_domain` | Connect a domain you own to an HTML page or site; returns the DNS records to add, for a hostname already in use only after you accept |
 | `check_domain` | Run a DNS check once the records exist; status `pending_dns` -> `verifying` -> `active` |
 | `list_domains` | Read one custom domain's status and DNS records without a check, or list the profile's custom domains |
 | `remove_domain` | Remove a custom domain; the BrewPage link keeps working |

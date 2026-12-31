@@ -208,7 +208,7 @@ Server code (Brew Lambda) is for what Page data list rules cannot do: check or f
 
 ### Custom hostname
 
-When the owner asks to use their hostname, call `domains` with `action: "attach"`, the hostname and the HTML or site target. Relay the sentence in `hint.text` and only the DNS records that `hint.records` names; with `hint.way` only after the owner accepts its warning. A hostname that shows another publication moves only with `move: true`, after the owner agrees. Once the user enters the records at their DNS provider, call `domains` with `action: "check"` once. Read the effective DNS and serving status with `action: "get"`. `get_guide` with `topic: "custom-domain"` covers the full workflow.
+When the owner asks to use their hostname, call `domains` with `action: "attach"`, the hostname and the HTML or site target. Relay the sentence in `hint.text` and only the DNS records that `hint.records` names. For a hostname already in use, pass on the warning and offer another hostname first; its records come from `action: "get"` with `acceptInUse: true`, only after the owner accepts. A hostname that shows another publication moves only with `move: true`, after the owner agrees. Once the user enters the records at their DNS provider, call `domains` with `action: "check"` once. Read the effective DNS and serving status with `action: "get"`. `get_guide` with `topic: "custom-domain"` covers the full workflow.
 
 ### Account access
 

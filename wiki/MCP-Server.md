@@ -113,7 +113,7 @@ npx -y brewpage-mcp@3.17.0
 | `make_private` | Make a public publication private: new private link; it can be made public again later |
 | `bind_token` | Add a token to your profile (admin token) |
 | `mint_token` | Mint a profile token, shown once (admin token) |
-| `set_domain` | Connect a domain you own to an HTML page or site → DNS records to create |
+| `set_domain` | Connect a domain you own to an HTML page or site → DNS records to add, for a hostname already in use only after you accept |
 | `check_domain` | Run a DNS check once the records exist; `pending_dns` → `verifying` → `active` |
 | `list_domains` | Read one custom domain's status without a check, or list the profile's custom domains (admin token) |
 | `remove_domain` | Remove a custom domain; BrewPage link keeps working |

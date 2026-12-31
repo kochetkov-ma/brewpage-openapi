@@ -106,7 +106,7 @@ GET /api/templates?q=wedding%20rsvp → Find an official template; POST a copy t
 Show one HTML page (format `html`, no password) or one site on a domain you own. Free, 5 per profile; `X-Owner-Token` must be in a free BrewPage profile (`/api/domains` takes an admin token of the profile). `{type}`: `html` or `site`.
 
 ```
-PUT    /api/publications/{type}/{ns}/{id}/domain        → Connect {"hostname":"www.example.com"}; answers the DNS records[]
+PUT    /api/publications/{type}/{ns}/{id}/domain        → Connect {"hostname":"www.example.com","move":false}; answers hint and DNS records[]
 POST   /api/publications/{type}/{ns}/{id}/domain/check  → Check DNS now: pending_dns → verifying → active
 GET    /api/publications/{type}/{ns}/{id}/domain        → Current state
 DELETE /api/publications/{type}/{ns}/{id}/domain        → Remove it and free the slot
@@ -114,7 +114,7 @@ GET    /api/domains                                     → Domains of the profi
 POST   /api/html?domain=www.example.com                 → Publish and connect in one call (also POST /api/sites)
 ```
 
-Create exactly the returned `records` at your DNS provider: TXT `_brewpage.<host>` plus CNAME to `domains.brewpage.app`; a root domain takes the A record shown, or ALIAS. HTTPS is issued automatically and the BrewPage link keeps working.
+Follow `hint.text` and add only the `records` whose types `hint.records` names. With `hint.way` the hostname is already in use: prefer another one, or add them only after accepting its warning. With `move: false` a hostname that shows another publication answers 409 `DOMAIN_ATTACHED`; without it the hostname moves here. HTTPS is issued automatically and the BrewPage link keeps working.
 
 ---
 
