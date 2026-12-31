@@ -439,6 +439,34 @@ test("account, notification and guide calls choose the configured authority and 
   }, "each result uses its expected route and least proof");
 });
 
+test("a grant revoked between a publish and its domain keeps the receipt and never asks to publish again", { timeout: 15_000 }, async (t) => {
+  // GIVEN a bridge that stores the publication and answers 401 to the attach after it.
+  const stored = { kind: "html", namespace: "quiet-word", id: "TestPage01", link: "https://brewpage.app/quiet-word/TestPage01", isOwner: true,
+    manageUrl: "https://account.brewpage.app/p/html/quiet-word/TestPage01" };
+  const f = await fixture(t, undefined, { catalog: "", bridgeSecret: "mock-internal-service", respond: ({ url }) =>
+    url.endsWith("/session") ? { status: 200, body: { scopes: ["publications:write", "domains:write"] } }
+      : url.endsWith("/publish") ? { status: 201, body: stored } : { status: 401, body: { code: "invalid_token", message: "The grant is no longer active." } } });
+  const domain = "docs.example.org";
+  const rows = [
+    { name: "publish", args: { content: "<p>x</p>", domain }, later: "domains(action=attach) connects it later" },
+    { name: "publish_html", args: { content: "<p>x</p>", domain }, later: "set_domain connects it later" },
+    { name: "publish_html", args: { content: "<p>x</p>", domain, showTopBar: true }, later: "set_domain connects it later" },
+    { name: "publish_site", args: { entryContent: "<p>x</p>", domain }, later: "set_domain connects it later" },
+  ];
+  // WHEN each tool publishes with a domain through the running server.
+  const actual = await Promise.all(rows.map(async ({ name, args, later }, index) => {
+    const reply = await f.post({ "X-Forwarded-For": `198.51.100.${41 + index}`, Authorization: "Bearer fixture-grant" }, "POST", toolCall(name, args));
+    const { result } = await reply.json();
+    const { text } = result.content[0];
+    return { name, status: reply.status, challenge: reply.headers.get("WWW-Authenticate"), isError: result.isError ?? false, link: text.includes(stored.link), manage: text.includes(stored.manageUrl), later: text.includes(later) };
+  }));
+  // THEN the receipt comes back without a challenge, after one publish and one attach each.
+  assert.deepEqual({ actual, sent: f.requests.map(({ url }) => url.split("/").at(-1)).sort() }, {
+    actual: rows.map(({ name }) => ({ name, status: 200, challenge: null, isError: false, link: true, manage: true, later: true })),
+    sent: ["domains", "publish", "session"].flatMap((operation) => rows.map(() => operation)),
+  }, "only the attach is left to do");
+});
+
 test("cached publishing uses its chosen proof and a revoked bridge write is never replayed", { timeout: 15_000 }, async (t) => {
   // GIVEN the recovery catalog with a verifier and a publish bridge that can revoke a grant after preflight.
   const created = { kind: "html", namespace: "public", id: "TestPage01", link: "https://fixture.example.invalid/", access: "public", listed: true };

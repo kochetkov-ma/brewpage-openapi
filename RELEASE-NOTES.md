@@ -2,10 +2,12 @@
 
 ## MCP 3.18.0 — Clear steps for your own domain, and no double publishing
 
-- Connecting your own domain: your AI app now gets BrewPage's own short instruction with the DNS records to add. When the address is already in use, the answer first says what would stop working and suggests another address. The DNS records come only after you agree.
+- Connecting your own domain: your AI app now gets BrewPage's own short instruction with the DNS records to add. When the address is already in use, the answer first says what would stop working and suggests another address. The DNS records and steps come after you agree.
 - When a domain already shows one of your pages, your AI app asks you before connecting it to another one. This also holds when you publish a new page together with a domain: the page is published with its link, and the domain stays where it is until you agree. Before, the domain could move without a question.
 - The tools no longer suggest removing a page's password to connect a domain, or deleting DNS records after a domain is removed.
-- When the connection breaks during a change (publishing, editing, deleting, settings, page data, domains, tokens), the answer now says that the change may already have happened and where to check. Before, it could report success or suggest doing it again, which could leave you with two pages.
+- When the connection breaks during a change (publishing, editing, deleting, settings, page data, domains, tokens), the answer now says that the change may already have happened and how to check. Before, it could report success or suggest doing it again, which could leave you with two pages.
+- When several settings are changed at once and one of them fails, the answer says which ones are saved and which are left.
+- When a page is published but its domain cannot be connected, you still get the page's link, and only the domain is left to connect.
 - When the connection breaks while page data is read, you see an error. Before, the answer could look empty.
 - The 13 tools keep their names. `domains` has two new optional settings: `move` moves a domain from another page, `acceptInUse` returns the DNS records of an address already in use. Both are for use after you agree.
 

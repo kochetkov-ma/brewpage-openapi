@@ -7,7 +7,7 @@ import { AGENT_INSTRUCTIONS, agentTool } from "./agent-texts.js";
 import { linkOnlyPlan, type LinkOnlyAgent } from "./agents.js";
 import { RETIRED_ARGUMENT, RETIRED_TOOLS, retiredNote } from "./compat.js";
 import { connectionRequired, localSignIn, toolAuthority, type Bridge } from "./compact/auth.js";
-import { fixableMiss, listNoticeLines, notDone, notDoneOrFailed, noticeInTools, OWNER_KEY_HELP, refusalInFields } from "./compact/guidance.js";
+import { fixableMiss, inOlderTools, listNoticeLines, notDone, notDoneOrFailed, noticeInTools, OWNER_KEY_HELP, refusalInFields } from "./compact/guidance.js";
 import { holdsInfinity, jsonBody } from "./json-body.js";
 import { fetchApi } from "./multipart.js";
 import { noContent, publicationConfirmed, sendWrite, writeUnknown, type ApiAnswer, COMPACT_TOOL_NAMES, isClientAbort, isTimeout, sourceRefusal, SourceStatus, SourceTooLarge, SourceTooSlow, type CompactContext, type CompactToolName, type FailureDetail, type FailureReason, type Refusal as CompactRefusal, type Scope, type SelfHostedAccount, type Target, type ToolAnswer, type ToolShape, type ToolSpec } from "./compact/context.js";
@@ -18,7 +18,7 @@ import { NO_GUESSING, NO_PROOF_NO_CALL, READ_MISS } from "./compact/links.js";
 import { linkFromTargetFields, MANAGE_URL_WINS, publicDefaultAllowed, settleTarget } from "./compact/target-tolerance.js";
 import { registerPageData } from "./compact/page-data.js";
 import { registerPublications, writeOutcomeUnknown } from "./compact/publications.js";
-import { ACCEPT_IN_USE_ARGUMENT, DOMAIN_IN_USE_STEP, domainConfirmed, domainShown, settingConfirmed, DOMAIN_MOVE_ARGUMENT, domainMoveQuestion, registerSettingsDomains, settingsConfirmed, SETTINGS_OUTCOME_UNKNOWN } from "./compact/settings-domains.js";
+import { ACCEPT_IN_USE_ARGUMENT, DOMAIN_IN_USE_STEP, domainConfirmed, domainShown, settingConfirmed, DOMAIN_MOVE_ARGUMENT, domainMoveQuestion, registerSettingsDomains, settingsConfirmed, afterMove } from "./compact/settings-domains.js";
 import { DOMAIN_PROBLEMS, DOMAIN_STATUSES } from "./guides/custom-domain.js";
 import { PAGE_DATA_GUIDE } from "./guides/page-data.js";
 import { withGuideReference } from "./guides/reference.js";
@@ -439,6 +439,9 @@ const DOMAIN_READ_STATUS = "read the status with list_domains (same type, namesp
 /** After a create whose answer was lost: a repeat could make a second publication. */
 const CREATE_UNCONFIRMED_NEXT = "do not repeat the call: the publication may exist already. With an owner token, search_gallery with `mine: true` lists pages, sites and files; " +
   "otherwise tell the user and publish again only if they agree.";
+/** `Next:` of a settings batch that stopped: [left] = the step that failed and those after it. */
+const REST_NEXT = (left: string[], unconfirmed: boolean) => `${unconfirmed ? `look at the publication first: ${left[0]} may be saved. ` : ""}` +
+  `The changes listed below are saved; only the rest can be requested: ${left.join(", ")}.`;
 /** Next steps of a write whose outcome is unknown: each names what settles it. */
 const PUBLICATION_UNCONFIRMED_NEXT = "look at the publication before deciding whether to repeat the call: get_page reads a page, JSON or KV value, search_gallery with `mine: true` lists pages, sites and files.";
 const TOKENS_UNCONFIRMED_NEXT = "check the token list at https://account.brewpage.app/tokens before deciding whether to repeat the call.";
@@ -547,6 +550,9 @@ function domainHints(data: unknown, address: "publication" | "hostname" | "list"
     default: return [];
   }
 }
+
+/** Older tools whose answer is stored content: never reworded. */
+const READS_CONTENT = new Set(["get_page", "get_page_data", "search_gallery"]);
 
 /** An address argument that cannot be a path segment: a refusal before HTTP. */
 class PathRefusal extends Error {}
@@ -1129,7 +1135,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
       const { args } = plan;
       const scoped = signed && name !== "set_publication" && legacyAccountScopes(name, args).length > 0;
       const answer = facts(name, await answered(name, () => scoped
-        ? signedLegacyCall(context, dispatchCompact, name, args)
+        ? signedLegacyCall(context, dispatchCompact, name, args).then((said) => options.linkOnlyAgent || READS_CONTENT.has(name) ? said : inOlderTools(said))
         : handler(args as z.infer<z.ZodObject<Shape>>)));
       const retiredLine = retiredNote(retired, name);
       const added = [...linkOnlyNotes(plan.notes, answer), ...noted(retiredLine ? [retiredLine] : [])];
@@ -1337,9 +1343,10 @@ export function createServer(options: ServerOptions = {}): McpServer {
   }
 
   /** The one attach of the older tools: a hostname of another publication stays there unless [move]. */
-  const putDomain = (type: string, namespace: string, id: string, hostname: string, move: boolean, token: string) => {
+  const putDomain = (type: string, namespace: string, id: string, asked: string, move: boolean, token: string) => {
+    const hostname = asked.trim();
     const path = apiPath("publications", type, namespace, id, "domain");
-    return sendWrite(() => apiRequest("PUT", path, { hostname, move }, { "X-Owner-Token": token }), (sent) => domainConfirmed(sent, { kind: type, namespace, id }));
+    return sendWrite(() => apiRequest("PUT", path, { hostname, move }, { "X-Owner-Token": token }), (sent) => domainConfirmed(sent, { namespace, id }));
   };
 
   /** The `domain` of a create, attached after it: the receipt in [data] stands whatever the attach answers. */
@@ -1359,8 +1366,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
       // The server's own sentence for DOMAIN_ATTACHED names a REST retry that contradicts the question.
       return { data, domainLines: [...missing.domainLines, ...(typeof message === "string" && code !== "DOMAIN_ATTACHED" ? [`Notice (domain-not-set): ${noticeInTools(message, "legacy")}`] : []), `Next: ${next}`] };
     }
-    const link = isPlainObject(item.attachedTo) && item.deliveryModeChanged === true ? item.attachedTo.link : undefined;
-    return { data: typeof link === "string" ? { ...data, link } : data, domainLines: [``, `CUSTOM DOMAIN`, ...domainLines(item)] };
+    return { data: afterMove(data, item), domainLines: [``, `CUSTOM DOMAIN`, ...domainLines(item)] };
   }
 
   type SiteFile = { path: string; content: string | Uint8Array<ArrayBuffer> };
@@ -2006,7 +2012,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
           badgeHidden: badgeHidden ?? (current === "badge" ? null : undefined), title: title ?? (current === "title" ? null : undefined),
           extend: extend === true ? true : undefined, expectedVersion: deliveryMode === undefined ? undefined : expectedVersion }),
         (sent) => settingsConfirmed(sent.data, steps.map(({ setting }) => setting)));
-        if (!receipt) return writeUnknown(context, SETTINGS_OUTCOME_UNKNOWN);
+        if (!receipt) return writeUnconfirmed(steps.length === 1 ? steps[0].operation : "change settings", PUBLICATION_UNCONFIRMED_NEXT);
         const data = receipt.data as { applied?: Array<{ field: string; result: Record<string, unknown> }>;
           failed?: { field: string; status: number; code: string; message: string }; skipped?: string[] } | null;
         const done = (data?.applied ?? []).flatMap(({ field, result }) => steps.find((step) => step.setting === field)?.lines(result) ?? []);
@@ -2015,8 +2021,12 @@ export function createServer(options: ServerOptions = {}): McpServer {
         const operation = steps.find((step) => step.setting === failed?.field)?.operation ?? "change settings";
         const batch = steps.length === 1 ? [] : [`Changed before it: ${done.length ? done.join("\n") : "none"}`,
           ...(data?.skipped?.length ? [`Not attempted: ${data.skipped.join(", ")}`] : [])];
+        const left = [failed?.field ?? "", ...(data?.skipped ?? [])];
+        if (failed?.code === "SETTING_OUTCOME_UNKNOWN") {
+          return writeUnconfirmed(operation, done.length ? REST_NEXT(left, true) : PUBLICATION_UNCONFIRMED_NEXT, batch);
+        }
         const next = failed?.code === "invalid_token" && done.length ? "Reconnect BrewPage, read the current settings and request only the remaining changes."
-          : receipt.status >= 500 && receipt.status !== 503 ? PUBLICATION_UNCONFIRMED_NEXT : undefined;
+          : done.length ? REST_NEXT(left, false) : receipt.status >= 500 && receipt.status !== 503 ? PUBLICATION_UNCONFIRMED_NEXT : undefined;
         return failure(operation, receipt.status, failed ? { code: failed.code, message: failed.message } : receipt.data,
           next, receipt.headers, batch);
       }
@@ -2029,10 +2039,12 @@ export function createServer(options: ServerOptions = {}): McpServer {
         const rest = steps.slice(index + 1).map((later) => later.setting);
         const batch = steps.length === 1 ? [] : [...(done.length ? ["Changed before it:", ...done] : ["Changed before it: none"]),
           ...(rest.length ? [`Not attempted: ${rest.join(", ")}`] : [])];
-        if (!answer) return writeUnconfirmed(step.operation, PUBLICATION_UNCONFIRMED_NEXT, batch);
+        const left = [step.setting, ...rest];
+        if (!answer) return writeUnconfirmed(step.operation, done.length ? REST_NEXT(left, true) : PUBLICATION_UNCONFIRMED_NEXT, batch);
         const { ok, status, data, headers: answerHeaders } = answer;
         if (!ok) {
-          return failure(step.operation, status, tokenOnly(data), ownerNext(step.operation, status, data, auth.fromEnv, [], tokenSent), answerHeaders, batch);
+          return failure(step.operation, status, tokenOnly(data), ownerNext(step.operation, status, data, auth.fromEnv, [], tokenSent)
+            ?? (done.length ? REST_NEXT(left, false) : undefined), answerHeaders, batch);
         }
         done.push(...step.lines((data ?? {}) as Record<string, unknown>));
       }
@@ -2198,11 +2210,14 @@ export function createServer(options: ServerOptions = {}): McpServer {
       // An empty string reads as an omitted argument: the list stays reachable for a client that fills every field.
       const [kind, ns, row, host] = [type, namespace, id, hostname].map((part) => part || undefined);
       if ([kind, ns, row, host].some((part) => part !== undefined)) {
-        const path = domainPath(kind, ns, row, host);
+        const both = acceptInUse === true && Boolean(kind && ns && row && host);
+        const path = domainPath(kind, ns, row, both ? undefined : host);
         if (path === null) return refused("read domain", DOMAIN_ADDRESS_ERROR);
         const { ok, status, data, headers: answerHeaders } = await apiRequest("GET", path, undefined, { "X-Owner-Token": auth.token });
         if (!ok) return ownerFailure("read domain", status, data, auth.fromEnv, answerHeaders, domainHints(data, host !== undefined ? "hostname" : "publication", auth.fromEnv));
-        return textResult(domainLines(data as Record<string, unknown>, acceptInUse === true).join("\n"));
+        // The user's yes counts only for the hostname it was given for.
+        const accepted = acceptInUse === true && (!both || (data as Record<string, unknown>).hostname === host);
+        return textResult(domainLines(data as Record<string, unknown>, accepted).join("\n"));
       }
       const { ok, status, data, headers: answerHeaders } = await apiRequest("GET", "/api/domains", undefined, { "X-Owner-Token": auth.token });
       if (!ok) return ownerFailure("list domains", status, data, auth.fromEnv, answerHeaders, domainHints(data, "list", auth.fromEnv));

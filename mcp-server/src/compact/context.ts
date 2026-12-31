@@ -57,8 +57,11 @@ export type OwnerProof = { ownerToken: string } | { manageKey: string };
 /** Batch progress of the account bridge: its own report of what was done, failed and skipped. */
 const reportsProgress = (data: unknown) => typeof (data as { failed?: unknown } | null)?.failed === "object" && (data as { failed?: unknown }).failed !== null;
 
-/** A 503 BrewPage issued itself, before any effect, says why; an edge 503 may hide a finished write. */
-const ownRefusal = ({ status, data }: ApiAnswer) => status === 503 && ["code", "message", "error"].some((field) => typeof (data as Record<string, unknown> | null)?.[field] === "string");
+/** A 503 BrewPage issued itself, before any effect, has its error body (app `ErrorResponse`); any other may hide a finished write. */
+const ownRefusal = ({ status, data }: ApiAnswer) => {
+  const { status: stated, error, message } = (data ?? {}) as Record<string, unknown>;
+  return status === 503 && stated === 503 && typeof error === "string" && typeof message === "string";
+};
 
 /** The one door of every mutation: undefined = lost, cut, 5xx or without its receipt, so the write may have happened. */
 export async function sendWrite(send: () => Promise<ApiAnswer>, confirmed: (answer: ApiAnswer) => boolean): Promise<ApiAnswer | undefined> {

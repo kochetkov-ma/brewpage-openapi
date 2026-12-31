@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { createBridge, createStdioBridge } from "../src/compact/auth.js";
+import { factAnswer } from "../src/agent-answers.js";
 import { createServer, type ServerOptions } from "../src/tools.js";
 
 const id = "DEMO123457";
@@ -52,6 +53,7 @@ const failed = (operation: string, next: string, ...batch: string[]) => [`Failed
 const CREATED = "do not repeat the call: the publication may exist already. With an owner token, search_gallery with `mine: true` lists pages, sites and files; " +
   "otherwise tell the user and publish again only if they agree.";
 const LOOK = "look at the publication before deciding whether to repeat the call: get_page reads a page, JSON or KV value, search_gallery with `mine: true` lists pages, sites and files.";
+const REST = "The changes listed below are saved; only the rest can be requested: ";
 const TOKENS = "check the token list at https://account.brewpage.app/tokens before deciding whether to repeat the call.";
 const DOMAIN = "read the status with list_domains (same type, namespace and id, or hostname) before deciding whether to repeat the call.";
 const DATA = "read the page data with get_page_data before deciding whether to repeat the change.";
@@ -83,7 +85,7 @@ const OLD_TOOLS: Row[] = [
   { tool: "make_private", args: { ...old, type: "html" }, text: failed("make private", LOOK) },
   { tool: "set_publication", args: { ...old, type: "html", password: "x" }, text: failed("set password", LOOK) },
   { tool: "set_publication", args: { ...old, type: "html", badgeHidden: true, title: "T", extend: true }, first: ['{"hidden":true}'],
-    text: failed("set title", LOOK, "Changed before it:", "BADGE: hidden · link unchanged", "Not attempted: extend") },
+    text: failed("set title", `look at the publication first: title may be saved. ${REST}title, extend.`, "Changed before it:", "BADGE: hidden · link unchanged", "Not attempted: extend") },
   { tool: "bind_token", args: { token: "x", ownerToken }, text: failed("bind token", TOKENS) },
   { tool: "mint_token", args: { ownerToken }, text: MINT },
   { tool: "set_domain", args: { ...old, type: "html", hostname }, text: failed("set domain", DOMAIN) },
@@ -129,7 +131,7 @@ const SIGNED: Row[] = [
   { tool: "delete_publication", args: signed, text: compact("delete publication") },
   { tool: "publication_settings", args: { ...signed, listed: false }, text: SETTINGS },
   { tool: "publication_settings", args: { ...signed, action: "make_private" }, text: moved("make_private") },
-  { tool: "set_publication", args: { type: "html", namespace: "public", id, listed: false }, text: SETTINGS },
+  { tool: "set_publication", args: { type: "html", namespace: "public", id, listed: false }, text: failed("set visibility", LOOK) },
   { tool: "domains", args: { ...signed, action: "attach", hostname }, text: domain("attach") },
   { tool: "write_page_data", args: { ...signed, collection: "menu", docs }, text: entries() },
   { tool: "delete_page_data", args: { ...signed, collection: "menu", docIds: ["a"] }, text: removal("selected entries") },
@@ -150,25 +152,84 @@ for (const [group, rows] of Object.entries({ "older tools": OLD_TOOLS, "current 
 }
 
 test("only a 503 that BrewPage issued itself keeps its retry advice", async (t) => {
-  // GIVEN an edge 503 without a reason, a server fault and BrewPage's own refusal.
-  const answers = [new Response(null, { status: 503 }), json('{"status":500,"message":"Internal server error"}', 500), json('{"code":"BUSY"}', 503)];
+  // GIVEN 503 answers of others, a server fault and BrewPage's own refusal.
+  const own = '{"status":503,"error":"Service Unavailable","message":"Busy."}';
+  const answers = [new Response(null, { status: 503 }), json('{"status":500,"message":"Internal server error"}', 500), json('{"message":"Service Unavailable"}', 503),
+    json('{"code":"BUSY","message":"Busy"}', 503), json(own, 503)];
   // WHEN a page is updated.
   const actual = await Promise.all(answers.map((answer) => call(t, "update_html", { ...old, content: "x" }, false, async () => answer)));
-  // THEN the first two may hide a finished write.
+  // THEN all but its own may hide a finished write.
   const lost = failed("update HTML", LOOK);
-  assert.deepEqual(actual.map(({ text }) => text), [lost, lost,
-    'Failed to update HTML (503): {"code":"BUSY"}\nNext: temporary: repeat the same call once after a short wait; if it fails again, tell the user.'], "only a named refusal is definite");
+  assert.deepEqual(actual.map(({ text }) => text), [lost, lost, lost, lost,
+    `Failed to update HTML (503): ${own}\nNext: temporary: repeat the same call once after a short wait; if it fails again, tell the user.`], "only a named refusal is definite");
 });
 
 test("a signed batch whose refusal is cut asks for no new sign-in, a single operation still does", async () => {
-  // GIVEN a 401 whose JSON body ends midway.
-  const bridge = createBridge("https://brewpage.app", "fixture-service", "fixture-account", async () => json('{"saved":[', 401));
+  // GIVEN a 401 whose JSON body ends midway, is null, is empty or is no JSON, and BrewPage's own.
+  const own = { code: "invalid_token", message: "Expired." };
+  const send = (answer: () => Response) => createBridge("https://brewpage.app", "fixture-service", "fixture-account", async () => answer());
+  const batches = [() => json('{"saved":[', 401), () => json("null", 401), () => new Response(null, { status: 401 }), () => new Response("denied", { status: 401 }), () => json(JSON.stringify(own), 401)];
   // WHEN a batch and a single operation get it.
-  const batch = await bridge.call("write_page_data", { namespace: "public", id, collection: "menu", docs });
-  const single = await bridge.call("delete_publication", { kind: "html", namespace: "public", id });
+  const batch = await Promise.all(batches.map((answer) => send(answer).call("write_page_data", { namespace: "public", id, collection: "menu", docs })));
+  const single = await send(batches[0]).call("delete_publication", { kind: "html", namespace: "public", id });
   // THEN the batch outcome is unknown, as items before the refusal may be saved.
-  assert.deepEqual([batch, single].map(({ status, data }) => ({ status, data })), [
-    { status: 502, data: { code: "bridge_outcome_unknown", message: "BrewPage did not return a usable response." } }, { status: 401, data: null }], "a cut refusal hides progress");
+  const lost = { status: 502, data: { code: "bridge_outcome_unknown", message: "BrewPage did not return a usable response." } };
+  assert.deepEqual([...batch, single].map(({ status, data }) => ({ status, data })), [lost, lost, lost, lost, { status: 401, data: own }, { status: 401, data: null }], "a cut refusal hides progress");
+});
+
+const listed = { field: "listed", result: { listed: false, link: "https://example.org/page" } };
+const THREE = { listed: false, password: "x", extend: true };
+const BEFORE = ["Changed before it: LISTED: false · link unchanged", "Not attempted: extend"];
+const LEFT = `${REST}password, extend.`;
+for (const { name, status, failure, compactText, oldText } of [
+  { name: "is unconfirmed", status: 503, failure: { field: "password", code: "SETTING_OUTCOME_UNKNOWN", message: "Read the current setting before retrying.", status: 503 },
+    compactText: [SETTINGS, "applied", "unconfirmed", "skipped"], oldText: failed("set password", `look at the publication first: password may be saved. ${LEFT}`, ...BEFORE) },
+  { name: "is refused for now", status: 503, failure: { field: "password", code: "SETTING_REFUSED", message: "Service Unavailable", status: 503 },
+    compactText: ["HTTP 503", "applied", "failed", "skipped"], oldText: ['Failed to set password (503): {"code":"SETTING_REFUSED","message":"Service Unavailable"}', `Next: ${LEFT}`, ...BEFORE].join("\n") },
+]) {
+  test(`signed settings whose second step ${name} keep their progress in both catalogs`, async (t) => {
+    // GIVEN BrewPage's own report of three settings that stopped at the second.
+    const body = { kind: "html", namespace: "public", id, applied: [listed], failed: failure, skipped: ["extend"] };
+    const answer = async () => json(JSON.stringify(body), status);
+    // WHEN the current and the older tool get it.
+    const actual = await Promise.all([call(t, "publication_settings", { ...signed, ...THREE }, true, answer), call(t, "set_publication", { type: "html", namespace: "public", id, ...THREE }, true, answer)]);
+    // THEN both name what is saved, the one step in doubt and the rest, and never ask for the whole call again.
+    const [lead, ...keys] = compactText;
+    const said = [lead, ...keys.map((key) => `${key}: ${JSON.stringify(key === "applied" ? body.applied : key === "skipped" ? body.skipped : body.failed)}`)].join("\n");
+    assert.deepEqual(actual.map(({ isError, text }) => ({ isError, text })), [said, oldText].map((text) => ({ isError: true, text })), "confirmed progress is kept");
+  });
+}
+
+test("a settings batch refused for capacity after a saved step asks only for the rest", async (t) => {
+  // GIVEN a first setting that is saved and BrewPage's own busy answer to the second.
+  const busy = '{"status":503,"error":"Service Unavailable","message":"Service Unavailable"}';
+  // WHEN the older tool sends three settings with an owner token.
+  const { text } = await call(t, "set_publication", { ...old, type: "html", ...THREE }, false, async () => json(busy, 503), [JSON.stringify(listed.result)]);
+  // THEN the saved one is not requested again.
+  assert.equal(text, [`Failed to set password (503): ${busy}`, `Next: ${LEFT}`, "Changed before it:", "LISTED: false · link unchanged", "Not attempted: extend"].join("\n"), "only unfinished steps are left");
+});
+
+test("Claude and Meta keep the outcome code of a lost write, in text and in guidance", () => {
+  // GIVEN unknown outcomes in the current and the older wording, and of a domain after a publish.
+  const notice = `Notice (domain-not-confirmed): ${domain("attach")}`;
+  const rows = [
+    { sent: { isError: true, text: domain("attach") }, text: "WRITE_OUTCOME_UNKNOWN: BrewPage did not confirm the domain change (attach); the current domain status shows whether it happened." },
+    { sent: { isError: true, text: entries() }, text: `WRITE_OUTCOME_UNKNOWN: The write may be partly saved; the entries and their versions in list menu on html public/${id} show which.` },
+    { sent: { isError: true, text: compact("publish") }, text: `Failed to publish (502) ${RECEIPT}\nThe publication itself or the owner listing shows whether the change happened. Where neither can tell, a repeat needs the user's agreement.` },
+    { sent: { isError: true, text: failed("publish", CREATED) },
+      text: `Failed to publish (502): ${RECEIPT}\nThe publication may exist already; the owner listing shows it. Without an owner token nothing can tell, and a repeat needs the user's agreement.` },
+    { sent: { isError: false, text: notice, guidance: domain("attach") }, text: "Notice (domain-not-confirmed): WRITE_OUTCOME_UNKNOWN: BrewPage did not confirm the domain change (attach); the current domain status shows whether it happened.",
+      guidance: "WRITE_OUTCOME_UNKNOWN: BrewPage did not confirm the domain change (attach); the current domain status shows whether it happened." },
+  ];
+  // WHEN each is stated as plain facts.
+  const actual = rows.map(({ sent: { isError, text, guidance } }) => {
+    const said = factAnswer({ isError, content: [{ type: "text", text }], ...(guidance ? { structuredContent: { guidance } } : {}) });
+    return { text: said.content[0].text, ...(guidance ? { guidance: said.structuredContent?.guidance } : {}) };
+  });
+  // THEN the code and the condition of a repeat are still there; the API's own object is reworded elsewhere.
+  const receipt = JSON.stringify({ code: "WRITE_OUTCOME_UNKNOWN", message: "X" });
+  const plain = (row: { text: string; guidance?: unknown }) => ({ ...row, text: row.text.replace(/\{"code":"WRITE_OUTCOME_UNKNOWN","message":"[^"]*"\}/, receipt) });
+  assert.deepEqual(actual.map(plain), rows.map(({ sent: _sent, ...row }) => plain(row)), "an uncertain write stays uncertain for these clients");
 });
 
 test("a local settings merge relays the hosted server's unknown outcome, never a refusal", async () => {

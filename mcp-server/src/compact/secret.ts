@@ -176,7 +176,6 @@ function sealed(args: SecretArgs): SealedSecret | Refusal {
 }
 
 const UNCONFIRMED = "BrewPage did not confirm the secret. No link was given out, so nothing can open it; list your secrets with list_publications kind=secret before creating it again.";
-const INVALID = "BrewPage returned an invalid secret receipt. No link was given out; list your secrets before creating it again.";
 
 /** `publish` kind=secret: seals here (text, or a text-shaped file in envelope v1); BrewPage stores only ciphertext and a key check. */
 export async function publishSecret(ctx: CompactContext, args: SecretArgs): Promise<ToolAnswer> {
@@ -205,7 +204,7 @@ export async function publishSecret(ctx: CompactContext, args: SecretArgs): Prom
   const issuedToken = ctx.authority === "unsigned" && typeof data.ownerToken === "string" && data.ownerToken.length > 0 ? data.ownerToken : undefined;
   if (!address || !ref || !manageUrl || (ctx.authority === "account" ? data.address !== address : !issuedToken)
     || typeof data.expiresAt !== "string" || typeof data.maxViews !== "number" || data[ctx.authority === "account" ? "secretKind" : "kind"] !== secret.kind) {
-    return ctx.text(INVALID, true);
+    return writeUnknown(ctx, UNCONFIRMED);
   }
   const link = `${address}#${secret.key}`;
   const notices = (Array.isArray(data.notices) ? data.notices.map(record) : [])

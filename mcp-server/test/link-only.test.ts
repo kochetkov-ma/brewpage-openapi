@@ -404,7 +404,7 @@ test("every answer states facts for Claude and Meta and stays as it was for ever
   // The first 276 instructing lines: a line added below them leaves the digest of other clients alone.
   const passedOn = readFileSync(new URL("./fixtures/backend-messages.txt", import.meta.url), "utf8").trim().split("\n").filter(instructs).slice(0, 276);
   const replies: Reply[] = [{ status: 200, body: { ...ACCEPTED, notices: NOTICES.map((code, index) => ({ code, message: passedOn[index] })) } }, ...Object.entries(CODES).flatMap(([status, codes]) => codes.map((code, index) => ({
-    status: Number(status), headers: { "Retry-After": "60" }, body: { code, message: passedOn[(Number(status) + index * 7) % passedOn.length], reason: "PASSWORD", limit: 5, resourceUrl: "/api/json/quiet-word/DEMO123456" } })))];
+    status: Number(status), headers: { "Retry-After": "60" }, body: { ...(status === "503" ? { status: 503, error: "Service Unavailable" } : {}), code, message: passedOn[(Number(status) + index * 7) % passedOn.length], reason: "PASSWORD", limit: 5, resourceUrl: "/api/json/quiet-word/DEMO123456" } })))];
   let reply: Reply;
   // Node 24.15 dies on a 401 to a multipart body (24.23 of the image does not): sites get that refusal as 403.
   const call = await hosted(t, (path, method) => reply.status === 200 && method === "GET" && !/\/(?:state|domains)\b/.test(path) ? { status: 200, body: STORED }
@@ -446,8 +446,8 @@ test("every answer states facts for Claude and Meta and stays as it was for ever
   assert.deepEqual({ wrong, guided: guidedByOutcome }, { wrong: [], guided: { none: 1802, not_found: 82, owner_proof_needed: 140 } },
     "an answer instructs the model, is empty or differs between the two agents");
   // THEN every other client gets its pinned bytes; a text changed for all clients on purpose moves this digest.
-  // 3.15.0: moved by header names that became tool fields in refusals, the longer list of backend messages, the notices of a Page data list and tool names in notices; 3.16.0: sign-in texts, the token notice of 2.143.2; after it: an MX record of a root domain, a different `title` that is reported, a page named by its text; with `hint`: domain answers relay the server, a write without its receipt is an unknown outcome.
-  assert.equal(others.digest("hex"), "9279829a8111f9a650244ccb68078c2f2f0b37e5fbb2004bc2956d5fd970f103", "answers of other clients are unchanged");
+  // 3.15.0: moved by header names that became tool fields in refusals, the longer list of backend messages, the notices of a Page data list and tool names in notices; 3.16.0: sign-in texts, the token notice of 2.143.2; after it: an MX record of a root domain, a different `title` that is reported, a page named by its text; with `hint`: domain answers relay the server, a write without its receipt is an unknown outcome, a secret included.
+  assert.equal(others.digest("hex"), "6d212d98510b3e0325ffd4db9316229368c219e2a7269adf2ca1397060c28618", "answers of other clients are unchanged");
 });
 
 test("a refusal names tool fields, never HTTP headers, for every client", { timeout: 60_000 }, async (t) => {

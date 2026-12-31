@@ -135,9 +135,9 @@ test("GIVEN a secret with a bad field or a refused create WHEN publish runs THEN
     { name: "shebang text", args: { ...secret, text: "#!/bin/sh\nrm -rf /", filename: "notes.txt" }, answer: unused, calls: 0, text: /\(SECRET_FILE_TYPE\)/ },
     { name: "note on html", args: { content: "<p>x</p>", note: "n" }, answer: unused, calls: 0, text: /`note` is only for kind=secret/ },
     { name: "switched off", args: secret, calls: 1, text: /^Failed to create secret: HTTP 503 · SECRETS_UNAVAILABLE · Off\.$/,
-      answer: () => Response.json({ code: "SECRETS_UNAVAILABLE", message: "Off." }, { status: 503 }) },
-    { name: "ref of another shape", args: secret, calls: 1, text: /invalid secret receipt\. No link was given out/, answer: ok({ ref: "short" }) },
-    { name: "foreign manage link", args: secret, calls: 1, text: /invalid secret receipt/, answer: ok({ manageUrl: `https://evil.example/manage/secrets/${ref}#k=${manageKey}` }) },
+      answer: () => Response.json({ status: 503, error: "Service Unavailable", code: "SECRETS_UNAVAILABLE", message: "Off." }, { status: 503 }) },
+    { name: "ref of another shape", args: secret, calls: 1, text: /^WRITE_OUTCOME_UNKNOWN: .* No link was given out/, answer: ok({ ref: "short" }) },
+    { name: "foreign manage link", args: secret, calls: 1, text: /^WRITE_OUTCOME_UNKNOWN: .* No link was given out/, answer: ok({ manageUrl: `https://evil.example/manage/secrets/${ref}#k=${manageKey}` }) },
   ];
   for (const row of rows) await t.test(row.name, async () => {
     let calls = 0;

@@ -26,10 +26,10 @@ const stated = (text: string) => text.replace(/\bmust not\b/g, "cannot").replace
 
 /** One sentence: as it is, as a statement, or what is left of it without its instructing clauses. */
 function sentence(text: string): string {
-  // Quoted examples, objects and user values are no clauses of ours.
+  // Quoted examples, objects, outcome codes and user values are no clauses of ours.
   const held: string[] = [];
   const hide = (value: string) => `\u0001${held.push(value) - 1}\u0001`;
-  const bare = stated(text.replace(/"(?:\\.|[^"\\])*"/g, hide).replace(/\{[^{}]*\}/g, hide));
+  const bare = stated(text.replace(/"(?:\\.|[^"\\])*"/g, hide).replace(/\{[^{}]*\}/g, hide).replace(/\b[A-Z]+(?:_[A-Z]+)+\b/g, hide));
   const kept = DIRECTS.test(bare) ? bare.split(/(?<=[;:]) /).filter((clause) => !DIRECTS.test(clause) && clause !== "Accepted:").join(" ").replace(/[;:]$/, ".") : bare;
   const shown = /^[A-Z]/.test(text) ? kept.replace(/^[a-z](?!\w*:\/\/)/, (letter) => letter.toUpperCase()) : kept;
   // An object holds quoted parts of its own.

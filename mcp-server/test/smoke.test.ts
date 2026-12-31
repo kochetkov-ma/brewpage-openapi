@@ -593,18 +593,19 @@ for (const { tool, type, version } of [
 for (const error of [
   { status: 403, code: "OWNER_AUTHORIZATION_FAILED" },
   { status: 400, code: "INVALID_HOSTING_VERSION" },
-  { status: 503, code: "HOSTING_CREATION_PAUSED" },
+  { status: 503, code: "HOSTING_CREATION_PAUSED", error: "Service Unavailable", message: "Hosting changes are paused." },
 ]) {
   test(`update_hosting preserves ${error.status} ${error.code} without retry`, { timeout: 10_000 }, async (t) => {
     // GIVEN rejected server hosting mutation.
     const f = await fixture(t);
-    f.respond(error.status, { code: error.code });
+    const said = error.status === 503 ? error : { code: error.code };
+    f.respond(error.status, said);
     // WHEN owner requests a mode change.
     const result = await f.call("update_hosting", { type: "html", namespace: "public", id: "aBcDeFgHiJ", ownerToken: "fixture-owner", deliveryMode: "path", expectedVersion: 1 });
     // THEN status/code remain visible and the call is not retried.
     assert.equal(result.isError, true, "server failure becomes a tool error");
     const next = error.status === 403 ? "Next: Wrong owner token for this publication. Use ownerToken from create." : defaultNext(error.status);
-    assert.equal(result.content[0].text, noted("update_hosting", `Failed to update hosting (${error.status}): ${JSON.stringify({ code: error.code })}\n${next}`), "status, code and the next step are retained exactly");
+    assert.equal(result.content[0].text, noted("update_hosting", `Failed to update hosting (${error.status}): ${JSON.stringify(said)}\n${next}`), "status, code and the next step are retained exactly");
     assert.equal(f.requests.length, 1, "failed mutation is not retried");
   });
 }
@@ -820,7 +821,7 @@ for (const scenario of [
   });
 }
 
-const BUSY = { status: 503, error: "Service Unavailable" };
+const BUSY = { status: 503, error: "Service Unavailable", message: "Service Unavailable" };
 for (const scenario of [
   { tool: "publish_html", args: () => ({ content: "<h1>Fixture</h1>" }), operation: "publish" },
   { tool: "publish_file", args: (base: string) => ({ url: `${base}/source-file` }), operation: "upload file" },
@@ -1063,11 +1064,10 @@ for (const scenario of [
   ...([
     [DOMAIN_ONE_LEFT_ITEM, ["Status: pending_dns", "Problem: TXT_MISSING", ...DOMAIN_SHOWS, "For the user: We found your TXT record. Add the CNAME below.",
       "DNS records to add now, verbatim:", CNAME_LINE, DOMAIN_STEP]],
-    [DOMAIN_USED_ITEM, ["For the user, about www.example.com: This address is already in use. The current site stops.",
+    [DOMAIN_USED_ITEM, ["For the user, about www.example.com: Connecting this address to BrewPage could take the current site offline.",
       "Another hostname, an unchecked example: page.example.com. Offer another hostname first.",
-      `Its DNS records are held back: once the user accepts that, list_domains ${JSON.stringify({ ...DOMAIN_PUBLICATION, acceptInUse: true })} returns them.`,
-      "Status: pending_dns", "Problem: ROUTING_WRONG", ...DOMAIN_SHOWS,
-      'Next: To connect another hostname call set_domain with {"hostname":"x"}. To remove this one instead call remove_domain. Only if the user accepts losing the current site at this address, add CNAME.']],
+      `Its DNS records are held back: once the user accepts that, list_domains ${JSON.stringify({ ...DOMAIN_PUBLICATION, hostname: "www.example.com", acceptInUse: true })} returns them.`,
+      "Status: pending_dns", "Problem: ROUTING_WRONG", ...DOMAIN_SHOWS]],
     [DOMAIN_WAIT_ITEM, ["Status: verifying", "Problem: CERT_PENDING", ...DOMAIN_SHOWS, "For the user: DNS is verified.", "DNS records to add now: none",
       "Next: DNS is verified. Add no records now. Read list_domains again after nextCheckAt."]],
   ] as const).map(([response, lines]) => ({ tool: "list_domains", args: DOMAIN_PUBLICATION, status: 200, response,
@@ -1108,7 +1108,7 @@ for (const scenario of [
     text: ["LISTED: true · link unchanged", "PASSWORD: removed · listed: true · link unchanged", "EXPIRES: 2027-02-13T00:00:00Z · link unchanged",
       "Updated successfully!", "", `URL: ${NEW_RESPONSE.link}`, "Namespace: public", "ID: aBcDeFgHiJ", "Expires: 2027-02-13T00:00:00Z"].join("\n") },
   { label: "the first failure stops the rest", failAt: 2, isError: true, calls: ["POST visibility", "POST password"],
-    text: ['Failed to set password (409): {"code":"NOT_ELIGIBLE"}', defaultNext(409), "Changed before it:", "LISTED: true · link unchanged",
+    text: ['Failed to set password (409): {"code":"NOT_ELIGIBLE"}', "Next: The changes listed below are saved; only the rest can be requested: password, extend, deliveryMode.", "Changed before it:", "LISTED: true · link unchanged",
       "Not attempted: extend, deliveryMode"].join("\n") },
 ]) {
   test(`set_publication with several settings: ${scenario.label}`, { timeout: 10_000 }, async (t) => {
