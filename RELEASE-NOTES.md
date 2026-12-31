@@ -1,5 +1,19 @@
 # Release Notes
 
+## MCP 3.18.1 — How long large publications stay without an account
+
+- Without an account, a new publication of 5 MB or more now stays up to 15 days. A site counts all its files, unpacked. It is always published: when you ask for longer, the answer says how to keep it longer with a free profile.
+- Smaller publications stay up to 30 days without an account and up to 90 with a free profile, as before.
+- Claude and Meta AI now also tell you how to keep such a publication longer.
+- The 13 tools keep their names and arguments.
+
+## API contract 2.150.0 — 2026-12-31
+
+- Synced from the integration-tested contract of brewpage-app release v2.150.0 (source `b87be2593517a3a8f2af28976ef6bc3df1c01139`), clean tree. 89 paths and 122 operations, unchanged; Page data host 21 operations, unchanged.
+- `GET /api/limits` has a new `largeWithoutAccount` (`fromBytes`, `maxTtlDays`): a new page, file or site of that size without an account stays at most that many days. It is absent for a token in a profile. The `ttl` texts of these creates say the same.
+- A longer `ttl` is shortened, never refused; the `ttl-clamped` notice says how to keep the publication longer.
+- The text for a page with a password on a custom domain now says to choose another publication.
+
 ## MCP 3.18.0 — Clear steps for your own domain, and no double publishing
 
 - Connecting your own domain: your AI app now gets BrewPage's own short instruction with the DNS records to add. When the address is already in use, the answer first says what would stop working and suggests another address. The DNS records and steps come after you agree.

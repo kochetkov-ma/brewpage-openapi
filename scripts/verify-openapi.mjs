@@ -145,7 +145,7 @@ function publicContract(spec) {
   assert.equal(limits.responses['200'].content['application/json'].schema.$ref, '#/components/schemas/LimitsResponse',
     'Limits answer with the LimitsResponse DTO');
   assert.deepEqual(Object.keys(schemas.LimitsResponse.properties).sort(), ['convert', 'customDomains', 'files', 'html', 'json', 'kv',
-    'linkNames', 'newPublications', 'ownerMaxTtlDays', 'profileMaxTtlDays', 'reach', 'requestMaxBytes', 'sites'],
+    'largeWithoutAccount', 'linkNames', 'newPublications', 'ownerMaxTtlDays', 'profileMaxTtlDays', 'reach', 'requestMaxBytes', 'sites'],
     'Limits expose the request size, per-type limits, new publications, profile TTL cap, optional owner reach and TTL cap, optional custom domains, link names, conversion');
   convertContract(spec);
   linkNameContract(spec);

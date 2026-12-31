@@ -122,7 +122,7 @@ Limits depend on operation and visibility. Handle the running API's 429 response
 | Video file | 20 MiB; 50 MiB with a free profile's `X-Owner-Token` | 24-hour total: 64 MiB per IP without an account, 256 MiB per account |
 | Site | 20 MiB total uncompressed, 5 MiB/file (videos 20 MiB) | 300 files/site |
 | Request | 25 MiB; 51 MiB for `POST` and `PUT /api/files` with a free profile's `X-Owner-Token` | — |
-| TTL | Up to 30 days without an account, up to 90 with a free profile; a default applies when `ttl` is omitted | — |
+| TTL | Up to 30 days without an account (15 for 5 MiB or more, a site in total), up to 90 with a free profile; a default applies when `ttl` is omitted | — |
 
 Sizes are MiB; audio allows up to 5 MiB. `GET /api/limits` returns the current values per type (`html`, `json`, `kv`, `files`, `sites`) and `profileMaxTtlDays`. Content over a resource limit answers `400` with a message naming the limit.
 

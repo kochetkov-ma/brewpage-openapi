@@ -8,7 +8,7 @@ order: 3
 
 Last updated: 2026-12-31
 
-`brewpage-mcp` 3.18.0 provides 13 tools to publish and manage HTML, Markdown, JSON, KV, files, multi-file sites and visitor entries. It runs locally over stdio (Node.js 20.19 or newer) or remotely over Streamable HTTP. Start with `publish`; saved 2.x and 1.x calls remain callable. [Compact tool and local account setup](https://github.com/kochetkov-ma/brewpage-openapi/tree/main/mcp-server)
+`brewpage-mcp` 3.18.1 provides 13 tools to publish and manage HTML, Markdown, JSON, KV, files, multi-file sites and visitor entries. It runs locally over stdio (Node.js 20.19 or newer) or remotely over Streamable HTTP. Start with `publish`; saved 2.x and 1.x calls remain callable. [Compact tool and local account setup](https://github.com/kochetkov-ma/brewpage-openapi/tree/main/mcp-server)
 
 ## Installation
 
@@ -61,7 +61,7 @@ Local fallback (stdio, needs Node.js; the same tools): add to Claude Desktop's `
   "mcpServers": {
     "brewpage": {
       "command": "npx",
-      "args": ["-y", "brewpage-mcp@3.18.0"]
+      "args": ["-y", "brewpage-mcp@3.18.1"]
     }
   }
 }
@@ -72,7 +72,7 @@ Local fallback (stdio, needs Node.js; the same tools): add to Claude Desktop's `
 The remote command above is the default. Sign in (recommended): type `/mcp`, pick **brewpage** and choose **Authenticate**, or run `claude mcp login brewpage` in a terminal. Local fallback: register a project-scoped stdio server:
 
 ```bash
-claude mcp add --transport stdio --scope project brewpage -- npx -y brewpage-mcp@3.18.0
+claude mcp add --transport stdio --scope project brewpage -- npx -y brewpage-mcp@3.18.1
 ```
 
 This writes `.mcp.json` in the project root; user-scoped registration uses `--scope user`. See the [official Claude Code MCP guide](https://code.claude.com/docs/en/mcp).
@@ -80,7 +80,7 @@ This writes `.mcp.json` in the project root; user-scoped registration uses `--sc
 ### One-liner
 
 ```bash
-npx -y brewpage-mcp@3.18.0
+npx -y brewpage-mcp@3.18.1
 ```
 
 This starts a stdio server for an MCP client, not an interactive publishing shell. Other clients can use the same `npx` command and pinned arguments.
@@ -228,7 +228,7 @@ publication_settings(manageUrl="<management link>", lambda={"enabled": false})
 
 `publish_html` takes optional `deliveryMode: "path" | "subdomain"`; it is sent as `X-Delivery-Mode`, without changing content bodies. `set_publication` changes the mode later. Omitted namespace is private: unlisted and not indexed; anyone with the link can still open it. Later calls use the namespace the result returns. `public` lists HTML, sites and files in the gallery and sitemap, so Google, Bing and AI search can find and index them; public pages are served on the brewpage.app domain for the strongest reach (a site always gets its own subdomain). Never put secrets in a public publication. Password-protected publications, JSON and KV are never listed.
 
-These tools wrap a subset of the backend-generated public REST contract. MCP TTL inputs are days: up to 30 days without an account, up to 90 with a free profile (an owner token held in the profile); a default applies when omitted; whole days such as `15`, `15d` or `15 days`. Use returned `expiresAt`. Tolerated-input adjustments come back in the response `notices` array, printed as `Notice (code): message`, except `namespace-defaulted`, which the create result's own `Private:` line states in MCP terms; `secret-detected` prints as `WARNING (code): message`; a live BrewPage token or manage link in public content prints first as `SECURITY ALERT (credential-published): …` (remove it and reset it). A minted `manageUrl` prints as `MANAGE LINK (private): …`: the assistant gives it to the user together with the page link; whoever has it can edit or delete the publication, so it is never posted publicly. From 3.1.1 the compact `publish` result also carries a newly issued `ownerToken` and `manageUrl` in its structured content, for clients that show the assistant only that part. Set `BREWPAGE_OWNER_TOKEN` (local server only) for a default owner token; outputs name it instead of printing it. Secrets allowed; likely ones are flagged in notices. To share a password or key, use compact `publish` with `kind:"secret"` and a `title` the recipient sees (from 3.3.0): a link that stops working after its allowed openings, encrypted by the MCP server with the key only in the link's `#fragment`; with `filename` the text arrives as a key, certificate, config or text file. The secret belongs to you like a publication: the result gives its owner token and private manage link (or the account page), and `list_publications`, `read_publication`, `publication_settings` (title, note, tags) and `delete_publication` take `{kind:"secret", id:<ref>}`; none of them shows the content. For a page that holds secret material: private namespace + password. `get_page` reads stored rendered HTML or format-specific code/text, rather than owner-only original source or a browser viewer.
+These tools wrap a subset of the backend-generated public REST contract. MCP TTL inputs are days: up to 30 days without an account (15 for 5 MiB or more, a site in total), up to 90 with a free profile (an owner token held in the profile); a default applies when omitted; whole days such as `15`, `15d` or `15 days`. Use returned `expiresAt`. Tolerated-input adjustments come back in the response `notices` array, printed as `Notice (code): message`, except `namespace-defaulted`, which the create result's own `Private:` line states in MCP terms; `secret-detected` prints as `WARNING (code): message`; a live BrewPage token or manage link in public content prints first as `SECURITY ALERT (credential-published): …` (remove it and reset it). A minted `manageUrl` prints as `MANAGE LINK (private): …`: the assistant gives it to the user together with the page link; whoever has it can edit or delete the publication, so it is never posted publicly. From 3.1.1 the compact `publish` result also carries a newly issued `ownerToken` and `manageUrl` in its structured content, for clients that show the assistant only that part. Set `BREWPAGE_OWNER_TOKEN` (local server only) for a default owner token; outputs name it instead of printing it. Secrets allowed; likely ones are flagged in notices. To share a password or key, use compact `publish` with `kind:"secret"` and a `title` the recipient sees (from 3.3.0): a link that stops working after its allowed openings, encrypted by the MCP server with the key only in the link's `#fragment`; with `filename` the text arrives as a key, certificate, config or text file. The secret belongs to you like a publication: the result gives its owner token and private manage link (or the account page), and `list_publications`, `read_publication`, `publication_settings` (title, note, tags) and `delete_publication` take `{kind:"secret", id:<ref>}`; none of them shows the content. For a page that holds secret material: private namespace + password. `get_page` reads stored rendered HTML or format-specific code/text, rather than owner-only original source or a browser viewer.
 
 For a fresh publication, sites and HTML pages of format `HTML` outside `public` (including an omitted namespace) always use **Dedicated subdomain**; omit `deliveryMode` there. The result states the mode in effect, with a `Delivery notice:` line when a reason applies. Everything else in any namespace (Markdown, code/text, files, JSON, KV, public HTML) defaults to **Promotion** (`path`) and may choose **Dedicated subdomain** (`subdomain`), including when password-protected. Markdown raw HTML is rendered through an allowlist (no scripts, styles, event handlers, forms or embeds; links `http`/`https`/`mailto`/`tel`/relative); earlier pages change only when republished. Promotion has stricter active-document restrictions. Each NEW site gets one publication-specific host for its complete bundle, preserving relative/root-relative paths; missing assets return 404 with no SPA fallback. Third-party widgets may need provider configuration.
 
@@ -240,7 +240,7 @@ When creation returns an existing publication, it keeps its actual link, cohort,
 
 ## Publish and Update
 
-Ask your assistant to publish the content, keep the returned owner token and management link private, and share the returned primary link. `publish` takes `kind` (default `html`) with its material: `content` for a page, `files` (a non-empty array of `{path, content}`, `entry` defaults to `index.html`) for a site, `url` for a file (a public http(s) address, not a local path), `json`, or `key` and `value` for KV. It accepts `password` and `ttlDays` (days: up to 30 days without an account, up to 90 with a free profile; a default applies when omitted). `update_publication` replaces the content of a publication you own; for a site it replaces the full file set, removing files absent from the upload, and needs the existing `entry`. Saved `publish_html` and `update_html` calls still run ([legacy reference](#legacy-tool-reference)).
+Ask your assistant to publish the content, keep the returned owner token and management link private, and share the returned primary link. `publish` takes `kind` (default `html`) with its material: `content` for a page, `files` (a non-empty array of `{path, content}`, `entry` defaults to `index.html`) for a site, `url` for a file (a public http(s) address, not a local path), `json`, or `key` and `value` for KV. It accepts `password` and `ttlDays` (days: up to 30 days without an account (15 for 5 MiB or more, a site in total), up to 90 with a free profile; a default applies when omitted). `update_publication` replaces the content of a publication you own; for a site it replaces the full file set, removing files absent from the upload, and needs the existing `entry`. Saved `publish_html` and `update_html` calls still run ([legacy reference](#legacy-tool-reference)).
 
 ```text
 publish(content="<h1>Report</h1>", ttlDays=15)
