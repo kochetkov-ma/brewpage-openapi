@@ -968,8 +968,8 @@ test("Signed publication writes distinguish lost receipts from known refusals", 
 
 test("A busy BrewPage answer to a file upload is retryable and never repeated by the server", async (t) => {
   const said = "Server is busy receiving other large uploads; nothing was stored. Retry in 5 seconds.";
-  const busy = () => Response.json({ status: 503, error: "Service Unavailable", message: said, retryAfterSeconds: 5 }, { status: 503, headers: { "Retry-After": "5" } });
-  const off = () => Response.json({ status: 503, error: "Service Unavailable", code: "FEATURE_DISABLED", message: "Off for now." }, { status: 503, headers: { "Retry-After": "60" } });
+  const busy = () => Response.json({ status: 503, error: "Service Unavailable", message: said, timestamp: "2027-01-01T00:00:00Z", retryAfterSeconds: 5 }, { status: 503, headers: { "Retry-After": "5" } });
+  const off = () => Response.json({ status: 503, error: "Service Unavailable", code: "FEATURE_DISABLED", message: "Off for now.", timestamp: "2027-01-01T00:00:00Z" }, { status: 503, headers: { "Retry-After": "60" } });
   const edge = () => new Response(null, { status: 503, headers: { "Retry-After": "120" } });
   const retryable = `{"message":"${said}","retryable":true}\nRetry-After: 5\nNext: temporary: repeat the same call once after a short wait; if it fails again, tell the user.`;
   const file = { kind: "file", url: "https://example.org/clip.mp4" };

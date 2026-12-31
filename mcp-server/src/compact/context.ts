@@ -57,10 +57,13 @@ export type OwnerProof = { ownerToken: string } | { manageKey: string };
 /** Batch progress of the account bridge: its own report of what was done, failed and skipped. */
 const reportsProgress = (data: unknown) => typeof (data as { failed?: unknown } | null)?.failed === "object" && (data as { failed?: unknown }).failed !== null;
 
-/** A 503 BrewPage issued itself, before any effect, has its error body (app `ErrorResponse`); any other may hide a finished write. */
+/** 503 codes this server answers itself, before any request (`auth.ts`, `tools.ts`). */
+const NOT_SENT: readonly unknown[] = ["bridge_unavailable", "merge_unavailable"];
+
+/** BrewPage's own 503, before any effect: app `ErrorResponse`, always with `timestamp`; a gateway's may hide a finished write. */
 const ownRefusal = ({ status, data }: ApiAnswer) => {
-  const { status: stated, error, message } = (data ?? {}) as Record<string, unknown>;
-  return status === 503 && stated === 503 && typeof error === "string" && typeof message === "string";
+  const { status: stated, error, message, timestamp, code } = (data ?? {}) as Record<string, unknown>;
+  return status === 503 && (NOT_SENT.includes(code) || (stated === 503 && [error, message, timestamp].every((field) => typeof field === "string")));
 };
 
 /** The one door of every mutation: undefined = lost, cut, 5xx or without its receipt, so the write may have happened. */

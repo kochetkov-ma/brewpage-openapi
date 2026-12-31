@@ -153,14 +153,14 @@ for (const [group, rows] of Object.entries({ "older tools": OLD_TOOLS, "current 
 
 test("only a 503 that BrewPage issued itself keeps its retry advice", async (t) => {
   // GIVEN 503 answers of others, a server fault and BrewPage's own refusal.
-  const own = '{"status":503,"error":"Service Unavailable","message":"Busy."}';
+  const own = '{"status":503,"error":"Service Unavailable","message":"Busy.","timestamp":"2027-01-01T00:00:00Z"}';
   const answers = [new Response(null, { status: 503 }), json('{"status":500,"message":"Internal server error"}', 500), json('{"message":"Service Unavailable"}', 503),
-    json('{"code":"BUSY","message":"Busy"}', 503), json(own, 503)];
+    json('{"code":"BUSY","message":"Busy"}', 503), json('{"status":503,"error":"Service Unavailable","message":"No healthy upstream."}', 503), json(own, 503)];
   // WHEN a page is updated.
   const actual = await Promise.all(answers.map((answer) => call(t, "update_html", { ...old, content: "x" }, false, async () => answer)));
   // THEN all but its own may hide a finished write.
   const lost = failed("update HTML", LOOK);
-  assert.deepEqual(actual.map(({ text }) => text), [lost, lost, lost, lost,
+  assert.deepEqual(actual.map(({ text }) => text), [lost, lost, lost, lost, lost,
     `Failed to update HTML (503): ${own}\nNext: temporary: repeat the same call once after a short wait; if it fails again, tell the user.`], "only a named refusal is definite");
 });
 
@@ -202,7 +202,7 @@ for (const { name, status, failure, compactText, oldText } of [
 
 test("a settings batch refused for capacity after a saved step asks only for the rest", async (t) => {
   // GIVEN a first setting that is saved and BrewPage's own busy answer to the second.
-  const busy = '{"status":503,"error":"Service Unavailable","message":"Service Unavailable"}';
+  const busy = '{"status":503,"error":"Service Unavailable","message":"Service Unavailable","timestamp":"2027-01-01T00:00:00Z"}';
   // WHEN the older tool sends three settings with an owner token.
   const { text } = await call(t, "set_publication", { ...old, type: "html", ...THREE }, false, async () => json(busy, 503), [JSON.stringify(listed.result)]);
   // THEN the saved one is not requested again.
@@ -218,6 +218,10 @@ test("Claude and Meta keep the outcome code of a lost write, in text and in guid
     { sent: { isError: true, text: compact("publish") }, text: `Failed to publish (502) ${RECEIPT}\nThe publication itself or the owner listing shows whether the change happened. Where neither can tell, a repeat needs the user's agreement.` },
     { sent: { isError: true, text: failed("publish", CREATED) },
       text: `Failed to publish (502): ${RECEIPT}\nThe publication may exist already; the owner listing shows it. Without an owner token nothing can tell, and a repeat needs the user's agreement.` },
+    ...[["title, extend", "Not attempted: extend"], ["title"]].map(([left, ...rest]) => ({
+      sent: { isError: true, text: failed("set title", `look at the publication first: title may be saved. ${REST}${left}.`, "Changed before it:", ...rest) },
+      text: [`Failed to set title (502): ${RECEIPT}`, 'Title may or may not be saved; the publication shows it. The changes listed below are saved; any under "Not attempted" were not sent.',
+        "Changed before it:", ...rest].join("\n") })),
     { sent: { isError: false, text: notice, guidance: domain("attach") }, text: "Notice (domain-not-confirmed): WRITE_OUTCOME_UNKNOWN: BrewPage did not confirm the domain change (attach); the current domain status shows whether it happened.",
       guidance: "WRITE_OUTCOME_UNKNOWN: BrewPage did not confirm the domain change (attach); the current domain status shows whether it happened." },
   ];

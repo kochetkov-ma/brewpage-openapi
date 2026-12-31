@@ -135,7 +135,7 @@ test("GIVEN a secret with a bad field or a refused create WHEN publish runs THEN
     { name: "shebang text", args: { ...secret, text: "#!/bin/sh\nrm -rf /", filename: "notes.txt" }, answer: unused, calls: 0, text: /\(SECRET_FILE_TYPE\)/ },
     { name: "note on html", args: { content: "<p>x</p>", note: "n" }, answer: unused, calls: 0, text: /`note` is only for kind=secret/ },
     { name: "switched off", args: secret, calls: 1, text: /^Failed to create secret: HTTP 503 · SECRETS_UNAVAILABLE · Off\.$/,
-      answer: () => Response.json({ status: 503, error: "Service Unavailable", code: "SECRETS_UNAVAILABLE", message: "Off." }, { status: 503 }) },
+      answer: () => Response.json({ status: 503, error: "Service Unavailable", code: "SECRETS_UNAVAILABLE", message: "Off.", timestamp: "2027-01-01T00:00:00Z" }, { status: 503 }) },
     { name: "ref of another shape", args: secret, calls: 1, text: /^WRITE_OUTCOME_UNKNOWN: .* No link was given out/, answer: ok({ ref: "short" }) },
     { name: "foreign manage link", args: secret, calls: 1, text: /^WRITE_OUTCOME_UNKNOWN: .* No link was given out/, answer: ok({ manageUrl: `https://evil.example/manage/secrets/${ref}#k=${manageKey}` }) },
   ];

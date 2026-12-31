@@ -593,7 +593,7 @@ for (const { tool, type, version } of [
 for (const error of [
   { status: 403, code: "OWNER_AUTHORIZATION_FAILED" },
   { status: 400, code: "INVALID_HOSTING_VERSION" },
-  { status: 503, code: "HOSTING_CREATION_PAUSED", error: "Service Unavailable", message: "Hosting changes are paused." },
+  { status: 503, code: "HOSTING_CREATION_PAUSED", error: "Service Unavailable", message: "Hosting changes are paused.", timestamp: "2027-01-01T00:00:00Z" },
 ]) {
   test(`update_hosting preserves ${error.status} ${error.code} without retry`, { timeout: 10_000 }, async (t) => {
     // GIVEN rejected server hosting mutation.
@@ -821,7 +821,7 @@ for (const scenario of [
   });
 }
 
-const BUSY = { status: 503, error: "Service Unavailable", message: "Service Unavailable" };
+const BUSY = { status: 503, error: "Service Unavailable", message: "Service Unavailable", timestamp: "2027-01-01T00:00:00Z" };
 for (const scenario of [
   { tool: "publish_html", args: () => ({ content: "<h1>Fixture</h1>" }), operation: "publish" },
   { tool: "publish_file", args: (base: string) => ({ url: `${base}/source-file` }), operation: "upload file" },
@@ -1482,7 +1482,7 @@ const DOMAIN_NEEDS_ACCOUNT = { status: 403, error: "Forbidden", code: "DOMAIN_NE
 const NEEDS_PROFILE_HEAD = "The owner token is in no BrewPage profile. Give the user the owner token (it is theirs";
 const NEEDS_PROFILE_STEP = ') and ask them to sign in at https://account.brewpage.app/tokens (free), press "Add existing token" and paste it; then ';
 const NEEDS_PROFILE_TAIL = ". With an admin profile token bind_token adds it instead.";
-const DOMAIN_CODE = (status: number, code: string, extra: Record<string, unknown> = {}) => ({ status, error: "Refused", message: "Fixture refusal.", code, ...extra });
+const DOMAIN_CODE = (status: number, code: string, extra: Record<string, unknown> = {}) => ({ status, error: "Refused", message: "Fixture refusal.", timestamp: "2027-01-01T00:00:00Z", code, ...extra });
 const DOMAIN_TOO_SOON = { status: 429, error: "Too Many Requests", message: "Checked a moment ago. Try again in 30 seconds.", code: "DOMAIN_CHECK_TOO_SOON", retryAfterSeconds: 30 };
 const DOMAIN_NOT_ELIGIBLE = { status: 409, error: "Conflict", code: "NOT_ELIGIBLE", reason: "PASSWORD",
   message: "Custom domain not set: not available with a password. Remove the password to use a custom domain." };
