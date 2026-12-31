@@ -59,7 +59,7 @@ function parsed(text: string): unknown {
 }
 
 const DATA_LINE = /^(?:Title|TITLE|Settings|Saved before it|Deleted before it|Not attempted|Applied|Skipped): |^[^:]{1,40}: \S+$/;
-const PROSE_LINE = /^((?:Notice|WARNING|SECURITY ALERT) \([a-z-]+\): |Delivery notice: |Failed: \S+ · |Failed to .*? \((?:\d+|[a-z]+)\): |Input validation error: Invalid arguments for tool \w+: )(.*)$/;
+const PROSE_LINE = /^((?:Notice|WARNING|SECURITY ALERT) \([a-z-]+\): |Delivery notice: |(?:Failed|Unconfirmed): \S+ · |Failed to .*? \((?:\d+|[a-z]+)\): |Input validation error: Invalid arguments for tool \w+: )(.*)$/;
 
 /** `HTTP 409 · CODE · message · reason · Retry-After: 60`, after whatever names the request. */
 const STATUS_LINE = /^(.*?HTTP \d{3})( · .*)?$/;

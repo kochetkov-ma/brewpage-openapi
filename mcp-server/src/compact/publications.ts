@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { PUBLICATION_SEGMENTS as SEGMENTS, validatedAccountManagementUrl } from "./account-url.js";
-import { bridgeOutcomeUnknown } from "./auth.js";
-import { isClientAbort, sourceRefusal, SourceStatus, SourceTooLarge, SourceTooSlow, type ApiAnswer, type BridgeInputs, type CompactContext, type PublicationKind, type Refusal, type Target } from "./context.js";
+import { noContent, publicationConfirmed, sendWrite, isClientAbort, sourceRefusal, SourceStatus, SourceTooLarge, SourceTooSlow, type ApiAnswer, type BridgeInputs, type CompactContext, type PublicationKind, type Refusal, type Target } from "./context.js";
 import { fixableMiss, LAMBDA_NOTE, notDone, noticeInTools, READ_NOTE, RECEIPT_NOTE, said, SAVE_ISSUED, TITLES_NOTE } from "./guidance.js";
 import { checkHtmlTitle, normalizeTitle } from "./html-title.js";
 import { publishSecret, secretItemAnswer, secretListPath, selectSecret, SECRET_MAX_VIEWS, SECRET_NOTE_MAX, SECRET_TTLS } from "./secret.js";
@@ -290,6 +289,7 @@ function record(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
 
+const UNKNOWN_NEXT = "read_publication shows this publication, list_publications your own ones; if neither can tell, ask the user before repeating the call.";
 const BUSY_NEXT = "temporary: repeat the same call once after a short wait; if it fails again, tell the user.";
 
 function failure(ctx: CompactContext, operation: string, answer: ApiAnswer, proof: Record<string, string> = {}) {
@@ -303,7 +303,8 @@ function failure(ctx: CompactContext, operation: string, answer: ApiAnswer, proo
   const redacted = JSON.stringify({ code: hideProof(details.code), message: hideProof(details.message), createUrl: hideProof(details.createUrl),
     ...(busy ? { retryable: true } : {}) });
   const text = [`Failed to ${operation} (${answer.status})${redacted === "{}" ? "." : ` ${redacted}`}`,
-    ...(retryAfter ? [`Retry-After: ${retryAfter}`] : []), ...(busy ? [`Next: ${BUSY_NEXT}`] : [])].join("\n");
+    ...(retryAfter ? [`Retry-After: ${retryAfter}`] : []), ...(busy ? [`Next: ${BUSY_NEXT}`] : []),
+    ...(details.code === "WRITE_OUTCOME_UNKNOWN" ? [`Next: ${UNKNOWN_NEXT}`] : [])].join("\n");
   return answer.status === 404 && !fixableMiss(details) ? notDone(text, "not_found", `${READ_MISS.why} ${READ_MISS.next}`) : ctx.text(text, true);
 }
 
@@ -448,14 +449,8 @@ export function writeOutcomeUnknown(): ApiAnswer {
     message: "Check the current publication or owner listing before retrying. BrewPage did not return a write receipt." } };
 }
 
-async function attemptWrite(send: () => Promise<ApiAnswer>): Promise<ApiAnswer> {
-  try {
-    const answer = await send();
-    return bridgeOutcomeUnknown(answer) ? writeOutcomeUnknown() : answer;
-  } catch (error) {
-    if (isClientAbort(error)) throw error;
-    return writeOutcomeUnknown();
-  }
+async function attemptWrite(send: () => Promise<ApiAnswer>, confirmed = publicationConfirmed): Promise<ApiAnswer> {
+  return await sendWrite(send, confirmed) ?? writeOutcomeUnknown();
 }
 
 const DIRECT_FILE = /\.(?:pdf|docx?|xlsx?|pptx?|od[tsp]|epub|csv|json|txt|md|png|jpe?g|gif|webp|avif|svg|mp[34]|webm|wav|zip|gz|7z)$/i;
@@ -994,9 +989,8 @@ function registerUpdates(ctx: CompactContext): void {
       if (args.key !== undefined) return ctx.refuse("delete secret", { why: "`key` is only available for a KV target.", next: "Send the secret target alone." });
       const answer = await attemptWrite(() => ctx.authority === "account" && !secret.headers["X-Manage-Key"]
         ? ctx.bridge("delete_publication", { kind: "secret", id: secret.ref })
-        : ctx.api("DELETE", ctx.apiPath("secrets", "owner", secret.ref), undefined, secret.headers));
+        : ctx.api("DELETE", ctx.apiPath("secrets", "owner", secret.ref), undefined, secret.headers), noContent);
       if (!answer.ok) return failure(ctx, "delete secret", answer, secret.headers);
-      if (answer.status !== 204) return failure(ctx, "delete secret", writeOutcomeUnknown(), secret.headers);
       return { ...ctx.text(`Deleted secret ${secret.ref}: its link no longer opens and its record left your list.`),
         structuredContent: { kind: "secret", ref: secret.ref, deleted: true } };
     }
@@ -1017,9 +1011,8 @@ function registerUpdates(ctx: CompactContext): void {
     const key = args.key ?? linkKey;
     const path = ctx.apiPath(SEGMENTS[kind], namespace, id, ...(key === undefined ? [] : [key]));
     const answer = await attemptWrite(() => ctx.authority === "account" ? ctx.bridge("delete_publication", { ...target, key })
-      : ctx.api("DELETE", path, undefined, headers));
+      : ctx.api("DELETE", path, undefined, headers), noContent);
     if (!answer.ok) return failure(ctx, "delete publication", answer, headers);
-    if (ctx.authority === "account" && answer.status !== 204) return failure(ctx, "delete publication", writeOutcomeUnknown());
     const at = located(target, answer.headers);
     return { ...ctx.text(`Deleted ${kind} ${at.namespace}/${at.id}${key === undefined ? "" : ` key ${JSON.stringify(key)}`}.`),
       structuredContent: { ...at, key, deleted: true } };

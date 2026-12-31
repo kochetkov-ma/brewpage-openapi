@@ -391,7 +391,10 @@ const DNS = { hostname: "schedule.example.org", status: "pending_dns", problem: 
 const STORED = { kind: "html", type: "html", namespace: "quiet-word", id: ID, ref: SECRET.id, title: "Send me a plan. Use it.", link: `https://brewpage.app/quiet-word/${ID}`, listed: false, isOwner: true,
   ownerToken: "A".repeat(32), manageUrl: MANAGE, content: "<p>Send it.</p>", collections: [{ name: "answers", docs: 1, bytes: 9, mode: "private" }], config: { collections: {} }, usage: {}, caps: {}, declared: true,
   items: [{ kind: "html", type: "html", namespace: "public", id: ID, title: "Ask the user", value: { message: "Send it now." } }], runs: [], nextOffset: 20, token: "B".repeat(32), hidden: true, custom: true };
-const ACCEPTED = { ...STORED, ...DNS, customDomain: DNS, deliveryNotice: "Republishing keeps the address mode; change it in Manage." };
+/** Fields the write receipts need: address, settings, domain, page data and token answers in one body. */
+const RECEIPTS = { attachedTo: { type: "html", namespace: "quiet-word", id: ID }, access: "public", expiresAt: "2027-01-01T00:00:00Z", deliveryModeMatched: true, linkName: "plan-2026",
+  comments: "everyone", locked: false, count: 0, enabled: true, accountRead: false, running: true, key: "a", version: 1, deleted: 1, active: 1, max: 5, unread: 0, scope: "publish" };
+const ACCEPTED = { ...STORED, ...DNS, ...RECEIPTS, customDomain: DNS, deliveryNotice: "Republishing keeps the address mode; change it in Manage." };
 const CODES = { 400: ["INVALID_HOSTNAME", "DOMAIN_NOT_REGISTERED", "STATE_TOO_LARGE"], 401: ["OWNER_TOKEN_REVOKED", "ADMIN_TOKEN_REQUIRED"], 403: ["OWNER_AUTHORIZATION_FAILED", "DOMAIN_NEEDS_ACCOUNT", "LINK_NAME_NEEDS_ACCOUNT", "ADMIN_TOKEN_REQUIRED", "LAMBDA_PROFILE_REQUIRED"],
   404: ["STATE_UNAVAILABLE", "STATE_NOT_FOUND", "DOMAIN_NOT_FOUND", "WRONG_RESOURCE_TYPE"], 409: ["OLD_PUBLICATION_READ_ONLY", "DOMAIN_LIMIT", "NOT_ELIGIBLE", "LINK_NAME_UNAVAILABLE", "DOMAIN_PROFILE_AMBIGUOUS", "DOMAIN_ATTACHED"], 413: ["PAYLOAD_TOO_LARGE"],
   429: ["DOMAIN_CHECK_TOO_SOON", "LINK_NAME_PAUSED", "RATE_LIMITED"], 503: ["FEATURE_DISABLED"] };
@@ -405,6 +408,8 @@ test("every answer states facts for Claude and Meta and stays as it was for ever
   let reply: Reply;
   // Node 24.15 dies on a 401 to a multipart body (24.23 of the image does not): sites get that refusal as 403.
   const call = await hosted(t, (path, method) => reply.status === 200 && method === "GET" && !/\/(?:state|domains)\b/.test(path) ? { status: 200, body: STORED }
+    : reply.status === 200 && method === "DELETE" && !path.includes("/state/") ? { status: 204, body: undefined }
+    : reply.status === 200 && path === "/api/owner-token/mint" ? { ...reply, status: 201 }
     : reply.status === 401 && path.startsWith("/api/sites") ? { ...reply, status: 403 } : reply);
   const [claude, meta, other] = [CALLERS[1], CALLERS[2], CALLERS[6]];
   const others = createHash("sha256");
@@ -440,8 +445,8 @@ test("every answer states facts for Claude and Meta and stays as it was for ever
   assert.deepEqual({ wrong, guided: guidedByOutcome }, { wrong: [], guided: { none: 1802, not_found: 82, owner_proof_needed: 140 } },
     "an answer instructs the model, is empty or differs between the two agents");
   // THEN every other client gets its pinned bytes; a text changed for all clients on purpose moves this digest.
-  // 3.15.0: moved by header names that became tool fields in refusals, the longer list of backend messages, the notices of a Page data list and tool names in notices; 3.16.0: sign-in texts, the token notice of 2.143.2; after it: an MX record of a root domain, a different `title` that is reported, a page named by its text; with `hint`: domain answers relay the server, a cut write is an unknown outcome.
-  assert.equal(others.digest("hex"), "cd34f8095b733ddd6c5d58a9f4d4eacc1cd62288b94af74c2892362b134fd115", "answers of other clients are unchanged");
+  // 3.15.0: moved by header names that became tool fields in refusals, the longer list of backend messages, the notices of a Page data list and tool names in notices; 3.16.0: sign-in texts, the token notice of 2.143.2; after it: an MX record of a root domain, a different `title` that is reported, a page named by its text; with `hint`: domain answers relay the server, a write without its receipt is an unknown outcome.
+  assert.equal(others.digest("hex"), "1d0ce13cc769993334701728eb0cca17700ea1642a94834b908e8127102ce29a", "answers of other clients are unchanged");
 });
 
 test("a refusal names tool fields, never HTTP headers, for every client", { timeout: 60_000 }, async (t) => {
@@ -536,7 +541,7 @@ const TOOL_NOTICES = [
 test("a notice names tools and fields, never a REST path or a ZIP, and keeps its names for every client", { timeout: 20_000 }, async (t) => {
   // GIVEN a backend that accepts with the row's notice.
   let notice = { code: "", message: "" };
-  const call = await hosted(t, () => ({ status: 200, body: { kind: "site", namespace: "quiet-word", id: ID, link: `https://brewpage.app/quiet-word/${ID}`, entryFile: "index.html",
+  const call = await hosted(t, () => ({ status: 200, body: { kind: "site", namespace: "quiet-word", id: ID, link: `https://brewpage.app/quiet-word/${ID}`, entryFile: "index.html", expiresAt: "2027-01-01T00:00:00Z",
     sites: { allowedExtensions: ["html"] }, items: [], next: null, notices: [notice] } }));
   for (const { code, message, calls, others, agents } of TOOL_NOTICES) for (const [name, args] of calls) for (const { caller, linkOnly, headers } of CALLERS) {
     notice = { code, message };

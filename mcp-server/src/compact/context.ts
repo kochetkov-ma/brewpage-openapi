@@ -53,9 +53,35 @@ export interface Refusal { why: string; next: string; reason?: FailureReason; co
 export interface FailureDetail { args?: string; argsOther?: number; bad?: string; refusal?: string }
 export interface ApiAnswer { ok: boolean; status: number; data: unknown; headers: Headers }
 export type OwnerProof = { ownerToken: string } | { manageKey: string };
-export function bridgeOutcomeUnknown({ status, data }: ApiAnswer): boolean {
-  return status === 502 && typeof data === "object" && data !== null && "code" in data && data.code === "bridge_outcome_unknown";
+
+/** Batch progress of the account bridge: its own report of what was done, failed and skipped. */
+const reportsProgress = (data: unknown) => typeof (data as { failed?: unknown } | null)?.failed === "object" && (data as { failed?: unknown }).failed !== null;
+
+/** A 503 BrewPage issued itself, before any effect, says why; an edge 503 may hide a finished write. */
+const ownRefusal = ({ status, data }: ApiAnswer) => status === 503 && ["code", "message", "error"].some((field) => typeof (data as Record<string, unknown> | null)?.[field] === "string");
+
+/** The one door of every mutation: undefined = lost, cut, 5xx or without its receipt, so the write may have happened. */
+export async function sendWrite(send: () => Promise<ApiAnswer>, confirmed: (answer: ApiAnswer) => boolean): Promise<ApiAnswer | undefined> {
+  try {
+    const answer = await send();
+    if (reportsProgress(answer.data)) return answer;
+    return (answer.ok ? confirmed(answer) : answer.status < 500 || ownRefusal(answer)) ? answer : undefined;
+  } catch (error) {
+    if (isClientAbort(error)) throw error;
+    return undefined;
+  }
 }
+
+/** Receipt of a create, update or address change: the publication's address. */
+export function publicationConfirmed({ data }: ApiAnswer): boolean {
+  const { namespace, id, link, url } = (data ?? {}) as Record<string, unknown>;
+  return [namespace, id, link ?? url].every((value) => typeof value === "string" && value !== "");
+}
+
+/** Receipt of a delete, detach or removal. */
+export const noContent = ({ status }: ApiAnswer): boolean => status === 204;
+
+export const writeUnknown = (context: Pick<CompactContext, "text">, reconcile: string): ToolAnswer => context.text(`WRITE_OUTCOME_UNKNOWN: ${reconcile}`, true);
 
 export function isTimeout(error: unknown): boolean {
   const { name, cause } = (error ?? {}) as { name?: unknown; cause?: { name?: unknown } | null };

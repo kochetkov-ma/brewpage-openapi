@@ -1,4 +1,4 @@
-import { bridgeOutcomeUnknown, type ApiAnswer, type BridgeInputs, type CompactContext, type CompactToolName, type Scope, type ToolAnswer } from "./context.js";
+import { publicationConfirmed, sendWrite, writeUnknown, type ApiAnswer, type BridgeInputs, type CompactContext, type CompactToolName, type Scope, type ToolAnswer } from "./context.js";
 
 type Arguments = Record<string, unknown>;
 export type CompactDispatch = (name: CompactToolName, args: Arguments) => Promise<ToolAnswer>;
@@ -122,12 +122,10 @@ async function pageWrite(context: CompactContext, dispatch: CompactDispatch, nam
   if (!create || args.showTopBar === undefined) {
     return dispatch(create ? "publish" : "update_publication", site ? request : { ...request, verbatim: false });
   }
-  const answer = await context.bridge("publish", { ...request, showTopBar: args.showTopBar } as BridgeInputs["publish"]);
+  const answer = await sendWrite(() => context.bridge("publish", { ...request, showTopBar: args.showTopBar } as BridgeInputs["publish"]),
+    (sent) => object(sent.data).kind === "html" && publicationConfirmed(sent));
+  if (!answer) return writeUnknown(context, "BrewPage did not confirm the publication. Check your account's publication list with list_publications before requesting another publish.");
   const receipt = fields(object(answer.data), CREATE_RECEIPT);
-  if (bridgeOutcomeUnknown(answer) || answer.ok && (receipt.kind !== "html" || typeof receipt.namespace !== "string" ||
-    typeof receipt.id !== "string" || typeof receipt.link !== "string" || !receipt.link)) {
-    return context.text("BrewPage did not confirm the publication. Check your account's publication list before requesting another publish.", true);
-  }
   if (!answer.ok) return resultError(context, "publish", answer);
   return context.text(`Published in your BrewPage account.\n${JSON.stringify(receipt)}`);
 }
@@ -180,11 +178,12 @@ export async function signedLegacyCall(context: CompactContext, dispatch: Compac
     case "configure_page_data": {
       const state = stateValue(args.state);
       if (state === undefined) return legacyRefusal(context, "state is not a JSON object or null.", "Send a Page data configuration object.");
-      const answer = await context.bridge("merge_page_data", { namespace: args.namespace as string, id: args.id as string, state });
+      const answer = await sendWrite(() => context.bridge("merge_page_data", { namespace: args.namespace as string, id: args.id as string, state }), ({ data }) => {
+        const { config, declared } = object(data);
+        return typeof declared === "boolean" && Boolean(config) && typeof config === "object" && !Array.isArray(config);
+      });
+      if (!answer) return writeUnknown(context, "BrewPage did not confirm the Page data change. Read the current settings with read_page_data before deciding whether to request it again.");
       const { config, declared } = object(answer.data);
-      if (bridgeOutcomeUnknown(answer) || answer.ok && (typeof declared !== "boolean" || !config || typeof config !== "object" || Array.isArray(config))) {
-        return context.text("BrewPage did not confirm the Page data change. Read the current settings before deciding whether to request it again.", true);
-      }
       if (!answer.ok) return resultError(context, "change Page data settings", answer);
       if (state === null && declared === false) return context.text("Page data turned off; saved entries are kept.");
       return context.text(`Page data settings saved.\nSettings: ${JSON.stringify(config)}`);

@@ -109,7 +109,7 @@ test("signed management-link reset reports the pending first-party action and ve
 test("ambiguous compact management-link reset preserves the address and advises verification", async (t) => {
   // GIVEN five acknowledgement outcomes after one owner-authorized reset request.
   const manageUrl = `https://brewpage.app/manage/html/public/${target.id}#k=bpm_${"a".repeat(32)}`;
-  const uncertain = `BrewPage did not confirm reset_manage_link for html public/${target.id}. Check the current publication or management link before deciding whether to request this action again.`;
+  const uncertain = `WRITE_OUTCOME_UNKNOWN: BrewPage did not confirm reset_manage_link for html public/${target.id}. Check the publication with read_publication, or its new address with list_publications, before deciding whether to request this action again.`;
   const cases = [
     { reply: () => Promise.reject(new DOMException("timeout", "TimeoutError")), text: uncertain, error: true },
     { reply: () => Promise.resolve(Response.json({})), text: uncertain, error: true },
@@ -165,7 +165,7 @@ test("signed mutating acknowledgements require action-specific effects", async (
     { name: "publication_settings", args: { ...address, listed: false },
       data: { ...address, applied: [{ field: "listed", result: { listed: false, link: publication.link } }] }, next: /current publication settings/ },
     { name: "publication_settings", args: { ...address, action: "revoke_reader_access" },
-      data: { ...address, applied: [{ field: "revoke_reader_access", result: { revoked: true } }] }, next: /current publication settings/ },
+      data: { ...address, applied: [{ field: "revoke_reader_access", result: { revoked: true } }] }, next: /with read_publication/ },
     { name: "publish_html", args: { content: "<p>Fixture</p>", showTopBar: false }, data: publication, next: /publication list/ },
     { name: "configure_page_data", args: { ...target, state: null }, data: { declared: false, config: {} }, next: /current settings/ },
   ];
@@ -270,7 +270,7 @@ test("page sign-in actions travel the account bridge and confirm only an observe
   const signInId = pageSignIn.id;
   const second = { ...pageSignIn, id: "u_fedcba9876543210", nickname: "anon-amber-falcon-4821", nicknameAuto: true, share: {} };
   const stopped = { ...pageSignIn, share: { name: pageSignIn.share.name } };
-  const unconfirmed = "BrewPage did not confirm the change. Read account(action=page_sign_ins) before deciding whether to request it again.";
+  const unconfirmed = "WRITE_OUTCOME_UNKNOWN: BrewPage did not confirm the change. Read account(action=page_sign_ins) before deciding whether to request it again.";
   const rows: Array<{ label: string; args: Record<string, unknown>; status?: number; data: unknown; text: string; error?: true }> = [
     { label: "list", args: { action: "page_sign_ins" }, text: `2 page sign-in(s) · next: c2\n${signInText}\n${JSON.stringify(pageSignIn)}\n${JSON.stringify(second)}`,
       data: { items: [{ ...pageSignIn, accountId: "must-stay-private" }, second], next: "c2", email: "offered@fixture.invalid", name: { firstName: "Ann", lastName: "Lee" } } },

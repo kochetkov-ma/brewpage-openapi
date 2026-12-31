@@ -10,7 +10,7 @@ import { connectionRequired, localSignIn, toolAuthority, type Bridge } from "./c
 import { fixableMiss, listNoticeLines, notDone, notDoneOrFailed, noticeInTools, OWNER_KEY_HELP, refusalInFields } from "./compact/guidance.js";
 import { holdsInfinity, jsonBody } from "./json-body.js";
 import { fetchApi } from "./multipart.js";
-import { bridgeOutcomeUnknown, type ApiAnswer, COMPACT_TOOL_NAMES, isClientAbort, isTimeout, sourceRefusal, SourceStatus, SourceTooLarge, SourceTooSlow, type CompactContext, type CompactToolName, type FailureDetail, type FailureReason, type Refusal as CompactRefusal, type Scope, type SelfHostedAccount, type Target, type ToolAnswer, type ToolShape, type ToolSpec } from "./compact/context.js";
+import { noContent, publicationConfirmed, sendWrite, writeUnknown, type ApiAnswer, COMPACT_TOOL_NAMES, isClientAbort, isTimeout, sourceRefusal, SourceStatus, SourceTooLarge, SourceTooSlow, type CompactContext, type CompactToolName, type FailureDetail, type FailureReason, type Refusal as CompactRefusal, type Scope, type SelfHostedAccount, type Target, type ToolAnswer, type ToolShape, type ToolSpec } from "./compact/context.js";
 import { registerAccountGuides, selfHostedSignInHint } from "./compact/account-guides.js";
 import { ACCOUNT_LINK_NEEDS_ACCOUNT, DEFAULT_ACCOUNT_ORIGIN, fromAccountLink } from "./compact/account-url.js";
 import { legacyAccountScopes, signedLegacyCall, type CompactDispatch } from "./compact/legacy-account.js";
@@ -18,7 +18,7 @@ import { NO_GUESSING, NO_PROOF_NO_CALL, READ_MISS } from "./compact/links.js";
 import { linkFromTargetFields, MANAGE_URL_WINS, publicDefaultAllowed, settleTarget } from "./compact/target-tolerance.js";
 import { registerPageData } from "./compact/page-data.js";
 import { registerPublications, writeOutcomeUnknown } from "./compact/publications.js";
-import { DOMAIN_MOVE_ARGUMENT, domainMoveQuestion, registerSettingsDomains, settingsConfirmed, SETTINGS_OUTCOME_UNKNOWN } from "./compact/settings-domains.js";
+import { domainConfirmed, settingConfirmed, DOMAIN_MOVE_ARGUMENT, domainMoveQuestion, registerSettingsDomains, settingsConfirmed, SETTINGS_OUTCOME_UNKNOWN } from "./compact/settings-domains.js";
 import { DOMAIN_PROBLEMS, DOMAIN_STATUSES } from "./guides/custom-domain.js";
 import { PAGE_DATA_GUIDE } from "./guides/page-data.js";
 import { withGuideReference } from "./guides/reference.js";
@@ -303,6 +303,12 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** Rows of a list answer; an answer without its list is no empty list. */
+function readable(items: unknown): unknown[] {
+  if (!Array.isArray(items)) throw new Error("BrewPage returned no readable list.");
+  return items;
+}
+
 /** `mode` and `write` of one list rule or usage row as result text. */
 function listRuleText(rule: unknown): string {
   const { mode, write } = (isPlainObject(rule) ? rule : {}) as { mode?: unknown; write?: unknown };
@@ -433,6 +439,10 @@ const DOMAIN_READ_STATUS = "read the status with list_domains (same type, namesp
 /** After a create whose answer was lost: a repeat could make a second publication. */
 const CREATE_UNCONFIRMED_NEXT = "do not repeat the call: the publication may exist already. With an owner token, search_gallery with `mine: true` lists pages, sites and files; " +
   "otherwise tell the user and publish again only if they agree.";
+/** Next steps of a write whose outcome is unknown: each names what settles it. */
+const PUBLICATION_UNCONFIRMED_NEXT = "look at the publication before deciding whether to repeat the call: get_page reads a page, JSON or KV value, search_gallery with `mine: true` lists pages, sites and files.";
+const TOKENS_UNCONFIRMED_NEXT = "check the token list at https://account.brewpage.app/tokens before deciding whether to repeat the call.";
+const DOMAIN_UNCONFIRMED_NEXT = `${DOMAIN_READ_STATUS} before deciding whether to repeat the call.`;
 const STATE_UNCONFIRMED_NEXT = "read the page data with get_page_data before deciding whether to repeat the change.";
 const DOMAIN_SUSPENDED_TEXT = "BrewPage suspended this custom domain: the user writes to info@brewpage.app; repeating a call does not help.";
 /** Custom-domain guide: the flow in tool words, then the status and problem tables generated from llms-full.txt. */
@@ -1256,20 +1266,9 @@ export function createServer(options: ServerOptions = {}): McpServer {
   const jsonAnswer = async (res: Response): Promise<ApiAnswer> =>
     ({ ok: res.ok, status: res.status, data: await res.json().catch(() => null), headers: res.headers });
 
-  /** Answer of a write; undefined when it never came or was cut, so the write may have happened. */
-  async function writeReceipt(send: () => Promise<ApiAnswer>): Promise<ApiAnswer | undefined> {
-    try {
-      const answer = await send();
-      return answer.ok && !isPlainObject(answer.data) ? undefined : answer;
-    } catch (error) {
-      if (isClientAbort(error)) throw error;
-      return undefined;
-    }
-  }
-
-  function writeUnconfirmed(operation: string, next: string): ToolAnswer {
+  function writeUnconfirmed(operation: string, next: string, batchLines?: string[]): ToolAnswer {
     const { status, data } = writeOutcomeUnknown();
-    return failure(operation, status, data, next);
+    return failure(operation, status, data, next, undefined, batchLines);
   }
 
   async function apiRequest(
@@ -1291,8 +1290,8 @@ export function createServer(options: ServerOptions = {}): McpServer {
       ...(compact ? { redirect: "error" } : {}),
     });
     const data = responseType === "text" ? await res.text() : await res.json().catch((error: unknown) => {
-      // Not JSON = null, as ever; a read that was cut or timed out midway is no answer.
-      if (method === "GET" && res.ok && !(error instanceof SyntaxError)) throw error;
+      // A read that was cut or is not JSON is no answer; a write is judged by its receipt.
+      if (method === "GET" && res.ok) throw error;
       return null;
     });
     return { ok: res.ok, status: res.status, data, headers: res.headers };
@@ -1434,7 +1433,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
         const url = baseUrl + withQuery(apiPath("sites"),
           [["entry", entry || undefined], ["ns", effectiveNamespace], ["ttl", ttlDays || undefined],
             ["tags", tags?.length ? tags.join(",") : undefined], ["domain", domain || undefined]]);
-        const created = await writeReceipt(async () => jsonAnswer(await bpFetch(url, { method: "POST", headers, body: form })));
+        const created = await sendWrite(async () => jsonAnswer(await bpFetch(url, { method: "POST", headers, body: form })), publicationConfirmed);
         if (!created) return writeUnconfirmed(operation, CREATE_UNCONFIRMED_NEXT);
         if (!created.ok) return failure(operation, created.status, created.data, undefined, created.headers);
         const data = created.data as Record<string, unknown>;
@@ -1448,7 +1447,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
       if (filename) body.filename = filename;
       if (showTopBar !== undefined) body.showTopBar = showTopBar;
       if (sentState?.value) body.state = sentState.value;
-      const created = await writeReceipt(() => apiRequest("POST", path, body, headers));
+      const created = await sendWrite(() => apiRequest("POST", path, body, headers), publicationConfirmed);
       if (!created) return writeUnconfirmed("publish", CREATE_UNCONFIRMED_NEXT);
       const { ok, status, data, headers: answerHeaders } = created;
 
@@ -1499,8 +1498,8 @@ export function createServer(options: ServerOptions = {}): McpServer {
       if (deliveryMode) headers["X-Delivery-Mode"] = deliveryMode;
       const owner = ownerTokenFor(ownerToken).token;
       if (owner) headers["X-Owner-Token"] = owner;
-      const res = await writeReceipt(async () => jsonAnswer(await bpFetch(
-        `${baseUrl}${withQuery(apiPath("files"), [["ns", effectiveNamespace], ["ttl", ttlDays]])}`, { method: "POST", headers, body: formData })));
+      const url = `${baseUrl}${withQuery(apiPath("files"), [["ns", effectiveNamespace], ["ttl", ttlDays]])}`;
+      const res = await sendWrite(async () => jsonAnswer(await bpFetch(url, { method: "POST", headers, body: formData })), publicationConfirmed);
       if (!res) return writeUnconfirmed("upload file", CREATE_UNCONFIRMED_NEXT);
       const { data } = res;
 
@@ -1525,7 +1524,9 @@ export function createServer(options: ServerOptions = {}): McpServer {
       const auth = ownerTokenFor(ownerToken);
       if (!auth.token) return refused("delete", NO_OWNER_TOKEN);
       const path = apiPath(TYPE_SEGMENTS[type], namespace, id);
-      const { ok, status, data, headers: answerHeaders } = await apiRequest("DELETE", path, undefined, { "X-Owner-Token": auth.token });
+      const answer = await sendWrite(() => apiRequest("DELETE", path, undefined, { "X-Owner-Token": auth.token! }), noContent);
+      if (!answer) return writeUnconfirmed("delete", PUBLICATION_UNCONFIRMED_NEXT);
+      const { ok, status, data, headers: answerHeaders } = answer;
       if (!ok) return ownerFailure("delete", status, data, auth.fromEnv, answerHeaders);
 
       return {
@@ -1660,10 +1661,10 @@ export function createServer(options: ServerOptions = {}): McpServer {
       if (site) {
         const form = siteForm(site, sentState ? JSON.stringify(sentState.value) : undefined);
         const url = baseUrl + withQuery(apiPath("sites", namespace, id), [["entry", entry || undefined], ["tags", tags?.join(",")]]);
-        const res = await bpFetch(url, { method: "PUT", headers: { "X-Owner-Token": auth.token }, body: form });
-        const data = await res.json().catch(() => null) as Record<string, unknown> | null;
-        if (!res.ok) return ownerFailure(operation, res.status, data, auth.fromEnv, res.headers);
-        const answer = data!;
+        const res = await sendWrite(async () => jsonAnswer(await bpFetch(url, { method: "PUT", headers: { "X-Owner-Token": auth.token! }, body: form })), publicationConfirmed);
+        if (!res) return writeUnconfirmed(operation, PUBLICATION_UNCONFIRMED_NEXT);
+        if (!res.ok) return ownerFailure(operation, res.status, res.data, auth.fromEnv, res.headers);
+        const answer = res.data as Record<string, unknown>;
         const lines = [
           ...credentialAlertLines(answer),
           `Site republished successfully (full replace)!`,
@@ -1684,9 +1685,9 @@ export function createServer(options: ServerOptions = {}): McpServer {
       if (format) body.format = format;
       if (sentState) body.state = sentState.value;
       const path = withQuery(apiPath("html", namespace, id), [["tags", tags?.join(",")]]);
-      const { ok, status, data, headers: answerHeaders } = await apiRequest("PUT", path, body, {
-        "X-Owner-Token": auth.token,
-      });
+      const updated = await sendWrite(() => apiRequest("PUT", path, body, { "X-Owner-Token": auth.token! }), publicationConfirmed);
+      if (!updated) return writeUnconfirmed(operation, PUBLICATION_UNCONFIRMED_NEXT);
+      const { ok, status, data, headers: answerHeaders } = updated;
 
       if (!ok) return ownerFailure("update HTML", status, data, auth.fromEnv, answerHeaders);
 
@@ -1726,7 +1727,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
       if (owner) headers["X-Owner-Token"] = owner;
       if (deliveryMode) headers["X-Delivery-Mode"] = deliveryMode;
 
-      const res = await writeReceipt(async () => jsonAnswer(await bpFetch(`${baseUrl}${path}`, { method: "POST", headers, body: jsonString })));
+      const res = await sendWrite(async () => jsonAnswer(await bpFetch(`${baseUrl}${path}`, { method: "POST", headers, body: jsonString })), publicationConfirmed);
       if (!res) return writeUnconfirmed("publish JSON", CREATE_UNCONFIRMED_NEXT);
       const { data } = res;
 
@@ -1755,15 +1756,10 @@ export function createServer(options: ServerOptions = {}): McpServer {
       if (!auth.token) return refused("update JSON", NO_OWNER_TOKEN);
 
       const url = baseUrl + apiPath("json", namespace, id);
-      const res = await bpFetch(url, {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Owner-Token": auth.token,
-        },
-        body: jsonString,
-      });
-      const data = await res.json().catch(() => null);
+      const headers = { "Content-Type": "application/json", "X-Owner-Token": auth.token };
+      const res = await sendWrite(async () => jsonAnswer(await bpFetch(url, { method: "PUT", headers, body: jsonString })), publicationConfirmed);
+      if (!res) return writeUnconfirmed("update JSON", PUBLICATION_UNCONFIRMED_NEXT);
+      const { data } = res;
 
       if (!res.ok) return ownerFailure("update JSON", res.status, data, auth.fromEnv, res.headers);
 
@@ -1808,7 +1804,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
       if (owner) headers["X-Owner-Token"] = owner;
       if (deliveryMode) headers["X-Delivery-Mode"] = deliveryMode;
 
-      const created = await writeReceipt(() => apiRequest("POST", path, body, headers));
+      const created = await sendWrite(() => apiRequest("POST", path, body, headers), publicationConfirmed);
       if (!created) return writeUnconfirmed("publish KV", CREATE_UNCONFIRMED_NEXT);
       const { ok, status, data, headers: answerHeaders } = created;
 
@@ -1836,9 +1832,9 @@ export function createServer(options: ServerOptions = {}): McpServer {
       if (!auth.token) return refused("set KV", NO_OWNER_TOKEN);
 
       const path = apiPath("kv", namespace, id, key);
-      const { ok, status, data, headers: answerHeaders } = await apiRequest("PUT", path, body, {
-        "X-Owner-Token": auth.token,
-      });
+      const updated = await sendWrite(() => apiRequest("PUT", path, body, { "X-Owner-Token": auth.token! }), publicationConfirmed);
+      if (!updated) return writeUnconfirmed("set KV", PUBLICATION_UNCONFIRMED_NEXT);
+      const { ok, status, data, headers: answerHeaders } = updated;
 
       if (!ok) return ownerFailure("set KV", status, data, auth.fromEnv, answerHeaders);
 
@@ -1997,12 +1993,11 @@ export function createServer(options: ServerOptions = {}): McpServer {
       }
 
       if (!auth.token) {
-        const receipt = await context.bridge("publication_settings", { kind: type, namespace, id, listed, password, deliveryMode,
+        const receipt = await sendWrite(() => context.bridge("publication_settings", { kind: type, namespace, id, listed, password, deliveryMode,
           badgeHidden: badgeHidden ?? (current === "badge" ? null : undefined), title: title ?? (current === "title" ? null : undefined),
-          extend: extend === true ? true : undefined, expectedVersion: deliveryMode === undefined ? undefined : expectedVersion });
-        if (bridgeOutcomeUnknown(receipt) || receipt.ok && !settingsConfirmed(receipt.data, steps.map(({ setting }) => setting))) {
-          return textResult(SETTINGS_OUTCOME_UNKNOWN, true);
-        }
+          extend: extend === true ? true : undefined, expectedVersion: deliveryMode === undefined ? undefined : expectedVersion }),
+        (sent) => settingsConfirmed(sent.data, steps.map(({ setting }) => setting)));
+        if (!receipt) return writeUnknown(context, SETTINGS_OUTCOME_UNKNOWN);
         const data = receipt.data as { applied?: Array<{ field: string; result: Record<string, unknown> }>;
           failed?: { field: string; status: number; code: string; message: string }; skipped?: string[] } | null;
         const done = (data?.applied ?? []).flatMap(({ field, result }) => steps.find((step) => step.setting === field)?.lines(result) ?? []);
@@ -2011,7 +2006,8 @@ export function createServer(options: ServerOptions = {}): McpServer {
         const operation = steps.find((step) => step.setting === failed?.field)?.operation ?? "change settings";
         const batch = steps.length === 1 ? [] : [`Changed before it: ${done.length ? done.join("\n") : "none"}`,
           ...(data?.skipped?.length ? [`Not attempted: ${data.skipped.join(", ")}`] : [])];
-        const next = failed?.code === "invalid_token" && done.length ? "Reconnect BrewPage, read the current settings and request only the remaining changes." : undefined;
+        const next = failed?.code === "invalid_token" && done.length ? "Reconnect BrewPage, read the current settings and request only the remaining changes."
+          : receipt.status >= 500 && receipt.status !== 503 ? PUBLICATION_UNCONFIRMED_NEXT : undefined;
         return failure(operation, receipt.status, failed ? { code: failed.code, message: failed.message } : receipt.data,
           next, receipt.headers, batch);
       }
@@ -2020,11 +2016,13 @@ export function createServer(options: ServerOptions = {}): McpServer {
       const done: string[] = [];
       for (const [index, step] of steps.entries()) {
         const path = apiPath(TYPE_SEGMENTS[type], namespace, id, step.action);
-        const { ok, status, data, headers: answerHeaders } = await apiRequest(step.method, path, step.body, { "X-Owner-Token": auth.token });
+        const answer = await sendWrite(() => apiRequest(step.method, path, step.body, { "X-Owner-Token": auth.token! }), (sent) => settingConfirmed(step.setting, sent.data));
+        const rest = steps.slice(index + 1).map((later) => later.setting);
+        const batch = steps.length === 1 ? [] : [...(done.length ? ["Changed before it:", ...done] : ["Changed before it: none"]),
+          ...(rest.length ? [`Not attempted: ${rest.join(", ")}`] : [])];
+        if (!answer) return writeUnconfirmed(step.operation, PUBLICATION_UNCONFIRMED_NEXT, batch);
+        const { ok, status, data, headers: answerHeaders } = answer;
         if (!ok) {
-          const rest = steps.slice(index + 1).map((later) => later.setting);
-          const batch = steps.length === 1 ? [] : [...(done.length ? ["Changed before it:", ...done] : ["Changed before it: none"]),
-            ...(rest.length ? [`Not attempted: ${rest.join(", ")}`] : [])];
           return failure(step.operation, status, tokenOnly(data), ownerNext(step.operation, status, data, auth.fromEnv, [], tokenSent), answerHeaders, batch);
         }
         done.push(...step.lines((data ?? {}) as Record<string, unknown>));
@@ -2050,7 +2048,9 @@ export function createServer(options: ServerOptions = {}): McpServer {
       const auth = ownerTokenFor(ownerToken);
       if (!auth.token) return refused("make private", NO_OWNER_TOKEN);
       const path = apiPath(TYPE_SEGMENTS[type], namespace, id, "private");
-      const { ok, status, data, headers: answerHeaders } = await apiRequest("POST", path, undefined, { "X-Owner-Token": auth.token });
+      const moved = await sendWrite(() => apiRequest("POST", path, undefined, { "X-Owner-Token": auth.token! }), publicationConfirmed);
+      if (!moved) return writeUnconfirmed("make private", PUBLICATION_UNCONFIRMED_NEXT);
+      const { ok, status, data, headers: answerHeaders } = moved;
       if (!ok) return ownerFailure("make private", status, data, auth.fromEnv, answerHeaders);
       const result = data as Record<string, unknown>;
       return textResult([
@@ -2080,7 +2080,10 @@ export function createServer(options: ServerOptions = {}): McpServer {
     async ({ token, ownerToken }) => {
       const auth = ownerTokenFor(ownerToken);
       if (!auth.token) return refused("bind token", NO_OWNER_TOKEN);
-      const { ok, status, data, headers: answerHeaders } = await apiRequest("POST", "/api/owner-token/bind", { token }, { "X-Owner-Token": auth.token });
+      const bound = await sendWrite(() => apiRequest("POST", "/api/owner-token/bind", { token }, { "X-Owner-Token": auth.token! }),
+        ({ data: sent }) => isPlainObject(sent) && typeof sent.active === "number" && typeof sent.max === "number");
+      if (!bound) return writeUnconfirmed("bind token", TOKENS_UNCONFIRMED_NEXT);
+      const { ok, status, data, headers: answerHeaders } = bound;
       if (!ok) return failure("bind token", status, data, status === 401 || status === 403 ? ADMIN_TOKEN_NEXT : undefined, answerHeaders);
       const result = data as Record<string, unknown>;
       return textResult(`BOUND ${maskToken(token)} · ${result.active}/${result.max} active`);
@@ -2097,17 +2100,12 @@ export function createServer(options: ServerOptions = {}): McpServer {
   async function mintProfileToken({ label, scope, expiresIn, ownerToken }: MintInput, compact = false): Promise<ToolAnswer> {
     const auth = ownerTokenFor(ownerToken);
     if (!auth.token) return refused("mint token", NO_OWNER_TOKEN);
-    const uncertain = () => textResult("BrewPage did not confirm the token mint. Check the token list in your BrewPage account before requesting another token.", true);
-    const answer = await apiRequest("POST", "/api/owner-token/mint", { label, scope, expiresIn },
-      { "X-Owner-Token": auth.token }, "json", compact).catch((error: unknown) => {
-        if (!compact || isClientAbort(error)) throw error;
-        return undefined;
-      });
-    if (!answer || compact && answer.status >= 500) return uncertain();
+    const answer = await sendWrite(() => apiRequest("POST", "/api/owner-token/mint", { label, scope, expiresIn }, { "X-Owner-Token": auth.token! }, "json", compact),
+      ({ status: sent, data: minted }) => sent === 201 && isPlainObject(minted) && typeof minted.id === "string" && Boolean(minted.id) &&
+        typeof minted.token === "string" && Boolean(minted.token) && (minted.scope === "publish" || minted.scope === "admin"));
+    if (!answer) return writeUnknown(context, "BrewPage did not confirm the token mint. Check the token list in your BrewPage account before requesting another token.");
     const { ok, status, data, headers: answerHeaders } = answer;
     if (!ok) return failure("mint token", status, data, status === 401 || status === 403 ? ADMIN_TOKEN_NEXT : undefined, answerHeaders);
-    if (compact && (status !== 201 || !isPlainObject(data) || typeof data.id !== "string" || !data.id ||
-      typeof data.token !== "string" || !data.token || (data.scope !== "publish" && data.scope !== "admin"))) return uncertain();
     const result = data as Record<string, unknown>;
     return textResult([
       `MINTED · ${result.scope} · expires ${result.expiresAt ?? "never"}`,
@@ -2163,8 +2161,9 @@ export function createServer(options: ServerOptions = {}): McpServer {
       const auth = ownerTokenFor(ownerToken);
       if (!auth.token) return refused("set domain", NO_OWNER_TOKEN);
       const path = apiPath("publications", type, namespace, id, "domain");
-      const { ok, status, data, headers: answerHeaders } = await apiRequest("PUT", path, { hostname, move }, { "X-Owner-Token": auth.token });
-      if (ok && !isPlainObject(data)) return writeUnconfirmed("set domain", `${DOMAIN_READ_STATUS} before deciding whether to set it again.`);
+      const set = await sendWrite(() => apiRequest("PUT", path, { hostname, move }, { "X-Owner-Token": auth.token! }), (sent) => domainConfirmed(sent, { kind: type, namespace, id }));
+      if (!set) return writeUnconfirmed("set domain", DOMAIN_UNCONFIRMED_NEXT);
+      const { ok, status, data, headers: answerHeaders } = set;
       if (!ok) return ownerFailure("set domain", status, data, auth.fromEnv, answerHeaders, domainHints(data, "publication", auth.fromEnv));
       const lead = status === 201 ? "Custom domain added. It is not live yet."
         : "Custom domain set: it was already in the profile (moved here or unchanged).";
@@ -2194,7 +2193,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
       const { ok, status, data, headers: answerHeaders } = await apiRequest("GET", "/api/domains", undefined, { "X-Owner-Token": auth.token });
       if (!ok) return ownerFailure("list domains", status, data, auth.fromEnv, answerHeaders, domainHints(data, "list", auth.fromEnv));
       const list = data as { limit?: unknown; used?: unknown; items?: unknown };
-      const items = Array.isArray(list.items) ? list.items as Array<Record<string, unknown>> : [];
+      const items = readable(list.items) as Array<Record<string, unknown>>;
       const lines = [`Custom domains: ${list.used} of ${list.limit} used`];
       if (items.length === 0) lines.push(``, `None yet: set_domain connects one to an HTML page or site.`);
       for (const item of items) lines.push(``, ...domainLines(item));
@@ -2215,7 +2214,9 @@ export function createServer(options: ServerOptions = {}): McpServer {
       if (!auth.token) return refused("check domain", NO_OWNER_TOKEN);
       const path = domainPath(type, namespace, id, hostname, ["check"]);
       if (path === null) return refused("check domain", DOMAIN_ADDRESS_ERROR);
-      const { ok, status, data, headers: answerHeaders } = await apiRequest("POST", path, undefined, { "X-Owner-Token": auth.token });
+      const checked = await sendWrite(() => apiRequest("POST", path, undefined, { "X-Owner-Token": auth.token! }), (sent) => domainConfirmed(sent));
+      if (!checked) return writeUnconfirmed("check domain", DOMAIN_UNCONFIRMED_NEXT);
+      const { ok, status, data, headers: answerHeaders } = checked;
       if (!ok) return ownerFailure("check domain", status, data, auth.fromEnv, answerHeaders,
         domainHints(data, hostname !== undefined ? "hostname" : "publication", auth.fromEnv));
       return textResult([`DNS checked.`, ``, ...domainLines(data as Record<string, unknown>)].join("\n"));
@@ -2234,7 +2235,9 @@ export function createServer(options: ServerOptions = {}): McpServer {
       if (!auth.token) return refused("remove domain", NO_OWNER_TOKEN);
       const path = domainPath(type, namespace, id, hostname);
       if (path === null) return refused("remove domain", DOMAIN_ADDRESS_ERROR);
-      const { ok, status, data, headers: answerHeaders } = await apiRequest("DELETE", path, undefined, { "X-Owner-Token": auth.token });
+      const removed = await sendWrite(() => apiRequest("DELETE", path, undefined, { "X-Owner-Token": auth.token! }), noContent);
+      if (!removed) return writeUnconfirmed("remove domain", DOMAIN_UNCONFIRMED_NEXT);
+      const { ok, status, data, headers: answerHeaders } = removed;
       if (!ok) return ownerFailure("remove domain", status, data, auth.fromEnv, answerHeaders,
         domainHints(data, hostname !== undefined ? "hostname" : "publication", auth.fromEnv));
       const what = hostname !== undefined ? `Custom domain removed: ${hostname}` : `No custom domain on ${type} ${namespace}/${id} now`;
@@ -2306,6 +2309,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
       if (!collection) {
         const { ok, status, data, headers } = await stateRequest("GET", statePath, target);
         if (!ok) return pageDataFailure("read page data", status, data, target.viaManageUrl, headers);
+        if (typeof (data as { declared?: unknown } | null)?.declared !== "boolean") throw new Error("BrewPage returned no readable page data.");
         const csvLine = `CSV of a list: GET ${publicOrigin}${statePath}/<list>?format=csv with ${credentialHeaderText(target)}, or the Data tab of the management link.`;
         return textResult(pageDataOverviewLines(target.page, (data ?? {}) as Record<string, unknown>, target.viaManageUrl, csvLine).join("\n"));
       }
@@ -2314,8 +2318,9 @@ export function createServer(options: ServerOptions = {}): McpServer {
         const { ok, status, data, headers } = await stateRequest("GET", withQuery(`${listPath}/_stats`, [["countBy", countBy]]), target);
         if (!ok) return pageDataFailure("read page data totals", status, data, target.viaManageUrl, headers);
         const totals = (data ?? {}) as { count?: unknown; countBy?: unknown };
+        if (typeof totals.count !== "number") throw new Error("BrewPage returned no readable page data.");
         const counted = isPlainObject(totals.countBy) ? totals.countBy : undefined;
-        return textResult([`${collection} - ${entriesText(typeof totals.count === "number" ? totals.count : 0)}`,
+        return textResult([`${collection} - ${entriesText(totals.count)}`,
           ...(counted ? [`${String(counted.field)}: ${JSON.stringify(counted.counts ?? {})}`] : [])].join("\n"));
       }
       const what = files ? "read page data files" : "read page data entries";
@@ -2328,7 +2333,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
         const path = withQuery(files ? `${listPath}/_files` : listPath, [["order", order ?? "-createdAt"], ["limit", size], ["cursor", cursor || undefined]]);
         const answer = await stateRequest("GET", path, target);
         const { items, next } = (answer.data ?? {}) as { items?: unknown; next?: unknown };
-        return { ...answer, rows: (Array.isArray(items) ? items.filter(isPlainObject) : []).map(rowOf), next };
+        return { ...answer, rows: (answer.ok ? readable(items).filter(isPlainObject) : []).map(rowOf), next };
       };
       let page = await read(limit ?? 20);
       if (!page.ok) return pageDataFailure(what, page.status, page.data, target.viaManageUrl, page.headers);
@@ -2367,14 +2372,14 @@ export function createServer(options: ServerOptions = {}): McpServer {
       const saved: string[] = [];
       for (const [index, doc] of docs.entries()) {
         const path = apiPath(target.namespace, target.id, "state", collection, doc.key);
-        const { ok, status, data, headers } = await stateRequest("PUT", path, target, JSON.stringify(doc.value));
-        if (!ok) {
-          const rest = docs.slice(index + 1).map((later) => later.key);
-          return pageDataFailure(`write page data entry ${doc.key}`, status, data, target.viaManageUrl, headers,
-            [`Saved before it: ${saved.join(", ") || "none"}`, ...(rest.length ? [`Not attempted: ${rest.join(", ")}`] : [])]);
-        }
-        const version = (data as { version?: unknown } | null)?.version;
-        saved.push(typeof version === "number" ? `${doc.key} (v${version})` : doc.key);
+        const answer = await sendWrite(() => stateRequest("PUT", path, target, JSON.stringify(doc.value)),
+          ({ data: sent }) => isPlainObject(sent) && sent.key === doc.key && typeof sent.version === "number");
+        const rest = docs.slice(index + 1).map((later) => later.key);
+        const batch = [`Saved before it: ${saved.join(", ") || "none"}`, ...(rest.length ? [`Not attempted: ${rest.join(", ")}`] : [])];
+        if (!answer) return writeUnconfirmed(`write page data entry ${doc.key}`, STATE_UNCONFIRMED_NEXT, batch);
+        const { ok, status, data, headers } = answer;
+        if (!ok) return pageDataFailure(`write page data entry ${doc.key}`, status, data, target.viaManageUrl, headers, batch);
+        saved.push(`${doc.key} (v${(data as { version: number }).version})`);
       }
       return textResult(`Saved ${entriesText(saved.length)} in ${collection}: ${saved.join(", ")}`);
     }
@@ -2399,7 +2404,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
       if ("refusal" in change) return refused("change page data settings", change.refusal);
       const path = apiPath(target.namespace, target.id, "state");
       if (change.value === null) {
-        const answer = await writeReceipt(() => stateRequest("PATCH", path, target, "null"));
+        const answer = await sendWrite(() => stateRequest("PATCH", path, target, "null"), (sent) => settingConfirmed("state", sent.data));
         if (!answer) return writeUnconfirmed("change page data settings", STATE_UNCONFIRMED_NEXT);
         const { ok, status, data, headers } = answer;
         if (!ok) return pageDataFailure("change page data settings", status, data, target.viaManageUrl, headers);
@@ -2412,7 +2417,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
       const stored = (read.data as { config?: unknown } | null)?.config;
       const before = isPlainObject(stored) ? stored : {};
       const merged = JSON.stringify(mergeStateSettings(before, change.value));
-      const written = await writeReceipt(() => stateRequest("PATCH", path, target, merged));
+      const written = await sendWrite(() => stateRequest("PATCH", path, target, merged), (sent) => settingConfirmed("state", sent.data));
       if (!written) return writeUnconfirmed("change page data settings", STATE_UNCONFIRMED_NEXT);
       const { ok, status, data, headers } = written;
       if (!ok) return pageDataFailure("change page data settings", status, data, target.viaManageUrl, headers);
@@ -2456,13 +2461,14 @@ export function createServer(options: ServerOptions = {}): McpServer {
       }
       if (byRange || all === true) {
         const bounds: Array<[string, string | undefined]> = all === true ? [["before", DELETE_ALL_BEFORE]] : [["after", after || undefined], ["before", before || undefined]];
-        const answer = await writeReceipt(() => stateRequest("DELETE", withQuery(apiPath(target.namespace, target.id, "state", collection), bounds), target));
+        const answer = await sendWrite(() => stateRequest("DELETE", withQuery(apiPath(target.namespace, target.id, "state", collection), bounds), target),
+          ({ data: sent }) => isPlainObject(sent) && Number.isSafeInteger(sent.deleted));
         if (!answer) return writeUnconfirmed("delete page data entries", STATE_UNCONFIRMED_NEXT);
         const { ok, status, data, headers } = answer;
         if (!ok) return pageDataFailure("delete page data entries", status, data, target.viaManageUrl, headers);
-        const count = (data as { deleted?: unknown } | null)?.deleted;
+        const count = (data as { deleted: number }).deleted;
         // The API counts entries and files of the range together.
-        return textResult(`Deleted ${count === 1 ? "1 entry or file" : `${typeof count === "number" ? count : 0} entries and files`} from ${collection}.`);
+        return textResult(`Deleted ${count === 1 ? "1 entry or file" : `${count} entries and files`} from ${collection}.`);
       }
       const [ids, segment, noun, amount] = fileIds !== undefined
         ? [fileIds, "_files", "file", filesText] as const : [docIds!, "docs", "entry", entriesText] as const;
@@ -2470,14 +2476,14 @@ export function createServer(options: ServerOptions = {}): McpServer {
       let gone = 0;
       for (const [index, itemId] of ids.entries()) {
         const path = apiPath(target.namespace, target.id, "state", collection, segment, itemId);
-        const { ok, status, data, headers } = await stateRequest("DELETE", path, target);
+        const answer = await sendWrite(() => stateRequest("DELETE", path, target), ({ data: sent }) => isPlainObject(sent) && sent.deleted === 1);
+        const rest = ids.slice(index + 1);
+        const batch = [`Deleted before it: ${amount(deleted)}${gone ? `; already gone: ${gone}` : ""}`, ...(rest.length ? [`Not attempted: ${rest.join(", ")}`] : [])];
+        if (!answer) return writeUnconfirmed(`delete page data ${noun} ${itemId}`, STATE_UNCONFIRMED_NEXT, batch);
+        const { ok, status, data, headers } = answer;
         if (ok) deleted++;
         else if (status === 404 && (data as { code?: unknown } | null)?.code === "STATE_NOT_FOUND") gone++;
-        else {
-          const rest = ids.slice(index + 1);
-          return pageDataFailure(`delete page data ${noun} ${itemId}`, status, data, target.viaManageUrl, headers,
-            [`Deleted before it: ${amount(deleted)}${gone ? `; already gone: ${gone}` : ""}`, ...(rest.length ? [`Not attempted: ${rest.join(", ")}`] : [])]);
-        }
+        else return pageDataFailure(`delete page data ${noun} ${itemId}`, status, data, target.viaManageUrl, headers, batch);
       }
       return textResult(`Deleted ${amount(deleted)} from ${collection}.${gone ? ` Already gone: ${gone}.` : ""}`);
     }

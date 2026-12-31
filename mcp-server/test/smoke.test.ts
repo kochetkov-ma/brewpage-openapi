@@ -1807,7 +1807,7 @@ for (const scenario of [
     route: answer(200, { items: [], next: null }), requests: [byToken("GET", `${STATE_PATH}/wall/_files?order=-createdAt&limit=20`)], text: "wall - 0 files - end" },
   { tool: "set_page_data", label: "one PUT per entry, falsy values included",
     args: { collection: "menu", docs: [{ key: "espresso", value: { price: 2 } }, { key: "count", value: 0 }, { key: "note", value: "" }] },
-    route: ((_request, count) => ({ status: 200, body: { key: "stored", id: `d${count}`, version: count } })) as Route,
+    route: ((_request, count) => ({ status: 200, body: { key: ["espresso", "count", "note"][count - 1], id: `d${count}`, version: count } })) as Route,
     requests: [byToken("PUT", `${STATE_PATH}/menu/espresso`, "{\"price\":2}"), byToken("PUT", `${STATE_PATH}/menu/count`, "0"), byToken("PUT", `${STATE_PATH}/menu/note`, "\"\"")],
     text: "Saved 3 entries in menu: espresso (v1), count (v2), note (v3)" },
   { tool: "configure_page_data", label: "a settings change as GET then PATCH of the merged settings", args: { state: { collections: { poll: { mode: "shared" } } } },
@@ -1933,7 +1933,7 @@ for (const scenario of [
   test(`page-data tools called with ${scenario.label} send one credential and echo no secret`, { timeout: 10_000 }, async (t) => {
     // GIVEN a fake API that accepts every page-data request.
     const f = await fixture(t, scenario.env);
-    f.routeWith(answer(200, { ...OVERVIEW, version: 1, deleted: 1 }));
+    f.routeWith(answer(200, { ...OVERVIEW, key: "today", version: 1, deleted: 1 }));
     // WHEN each page-data tool is called with that address.
     const actual: Record<string, unknown> = {};
     for (const call of PAGE_DATA_TOOL_CALLS) {
@@ -2050,7 +2050,7 @@ for (const scenario of [
   test(`${scenario.tool} batch stops at ${scenario.label} and reports done, failed and not attempted`, { timeout: 10_000 }, async (t) => {
     // GIVEN a batch whose second item the server refuses.
     const f = await fixture(t);
-    f.routeWith((request, count) => count === 2 ? scenario.failure(request, count) : { status: 200, body: { version: 1, deleted: 1 } });
+    f.routeWith((request, count) => count === 2 ? scenario.failure(request, count) : { status: 200, body: { key: "a", version: 1, deleted: 1 } });
     // WHEN the owner sends the batch.
     const result = await f.call(scenario.tool, { ...PAGE, ...scenario.args });
     // THEN it stops there: two requests, the server answer verbatim, what was done and what was not tried.

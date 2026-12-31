@@ -775,7 +775,7 @@ test("log lines group by daily-salted client and session hashes, never the addre
 
 test("the log line of a page-data call has the tool name and status, never the list, entry, value, key or link", { timeout: 15_000 }, async (t) => {
   // GIVEN the HTTP entry and a remote client holding a management link.
-  const f = await fixture(t);
+  const f = await fixture(t, undefined, { body: { key: "secret-entry", version: 1 } });
   const client = await f.connect();
   // WHEN it writes an author entry.
   const result = await client.callTool({ name: "set_page_data", arguments: { manageUrl: MANAGE_LINK, collection: "secret-list",
@@ -836,7 +836,7 @@ for (const scenario of [
 
 test("a burst of 20 calls from one shared-egress address all succeed: queued, never refused", { timeout: 15_000 }, async (t) => {
   // GIVEN a backend holding answers and a platform egress range exempt from per-client caps.
-  const f = await fixture(t, "127.0.0.1/32", { hold: true, shared: "198.51.100.0/24" });
+  const f = await fixture(t, "127.0.0.1/32", { hold: true, shared: "198.51.100.0/24", body: { namespace: "public", id: "FixLink001", link: "https://brewpage.app/public/FixLink001" } });
   const calls = [
     ...Array(6).fill(TOOLS_LIST), ...Array(10).fill(PUBLISH), ...Array(4).fill(toolCall("publish_html", { content: "x".repeat(1.5 * MIB) })),
   ];

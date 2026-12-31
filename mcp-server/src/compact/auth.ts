@@ -77,8 +77,6 @@ export function bridgeChallenge(answer: ApiAnswer, granted: readonly Scope[] = [
   if (answer.status === 403 && error.code === "insufficient_scope") return insufficientScope(knownScopes(error.requiredScopes), granted);
 }
 
-export { bridgeOutcomeUnknown } from "./context.js";
-
 function checkCancellation(signal?: AbortSignal) {
   if (signal?.aborted) throw new DOMException("BrewPage request cancelled.", "AbortError");
 }
@@ -88,6 +86,9 @@ export function createBridge(origin: string, serviceSecret: string | undefined, 
     data: { code: "bridge_unavailable", message: "BrewPage account operations are temporarily unavailable." } });
   const receiptLost = (path: string): ApiAnswer => path === "/session" ? unavailable() : ({ ok: false, status: 502, headers: new Headers(),
     data: { code: "bridge_outcome_unknown", message: "BrewPage did not return a usable response." } });
+
+  /** Operations that can stop midway: a cut refusal may hide what was already done. */
+  const BATCHES = ["publication_settings", "write_page_data", "delete_page_data"].map((operation) => `/operations/${operation}`);
 
   async function post(path: string, body?: BodyInit, proof?: Record<string, string>, signal?: AbortSignal): Promise<ApiAnswer> {
     checkCancellation(signal);
@@ -114,7 +115,7 @@ export function createBridge(origin: string, serviceSecret: string | undefined, 
     } catch (error) {
       checkCancellation(signal);
       if (isClientAbort(error)) throw error;
-      if (response && response.status >= 400 && response.status < 500) {
+      if (response && response.status >= 400 && response.status < 500 && !BATCHES.includes(path)) {
         return { ok: false, status: response.status, data: null, headers: response.headers };
       }
       return receiptLost(path);
@@ -199,7 +200,7 @@ export function createStdioBridge(baseUrl: string, configuredResource?: string, 
         const state = object(result.structuredContent).mergedState;
         return state && typeof state === "object" && !Array.isArray(state) ? reply(200, state) : uncertain();
       }
-      if (response.ok && payload.id === 1 && refused) {
+      if (response.ok && payload.id === 1 && refused && !JSON.stringify(result.content ?? "").includes("WRITE_OUTCOME_UNKNOWN")) {
         return reply(409, { code: "merge_refused", message: "BrewPage rejected the Page data change. Read its current settings." });
       }
       return uncertain();

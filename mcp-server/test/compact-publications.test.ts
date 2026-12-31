@@ -981,7 +981,8 @@ test("A busy BrewPage answer to a file upload is retryable and never repeated by
     { name: "anonymous publish", signed: false, tool: "publish", args: file, respond: busy, path: "/api/files", text: `Failed to publish (503) ${retryable}` },
     { name: "a switched-off feature", signed: true, tool: "publish", args: file, respond: off, path: "/internal/mcp/v1/operations/publish_file",
       text: "Failed to publish (503) {\"code\":\"FEATURE_DISABLED\",\"message\":\"Off for now.\"}\nRetry-After: 60" },
-    { name: "edge answer without a message", signed: false, tool: "publish", args: file, respond: edge, path: "/api/files", text: "Failed to publish (503).\nRetry-After: 120" },
+    { name: "edge answer without a message", signed: false, tool: "publish", args: file, respond: edge, path: "/api/files", text: 'Failed to publish (502) {"code":"WRITE_OUTCOME_UNKNOWN","message":"Check the current publication or owner listing before retrying. BrewPage did not return a write receipt."}\n' +
+        "Next: read_publication shows this publication, list_publications your own ones; if neither can tell, ask the user before repeating the call." },
   ];
   await Promise.all(rows.map((row) => t.test(row.name, async () => {
     // GIVEN a downloaded file and an API that answers 503 with Retry-After.
