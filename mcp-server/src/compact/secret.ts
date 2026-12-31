@@ -1,5 +1,5 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
-import { bridgeOutcomeUnknown, isClientAbort, type ApiAnswer, type CompactContext, type Refusal, type ToolAnswer } from "./context.js";
+import { sendWrite, writeUnknown, type ApiAnswer, type CompactContext, type Refusal, type ToolAnswer } from "./context.js";
 import { ITEM_NOTE, SAVE_ISSUED } from "./guidance.js";
 import { checkSecretFile, SECRET_TEXT_FILE_NAMES } from "./secret-files.js";
 import { apiError, record } from "./settings-domains.js";
@@ -175,8 +175,7 @@ function sealed(args: SecretArgs): SealedSecret | Refusal {
   return sealSecretFile(filename, "", bytes);
 }
 
-const UNCONFIRMED = "BrewPage did not confirm the secret. No link was given out, so nothing can open it; list your secrets before creating it again.";
-const INVALID = "BrewPage returned an invalid secret receipt. No link was given out; list your secrets before creating it again.";
+const UNCONFIRMED = "BrewPage did not confirm the secret. No link was given out, so nothing can open it; list your secrets with list_publications kind=secret before creating it again.";
 
 /** `publish` kind=secret: seals here (text, or a text-shaped file in envelope v1); BrewPage stores only ciphertext and a key check. */
 export async function publishSecret(ctx: CompactContext, args: SecretArgs): Promise<ToolAnswer> {
@@ -189,16 +188,11 @@ export async function publishSecret(ctx: CompactContext, args: SecretArgs): Prom
   const { title, note, tags, ttl, maxViews } = args;
   const fields = { ciphertext: secret.ciphertext, iv: secret.iv, ttl, maxViews, title, note, tags, keyCheck: secret.keyCheck };
   const token = ctx.authority === "unsigned" ? ctx.ownerToken(args.ownerToken).token : undefined;
-  let answer: ApiAnswer;
-  try {
-    answer = ctx.authority === "account"
-      ? await ctx.bridge("publish", { kind: "secret", secretKind: secret.kind, ...fields })
-      : await ctx.api("POST", ctx.apiPath("secrets"), { ...fields, kind: secret.kind }, token ? { "X-Owner-Token": token } : {});
-  } catch (error) {
-    if (isClientAbort(error)) throw error;
-    return ctx.text(UNCONFIRMED, true);
-  }
-  if (bridgeOutcomeUnknown(answer) || answer.status >= 500 && answer.status !== 503) return ctx.text(UNCONFIRMED, true);
+  const answer = await sendWrite(() => ctx.authority === "account"
+    ? ctx.bridge("publish", { kind: "secret", secretKind: secret.kind, ...fields })
+    : ctx.api("POST", ctx.apiPath("secrets"), { ...fields, kind: secret.kind }, token ? { "X-Owner-Token": token } : {}),
+  ({ data }) => typeof record(data).id === "string");
+  if (!answer) return writeUnknown(ctx, UNCONFIRMED);
   if (!answer.ok) return ctx.text(`Failed to create secret: ${apiError(answer)}`, true);
   const data = record(answer.data);
   const origin = new URL(ctx.publicOrigin).origin;
@@ -210,7 +204,7 @@ export async function publishSecret(ctx: CompactContext, args: SecretArgs): Prom
   const issuedToken = ctx.authority === "unsigned" && typeof data.ownerToken === "string" && data.ownerToken.length > 0 ? data.ownerToken : undefined;
   if (!address || !ref || !manageUrl || (ctx.authority === "account" ? data.address !== address : !issuedToken)
     || typeof data.expiresAt !== "string" || typeof data.maxViews !== "number" || data[ctx.authority === "account" ? "secretKind" : "kind"] !== secret.kind) {
-    return ctx.text(INVALID, true);
+    return writeUnknown(ctx, UNCONFIRMED);
   }
   const link = `${address}#${secret.key}`;
   const notices = (Array.isArray(data.notices) ? data.notices.map(record) : [])
@@ -248,8 +242,8 @@ export async function publishSecret(ctx: CompactContext, args: SecretArgs): Prom
 }
 
 /** One owner item (`SecretItem`) or a refusal text. */
-export function secretItemAnswer(ctx: CompactContext, operation: string, answer: ApiAnswer): ToolAnswer {
-  if (bridgeOutcomeUnknown(answer)) return ctx.text(`BrewPage did not confirm the request to ${operation}. Read the secret before deciding whether to repeat it.`, true);
+export function secretItemAnswer(ctx: CompactContext, operation: string, answer: ApiAnswer | undefined): ToolAnswer {
+  if (!answer) return writeUnknown(ctx, `BrewPage did not confirm the request to ${operation}. Read the secret with read_publication before deciding whether to repeat it.`);
   if (!answer.ok) return ctx.text(`Failed to ${operation}: ${apiError(answer)}`, true);
   const item = record(answer.data);
   if (typeof item.ref !== "string" || !SECRET_REF.test(item.ref)) return ctx.text(`BrewPage returned an invalid answer to ${operation}.`, true);

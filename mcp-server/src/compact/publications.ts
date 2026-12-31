@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { PUBLICATION_SEGMENTS as SEGMENTS, validatedAccountManagementUrl } from "./account-url.js";
-import { bridgeOutcomeUnknown } from "./auth.js";
-import { isClientAbort, sourceRefusal, SourceStatus, SourceTooLarge, SourceTooSlow, type ApiAnswer, type BridgeInputs, type CompactContext, type PublicationKind, type Refusal, type Target } from "./context.js";
+import { noContent, publicationConfirmed, sendWrite, isClientAbort, sourceRefusal, SourceStatus, SourceTooLarge, SourceTooSlow, type ApiAnswer, type BridgeInputs, type CompactContext, type PublicationKind, type Refusal, type Target } from "./context.js";
 import { fixableMiss, LAMBDA_NOTE, notDone, noticeInTools, READ_NOTE, RECEIPT_NOTE, said, SAVE_ISSUED, TITLES_NOTE } from "./guidance.js";
 import { checkHtmlTitle, normalizeTitle } from "./html-title.js";
 import { publishSecret, secretItemAnswer, secretListPath, selectSecret, SECRET_MAX_VIEWS, SECRET_NOTE_MAX, SECRET_TTLS } from "./secret.js";
@@ -9,7 +8,7 @@ import { bridgeFile, siteFiles, type SiteFile } from "./site-files.js";
 import { KV_NAMESPACE_NEEDED, ttlAlias } from "./target-tolerance.js";
 import { ID_OR_REF_TEXT, linkConflict, linkKindConflict, NAMESPACE_TEXT, OWNER_PROOF_NEEDED, ownerLink, PASSWORD_ASK, READ_MISS, readerLink, readMiss, resolveLink, statusReason, TARGET_NEXT, unprovedLink,
   type ResolvedLink } from "./links.js";
-import { LINK_NAME_KINDS, linkNameNeedsProfile, openLists } from "./settings-domains.js";
+import { attachCreated, LINK_NAME_KINDS, linkNameNeedsProfile, openLists } from "./settings-domains.js";
 
 const NAMESPACES = /^[a-z0-9-]{1,32}$/;
 /** Fields `publish` takes with kind=secret; `url` only to refuse it by name. */
@@ -290,6 +289,7 @@ function record(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
 
+const UNKNOWN_NEXT = "read_publication shows this publication, list_publications your own ones; if neither can tell, ask the user before repeating the call.";
 const BUSY_NEXT = "temporary: repeat the same call once after a short wait; if it fails again, tell the user.";
 
 function failure(ctx: CompactContext, operation: string, answer: ApiAnswer, proof: Record<string, string> = {}) {
@@ -303,7 +303,8 @@ function failure(ctx: CompactContext, operation: string, answer: ApiAnswer, proo
   const redacted = JSON.stringify({ code: hideProof(details.code), message: hideProof(details.message), createUrl: hideProof(details.createUrl),
     ...(busy ? { retryable: true } : {}) });
   const text = [`Failed to ${operation} (${answer.status})${redacted === "{}" ? "." : ` ${redacted}`}`,
-    ...(retryAfter ? [`Retry-After: ${retryAfter}`] : []), ...(busy ? [`Next: ${BUSY_NEXT}`] : [])].join("\n");
+    ...(retryAfter ? [`Retry-After: ${retryAfter}`] : []), ...(busy ? [`Next: ${BUSY_NEXT}`] : []),
+    ...(details.code === "WRITE_OUTCOME_UNKNOWN" ? [`Next: ${UNKNOWN_NEXT}`] : [])].join("\n");
   return answer.status === 404 && !fixableMiss(details) ? notDone(text, "not_found", `${READ_MISS.why} ${READ_MISS.next}`) : ctx.text(text, true);
 }
 
@@ -315,7 +316,7 @@ const RECEIPT_FIELDS = [
   "namespace", "id", "title", "format", "filename", "contentType", "entryFile", "fileCount", "totalSizeBytes", "sizeBytes", "key",
   "shortUrl", "expiresAt", "updatedAt", "listed", "listable", "visibilityNotice", "routingCohort", "deliveryMode", "requestedDeliveryMode",
   "effectiveDeliveryMode", "deliveryModeMatched", "deliveryModeReason", "deliveryNotice", "hostingVersion", "modeLocked", "access",
-  "state", "stateUsage", "stateApplied", "domain", "customDomain", "customDomains", "domainFailure", "contentDropped", "tags", "updated",
+  "state", "stateUsage", "stateApplied", "domain", "customDomain", "customDomains", "contentDropped", "tags", "updated",
   "linkName",
 ] as const;
 const PAGE_DATA_BLOCKERS = new Set(["state-unavailable", "state-needs-html", "state-needs-subdomain"]);
@@ -353,7 +354,7 @@ function lambdaLine(ctx: CompactContext, sent: string | null, codes: string[], f
 }
 
 function receipt(ctx: CompactContext, operation: Operation, kind: PublicationKind, answer: ApiAnswer, proof: Record<string, string>,
-  state?: MaterialFields["state"], domain?: string, linkName?: string, fromEnv = false, lambda?: MaterialFields["lambda"], given?: GivenTitle) {
+  state?: MaterialFields["state"], domainLines: string[] = [], linkName?: string, fromEnv = false, lambda?: MaterialFields["lambda"], given?: GivenTitle) {
   if (!answer.ok) return failure(ctx, operation, answer, proof);
   const data = record(answer.data);
   const link = data.link ?? data.url;
@@ -376,8 +377,6 @@ function receipt(ctx: CompactContext, operation: Operation, kind: PublicationKin
   const lead = operation === "update" || provenOwner && data.updated === true ? "Updated" : existing ? "Existing publication returned" : "Published";
   const { ownerToken, manageUrl, managementLink } = data;
   const publicInfo = Object.fromEntries(RECEIPT_FIELDS.filter((field) => field in data).map((field) => [field, data[field]]));
-  const domainFailure = record(data.domainFailure);
-  if (typeof domainFailure.message === "string") publicInfo.domainFailure = { ...domainFailure, message: noticeInTools(domainFailure.message, "compact") };
   const result = code === undefined && action === undefined ? undefined : { code, action, reason, isOwner };
   const alerts = notices.filter(({ code }) => code === "credential-published");
   const pageDataRequested = isOwner && state !== undefined && (operation === "update" || state !== null);
@@ -394,6 +393,8 @@ function receipt(ctx: CompactContext, operation: Operation, kind: PublicationKin
   alerts.forEach(({ message }) => both(`SECURITY ALERT (credential-published): ${message} Remove the exposed credential and reset it.`));
   out.say(`${lead}: ${actualKind} ${data.namespace}/${data.id}`);
   out.say(`URL: ${link}`);
+  // Before the JSON copy: a warning about a hostname in use comes first.
+  domainLines.forEach(both);
   out.say(RECEIPT_NOTE.text, RECEIPT_NOTE.guide);
   out.say(JSON.stringify(structuredContent));
   // A merge into another owner's publication created nothing; the account receipt also says it by `contentDropped`.
@@ -413,7 +414,6 @@ function receipt(ctx: CompactContext, operation: Operation, kind: PublicationKin
   if (isOwner && (typeof lambda === "string" || lambda === null && operation === "update")) {
     both(lambdaLine(ctx, lambda, reportedNotices.map(({ code }) => String(code)), fromEnv));
   }
-  if (domain !== undefined && !data.customDomain) both(`Custom domain not attached. The publication is available at its BrewPage link.`);
   if (linkName !== undefined) linkNameLines(data, reportedNotices, fromEnv).forEach(both);
   // Hosts may show the model only structuredContent, so issued private values go there too.
   const issued: { ownerToken?: string; manageUrl?: string } = {};
@@ -443,19 +443,13 @@ async function responseRecord(response: Response): Promise<ApiAnswer> {
   return { ok: response.ok, status: response.status, data: await response.json().catch(() => null), headers: response.headers };
 }
 
-function writeOutcomeUnknown(): ApiAnswer {
+export function writeOutcomeUnknown(): ApiAnswer {
   return { ok: false, status: 502, headers: new Headers(), data: { code: "WRITE_OUTCOME_UNKNOWN",
     message: "Check the current publication or owner listing before retrying. BrewPage did not return a write receipt." } };
 }
 
-async function attemptWrite(send: () => Promise<ApiAnswer>): Promise<ApiAnswer> {
-  try {
-    const answer = await send();
-    return bridgeOutcomeUnknown(answer) ? writeOutcomeUnknown() : answer;
-  } catch (error) {
-    if (isClientAbort(error)) throw error;
-    return writeOutcomeUnknown();
-  }
+async function attemptWrite(send: () => Promise<ApiAnswer>, confirmed = publicationConfirmed): Promise<ApiAnswer> {
+  return await sendWrite(send, confirmed) ?? writeOutcomeUnknown();
 }
 
 const DIRECT_FILE = /\.(?:pdf|docx?|xlsx?|pptx?|od[tsp]|epub|csv|json|txt|md|png|jpe?g|gif|webp|avif|svg|mp[34]|webm|wav|zip|gz|7z)$/i;
@@ -575,7 +569,7 @@ export function registerPublications(ctx: CompactContext): void {
       ownerToken,
       requireAccount: z.boolean().optional().describe("True requires an authorized BrewPage account before publishing"),
       deliveryMode: z.enum(["path", "subdomain"]).optional(),
-      domain: z.string().min(1).optional().describe("Hostname on HTML-format pages or sites, with the required owning profile"),
+      domain: z.string().min(1).optional().describe("Hostname on HTML-format pages or sites, with the required owning profile. It is attached after the publish; one that shows another publication stays there"),
       linkName: z.string().min(1).optional().describe("Readable name for the public link of a page, site or file, with the required owning profile: " +
         "6-20 of a-z, 0-9 and hyphens, with a letter"),
       template: z.string().min(1).optional().describe("Template slug for an HTML copy"),
@@ -621,14 +615,14 @@ export function registerPublications(ctx: CompactContext): void {
       return ctx.refuse("publish", { why: "`requireAccount` needs the account connection without an explicit owner token.", next: "Connect BrewPage in this client and pass requireAccount=true.",
         code: "require_account_unsigned" });
     }
-    const options = { namespace, ttlDays, password, deliveryMode, tags, state, domain, linkName, lambda };
+    const options = { namespace, ttlDays, password, deliveryMode, tags, state, linkName, lambda };
     const selectedToken = ctx.authority === "unsigned" ? ctx.ownerToken(ownerToken) : undefined;
     const token = selectedToken?.token;
     const proof: Record<string, string> = token ? { "X-Owner-Token": token } : {};
     const headers = { ...proof, ...(password ? { "X-Password": password } : {}), ...(deliveryMode ? { "X-Delivery-Mode": deliveryMode } : {}) };
     const path = ctx.apiPath(SEGMENTS[selectedKind]);
     const query: Query = ctx.authority === "account" ? [] : [
-      ["ns", ctx.resolveNamespace(namespace)], ["ttl", ttlDays], ["tags", tags?.length ? tags.join(",") : undefined], ["domain", domain],
+      ["ns", ctx.resolveNamespace(namespace)], ["ttl", ttlDays], ["tags", tags?.length ? tags.join(",") : undefined],
       ["linkName", linkName],
     ];
     let answer: ApiAnswer;
@@ -642,7 +636,9 @@ export function registerPublications(ctx: CompactContext): void {
       answer = await attemptWrite(() => ctx.authority === "account" ? ctx.bridge("publish", { ...bridgeMaterial(material), ...options })
         : writeMaterial(ctx, "POST", material, path, headers, state, query, lambda));
     }
-    return receipt(ctx, "publish", selectedKind, answer, headers, state, domain, linkName, selectedToken?.fromEnv ?? false, lambda, givenTitle(selectedKind, args));
+    const connected = domain !== undefined && answer.ok && publicationConfirmed(answer)
+      ? await attachCreated(ctx, selectedKind as "html" | "site", record(answer.data), domain, token) : undefined;
+    return receipt(ctx, "publish", selectedKind, connected ? { ...answer, data: connected.data } : answer, headers, state, connected?.lines, linkName, selectedToken?.fromEnv ?? false, lambda, givenTitle(selectedKind, args));
   });
 
   ctx.register("list_publications", {
@@ -994,9 +990,8 @@ function registerUpdates(ctx: CompactContext): void {
       if (args.key !== undefined) return ctx.refuse("delete secret", { why: "`key` is only available for a KV target.", next: "Send the secret target alone." });
       const answer = await attemptWrite(() => ctx.authority === "account" && !secret.headers["X-Manage-Key"]
         ? ctx.bridge("delete_publication", { kind: "secret", id: secret.ref })
-        : ctx.api("DELETE", ctx.apiPath("secrets", "owner", secret.ref), undefined, secret.headers));
+        : ctx.api("DELETE", ctx.apiPath("secrets", "owner", secret.ref), undefined, secret.headers), noContent);
       if (!answer.ok) return failure(ctx, "delete secret", answer, secret.headers);
-      if (answer.status !== 204) return failure(ctx, "delete secret", writeOutcomeUnknown(), secret.headers);
       return { ...ctx.text(`Deleted secret ${secret.ref}: its link no longer opens and its record left your list.`),
         structuredContent: { kind: "secret", ref: secret.ref, deleted: true } };
     }
@@ -1017,9 +1012,8 @@ function registerUpdates(ctx: CompactContext): void {
     const key = args.key ?? linkKey;
     const path = ctx.apiPath(SEGMENTS[kind], namespace, id, ...(key === undefined ? [] : [key]));
     const answer = await attemptWrite(() => ctx.authority === "account" ? ctx.bridge("delete_publication", { ...target, key })
-      : ctx.api("DELETE", path, undefined, headers));
+      : ctx.api("DELETE", path, undefined, headers), noContent);
     if (!answer.ok) return failure(ctx, "delete publication", answer, headers);
-    if (ctx.authority === "account" && answer.status !== 204) return failure(ctx, "delete publication", writeOutcomeUnknown());
     const at = located(target, answer.headers);
     return { ...ctx.text(`Deleted ${kind} ${at.namespace}/${at.id}${key === undefined ? "" : ` key ${JSON.stringify(key)}`}.`),
       structuredContent: { ...at, key, deleted: true } };

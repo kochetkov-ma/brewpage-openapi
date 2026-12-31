@@ -66,18 +66,15 @@ const DOMAIN_ITEM = {
   hostname: "www.example.com", displayHostname: "www.example.com", apex: false, status: "pending_dns", suspended: false, problem: "TXT_MISSING",
   records: DOMAIN_RECORDS, serving: false, attachedTo: { type: "html", namespace: "public", id: "aBcDeFgHiJ", link: NEW_RESPONSE.link },
   provider: "cloudflare", createdAt: "2026-11-10T00:00:00Z",
+  nextStep: "Add the record below. Then call POST /api/publications/html/public/aBcDeFgHiJ/domain/check once and read GET /api/publications/html/public/aBcDeFgHiJ/domain until status is active.",
 };
+const DOMAIN_STEP = "Next: Add the record below. Then call check_domain once and read list_domains until status is active.";
 const DOMAIN_READ_STATUS = "read the status with list_domains (same type, namespace and id, or hostname)";
-const DOMAIN_NEXT_CREATE = "Next: give the user exactly these DNS records to create at their DNS provider (`host` is the name DNS panels ask for). " +
-  "MX/mail records stay, but when the root domain itself is connected, an MX record that points to it first moves to another name with the old address, or mail stops; an A, AAAA or CNAME record at the same name is replaced. When the user says the records exist, call check_domain once, then " +
-  `${DOMAIN_READ_STATUS} until it is active: BrewPage checks on its own (first full check about 15 minutes after adding), ` +
-  "usually live within 30 minutes, HTTPS is automatic. Call check_domain again only after a DNS change.";
-const DOMAIN_PROVIDER_TEXT = "Any registrar or DNS host works; if the user is buying a domain, Cloudflare and Porkbun are the quickest to set up.";
 const DOMAIN_SUSPENDED_TEXT = "BrewPage suspended this custom domain: the user writes to info@brewpage.app; repeating a call does not help.";
 const DOMAIN_PENDING_LINES = [
-  "Domain: www.example.com", "Status: pending_dns", `Problem: TXT_MISSING (${DOMAIN_PROBLEMS.TXT_MISSING})`, "Serving: false",
+  "Domain: www.example.com", "Status: pending_dns", "Problem: TXT_MISSING", "Serving: false",
   `Shows: html public/aBcDeFgHiJ · ${NEW_RESPONSE.link}`, "DNS provider: cloudflare", "DNS records (records[], verbatim):",
-  ...DOMAIN_RECORDS.map((record) => `  ${JSON.stringify(record)}`), 'Cloudflare: Proxy status "DNS only" on the CNAME or A record.', DOMAIN_NEXT_CREATE,
+  ...DOMAIN_RECORDS.map((record) => `  ${JSON.stringify(record)}`), DOMAIN_STEP,
 ];
 const DOMAIN_ACTIVE_ITEM = { hostname: "www.example.com", displayHostname: "www.example.com", apex: false, status: "active", suspended: false,
   records: DOMAIN_RECORDS.map((record) => ({ ...record, state: "ok" })), serving: true, url: "https://www.example.com/",
@@ -86,7 +83,6 @@ const DOMAIN_ACTIVE_LINES = [
   "Domain: www.example.com", "Status: active", "Serving: true", "Domain URL: https://www.example.com/",
   `Shows: html public/aBcDeFgHiJ · ${NEW_RESPONSE.link}`, "DNS records (records[], verbatim):",
   ...DOMAIN_ACTIVE_ITEM.records.map((record) => `  ${JSON.stringify(record)}`),
-  "Live: the custom domain shows the publication over HTTPS. The BrewPage link keeps working.",
 ];
 const DOMAIN_APEX_RECORDS = [
   { type: "TXT", name: "_brewpage.example.com", host: "_brewpage", value: "bp-verify=fixture456", state: "ok" },
@@ -103,35 +99,40 @@ const DOMAIN_APEX_LINES = [
   "Earlier domain old.example.com stays in the profile, not attached.",
   "Checked: 2026-11-10T00:01:00Z", "Next automatic check: 2026-11-10T00:06:00Z", "DNS records (records[], verbatim):",
   ...DOMAIN_APEX_RECORDS.map((record) => `  ${JSON.stringify(record)}`),
-  'A row with "optional":true is an alternative to the A record: one of the two is enough.',
-  `Next: DNS records are found and HTTPS is being issued. To follow it, ${DOMAIN_READ_STATUS} until it is active; call check_domain again only if the Problem line says so or DNS changed.`,
 ];
 const DOMAIN_LOST_ITEM = { ...DOMAIN_ACTIVE_ITEM, status: "lost", problem: "NOT_ELIGIBLE_PASSWORD", provider: "porkbun", graceEndsAt: "2026-11-13T00:00:00Z" };
 const DOMAIN_LOST_LINES = [
   "Domain: www.example.com", "Status: lost",
-  "Problem: NOT_ELIGIBLE_PASSWORD (the publication cannot take a custom domain now: remove the password (set_publication with `password: null`, or the user removes it on the management link))",
+  "Problem: NOT_ELIGIBLE_PASSWORD",
   "Serving: true", "Domain URL: https://www.example.com/", `Shows: html public/aBcDeFgHiJ · ${NEW_RESPONSE.link}`, "DNS provider: porkbun",
   "Served until (graceEndsAt): 2026-11-13T00:00:00Z", "DNS records (records[], verbatim):",
   ...DOMAIN_LOST_ITEM.records.map((record) => `  ${JSON.stringify(record)}`),
-  "Next: DNS records broke after going live. Ask the user to restore exactly these DNS records at their DNS provider, then call check_domain once.",
 ];
 const DOMAIN_NEW_ITEM = { hostname: "new.example.org", displayHostname: "new.example.org", apex: false, status: "pending_dns", suspended: false,
   problem: "DOMAIN_NOT_REGISTERED", records: DOMAIN_RECORDS, serving: false, createdAt: "2026-11-10T00:00:00Z" };
 const DOMAIN_NEW_LINES = [
   "Domain: new.example.org", "Status: pending_dns",
-  `Problem: DOMAIN_NOT_REGISTERED (${DOMAIN_PROBLEMS.DOMAIN_NOT_REGISTERED})`,
+  "Problem: DOMAIN_NOT_REGISTERED",
   "Serving: false", "Shows: no publication yet", "DNS records (records[], verbatim):",
-  ...DOMAIN_RECORDS.map((record) => `  ${JSON.stringify(record)}`), DOMAIN_PROVIDER_TEXT,
-  `${DOMAIN_NEXT_CREATE} At Cloudflare set Proxy status to DNS only.`,
+  ...DOMAIN_RECORDS.map((record) => `  ${JSON.stringify(record)}`),
 ];
 const DOMAIN_SUSPENDED_ITEM = { ...DOMAIN_NEW_ITEM, status: "active", suspended: true, problem: "QUEUE_FULL" };
 const DOMAIN_SUSPENDED_LINES = [
-  "Domain: new.example.org", "Status: active", `Problem: QUEUE_FULL (${DOMAIN_PROBLEMS.QUEUE_FULL})`,
+  "Domain: new.example.org", "Status: active", "Problem: QUEUE_FULL",
   "Serving: false", "suspended: true", "Shows: no publication yet", "DNS records (records[], verbatim):",
-  ...DOMAIN_RECORDS.map((record) => `  ${JSON.stringify(record)}`), DOMAIN_SUSPENDED_TEXT,
+  ...DOMAIN_RECORDS.map((record) => `  ${JSON.stringify(record)}`),
 ];
+/** Answers of a BrewPage with `hint`: one record left, and a hostname in use with a second way. */
+const DOMAIN_ONE_LEFT_ITEM = { ...DOMAIN_ITEM, provider: undefined, hint: { code: "ONE_LEFT", action: "check", text: "We found your TXT record. Add the CNAME below.", parts: [], records: ["CNAME"], mail: false } };
+const DOMAIN_USED_ITEM = { ...DOMAIN_ONE_LEFT_ITEM, problem: "ROUTING_WRONG", nextStep: "To connect another hostname call PUT /api/publications/html/public/aBcDeFgHiJ/domain with {\"hostname\":\"x\"}. " +
+  "To remove this one instead call DELETE /api/publications/html/public/aBcDeFgHiJ/domain. Only if the user accepts losing the current site at this address, add CNAME.",
+  hint: { code: "ADDRESS_USED", action: "change", text: "This address is already in use.", parts: [], records: ["CNAME"], way: { label: "Use it anyway", text: "The current site stops." }, mail: false, alternative: { hostname: "page.example.com" } } };
+const DOMAIN_WAIT_ITEM = { ...DOMAIN_ONE_LEFT_ITEM, status: "verifying", problem: "CERT_PENDING", nextStep: "DNS is verified. Add no records now. Read GET /api/domains/www.example.com again after nextCheckAt.",
+  hint: { code: "HTTPS_SETUP", action: "wait", text: "DNS is verified.", parts: [], records: [], mail: false } };
+const CNAME_LINE = `  ${JSON.stringify(DOMAIN_RECORDS[1])}`;
+const DOMAIN_SHOWS = ["Serving: false", `Shows: html public/aBcDeFgHiJ · ${NEW_RESPONSE.link}`];
 const DOMAIN_PUBLICATION = { type: "html", namespace: "public", id: "aBcDeFgHiJ" };
-const DOMAIN_REMOVED_TAIL = " · slot free · BrewPage link unchanged\nIts DNS records can be deleted at the DNS provider.";
+const DOMAIN_REMOVED_TAIL = " · BrewPage link unchanged";
 
 interface RequestSnapshot { method: string; url: string; headers: IncomingHttpHeaders; body: string }
 /** Per-request answer of the fake API: `count` is the 1-based request number. */
@@ -592,18 +593,19 @@ for (const { tool, type, version } of [
 for (const error of [
   { status: 403, code: "OWNER_AUTHORIZATION_FAILED" },
   { status: 400, code: "INVALID_HOSTING_VERSION" },
-  { status: 503, code: "HOSTING_CREATION_PAUSED" },
+  { status: 503, code: "HOSTING_CREATION_PAUSED", error: "Service Unavailable", message: "Hosting changes are paused.", timestamp: "2027-01-01T00:00:00Z" },
 ]) {
   test(`update_hosting preserves ${error.status} ${error.code} without retry`, { timeout: 10_000 }, async (t) => {
     // GIVEN rejected server hosting mutation.
     const f = await fixture(t);
-    f.respond(error.status, { code: error.code });
+    const said = error.status === 503 ? error : { code: error.code };
+    f.respond(error.status, said);
     // WHEN owner requests a mode change.
     const result = await f.call("update_hosting", { type: "html", namespace: "public", id: "aBcDeFgHiJ", ownerToken: "fixture-owner", deliveryMode: "path", expectedVersion: 1 });
     // THEN status/code remain visible and the call is not retried.
     assert.equal(result.isError, true, "server failure becomes a tool error");
     const next = error.status === 403 ? "Next: Wrong owner token for this publication. Use ownerToken from create." : defaultNext(error.status);
-    assert.equal(result.content[0].text, noted("update_hosting", `Failed to update hosting (${error.status}): ${JSON.stringify({ code: error.code })}\n${next}`), "status, code and the next step are retained exactly");
+    assert.equal(result.content[0].text, noted("update_hosting", `Failed to update hosting (${error.status}): ${JSON.stringify(said)}\n${next}`), "status, code and the next step are retained exactly");
     assert.equal(f.requests.length, 1, "failed mutation is not retried");
   });
 }
@@ -819,7 +821,7 @@ for (const scenario of [
   });
 }
 
-const BUSY = { status: 503, error: "Service Unavailable" };
+const BUSY = { status: 503, error: "Service Unavailable", message: "Service Unavailable", timestamp: "2027-01-01T00:00:00Z" };
 for (const scenario of [
   { tool: "publish_html", args: () => ({ content: "<h1>Fixture</h1>" }), operation: "publish" },
   { tool: "publish_file", args: (base: string) => ({ url: `${base}/source-file` }), operation: "upload file" },
@@ -1042,10 +1044,10 @@ for (const scenario of [
     request: { method: "POST", url: "/api/owner-token/mint", body: '{"label":"ci","scope":"admin","expiresIn":"90d"}' },
     text: "MINTED · admin · expires 2027-01-22T00:00:00Z\n\n===================================\nNEW TOKEN (shown once): MintedToken0123456789abcdefABCDE\n===================================\n\nSave it now; it cannot be shown again. Never publish it." },
   { tool: "set_domain", args: { ...DOMAIN_PUBLICATION, hostname: "www.example.com" }, status: 201, response: DOMAIN_ITEM,
-    request: { method: "PUT", url: "/api/publications/html/public/aBcDeFgHiJ/domain", body: '{"hostname":"www.example.com"}' },
-    text: ["Custom domain added. It is not live until the DNS records below exist.", "", ...DOMAIN_PENDING_LINES].join("\n") },
-  { tool: "set_domain", args: { type: "site", namespace: "my-ns", id: "aBcDeFgHiJ", hostname: "bücher.example" }, status: 200, response: DOMAIN_APEX_ITEM,
-    request: { method: "PUT", url: "/api/publications/site/my-ns/aBcDeFgHiJ/domain", body: '{"hostname":"bücher.example"}' },
+    request: { method: "PUT", url: "/api/publications/html/public/aBcDeFgHiJ/domain", body: '{"hostname":"www.example.com","move":false}' },
+    text: ["Custom domain added. It is not live yet.", "", ...DOMAIN_PENDING_LINES].join("\n") },
+  { tool: "set_domain", args: { type: "site", namespace: "my-ns", id: "aBcDeFgHiJ", hostname: "bücher.example", move: true }, status: 200, response: DOMAIN_APEX_ITEM,
+    request: { method: "PUT", url: "/api/publications/site/my-ns/aBcDeFgHiJ/domain", body: '{"hostname":"bücher.example","move":true}' },
     text: ["Custom domain set: it was already in the profile (moved here or unchanged).", "", ...DOMAIN_APEX_LINES].join("\n") },
   { tool: "list_domains", args: {}, status: 200, response: { limit: 5, used: 2, items: [DOMAIN_ACTIVE_ITEM, DOMAIN_APEX_ITEM] },
     request: { method: "GET", url: "/api/domains", body: "" },
@@ -1059,6 +1061,17 @@ for (const scenario of [
   { tool: "list_domains", args: DOMAIN_PUBLICATION, status: 200, response: DOMAIN_LOST_ITEM,
     request: { method: "GET", url: "/api/publications/html/public/aBcDeFgHiJ/domain", body: "" },
     text: DOMAIN_LOST_LINES.join("\n") },
+  ...([
+    [DOMAIN_ONE_LEFT_ITEM, ["Status: pending_dns", "Problem: TXT_MISSING", ...DOMAIN_SHOWS, "For the user: We found your TXT record. Add the CNAME below.",
+      "DNS records to add now, verbatim:", CNAME_LINE, DOMAIN_STEP]],
+    [DOMAIN_USED_ITEM, ["For the user, about www.example.com: Connecting this address to BrewPage could take the current site offline.",
+      "Another hostname, an unchecked example: page.example.com. Offer another hostname first.",
+      `Its DNS records are held back: once the user accepts that, list_domains ${JSON.stringify({ ...DOMAIN_PUBLICATION, hostname: "www.example.com", acceptInUse: true })} returns them.`,
+      "Status: pending_dns", "Problem: ROUTING_WRONG", ...DOMAIN_SHOWS]],
+    [DOMAIN_WAIT_ITEM, ["Status: verifying", "Problem: CERT_PENDING", ...DOMAIN_SHOWS, "For the user: DNS is verified.", "DNS records to add now: none",
+      "Next: DNS is verified. Add no records now. Read list_domains again after nextCheckAt."]],
+  ] as const).map(([response, lines]) => ({ tool: "list_domains", args: DOMAIN_PUBLICATION, status: 200, response,
+    request: { method: "GET", url: "/api/publications/html/public/aBcDeFgHiJ/domain", body: "" }, text: ["Domain: www.example.com", ...lines].join("\n") })),
   { tool: "list_domains", args: { hostname: "new.example.org", namespace: "", id: "" }, status: 200, response: DOMAIN_NEW_ITEM,
     request: { method: "GET", url: "/api/domains/new.example.org", body: "" },
     text: DOMAIN_NEW_LINES.join("\n") },
@@ -1095,7 +1108,7 @@ for (const scenario of [
     text: ["LISTED: true · link unchanged", "PASSWORD: removed · listed: true · link unchanged", "EXPIRES: 2027-02-13T00:00:00Z · link unchanged",
       "Updated successfully!", "", `URL: ${NEW_RESPONSE.link}`, "Namespace: public", "ID: aBcDeFgHiJ", "Expires: 2027-02-13T00:00:00Z"].join("\n") },
   { label: "the first failure stops the rest", failAt: 2, isError: true, calls: ["POST visibility", "POST password"],
-    text: ['Failed to set password (409): {"code":"NOT_ELIGIBLE"}', defaultNext(409), "Changed before it:", "LISTED: true · link unchanged",
+    text: ['Failed to set password (409): {"code":"NOT_ELIGIBLE"}', "Next: The changes listed below are saved; only the rest can be requested: password, extend, deliveryMode.", "Changed before it:", "LISTED: true · link unchanged",
       "Not attempted: extend, deliveryMode"].join("\n") },
 ]) {
   test(`set_publication with several settings: ${scenario.label}`, { timeout: 10_000 }, async (t) => {
@@ -1469,7 +1482,7 @@ const DOMAIN_NEEDS_ACCOUNT = { status: 403, error: "Forbidden", code: "DOMAIN_NE
 const NEEDS_PROFILE_HEAD = "The owner token is in no BrewPage profile. Give the user the owner token (it is theirs";
 const NEEDS_PROFILE_STEP = ') and ask them to sign in at https://account.brewpage.app/tokens (free), press "Add existing token" and paste it; then ';
 const NEEDS_PROFILE_TAIL = ". With an admin profile token bind_token adds it instead.";
-const DOMAIN_CODE = (status: number, code: string, extra: Record<string, unknown> = {}) => ({ status, error: "Refused", message: "Fixture refusal.", code, ...extra });
+const DOMAIN_CODE = (status: number, code: string, extra: Record<string, unknown> = {}) => ({ status, error: "Refused", message: "Fixture refusal.", timestamp: "2027-01-01T00:00:00Z", code, ...extra });
 const DOMAIN_TOO_SOON = { status: 429, error: "Too Many Requests", message: "Checked a moment ago. Try again in 30 seconds.", code: "DOMAIN_CHECK_TOO_SOON", retryAfterSeconds: 30 };
 const DOMAIN_NOT_ELIGIBLE = { status: 409, error: "Conflict", code: "NOT_ELIGIBLE", reason: "PASSWORD",
   message: "Custom domain not set: not available with a password. Remove the password to use a custom domain." };
@@ -1483,7 +1496,7 @@ const DOMAIN_BY_HOSTNAME = { hostname: "www.example.com", ownerToken: "fixture-o
 const SET_REFUSAL = { tool: "set_domain", args: DOMAIN_SET_ARGS, headers: NO_HEADERS };
 const DOMAIN_REFUSALS: DomainRefusal[] = [
   { ...SET_REFUSAL, response: DOMAIN_LIMIT, prefix: "Failed to set domain (409): ",
-    tail: "\nThe profile uses 5 of 5 custom domains: remove_domain frees one; a hostname already in the profile moves here with set_domain." },
+    tail: "\nThe profile uses 5 of 5 custom domains: remove_domain frees one; a hostname already in the profile can move here: set_domain, after the user agrees." },
   { ...SET_REFUSAL, response: DOMAIN_NEEDS_ACCOUNT, prefix: "Failed to set domain (403): ",
     tail: `\n${NEEDS_PROFILE_HEAD}${NEEDS_PROFILE_STEP}repeat this call${NEEDS_PROFILE_TAIL}` },
   { tool: "check_domain", args: DOMAIN_PUBLICATION, headers: NO_HEADERS, env: { BREWPAGE_OWNER_TOKEN: ENV_TOKEN }, response: DOMAIN_NEEDS_ACCOUNT,
@@ -1491,7 +1504,7 @@ const DOMAIN_REFUSALS: DomainRefusal[] = [
     tail: `\n${NEEDS_PROFILE_HEAD}; it is the BREWPAGE_OWNER_TOKEN value in this server's settings${NEEDS_PROFILE_STEP}repeat this call${NEEDS_PROFILE_TAIL}` },
   { ...SET_REFUSAL, response: RATE_LIMITED, headers: { "Retry-After": "60" }, prefix: "Failed to set domain (429): ", tail: " Retry-After: 60." },
   { ...SET_REFUSAL, response: DOMAIN_NOT_ELIGIBLE, prefix: "Failed to set domain (409): ",
-    tail: "\nThis publication cannot take a custom domain: remove the password (set_publication with `password: null`, or the user removes it on the management link)." },
+    tail: "\nThis publication cannot take a custom domain: it has a password: connect a page or site without one." },
   { ...SET_REFUSAL, response: DOMAIN_CODE(409, "NOT_ELIGIBLE", { reason: "OWNERSHIP" }), prefix: "Failed to set domain (409): ",
     tail: "\nThis publication cannot take a custom domain: add its owner token to the profile " +
       '(bind_token with an admin profile token, or "Add existing token" at https://account.brewpage.app/tokens).' },
@@ -1512,8 +1525,9 @@ const DOMAIN_REFUSALS: DomainRefusal[] = [
   { ...SET_REFUSAL, response: DOMAIN_CODE(400, "DOMAIN_NOT_ALLOWED"), prefix: "Failed to set domain (400): ",
     tail: "\nbrewpage.app addresses and some domains cannot be used: ask the user for a domain they own." },
   { ...SET_REFUSAL, response: DOMAIN_CODE(400, "DOMAIN_NOT_REGISTERED"), prefix: "Failed to set domain (400): ",
-    tail: "\nThe domain is not registered yet: ask the user to buy it from a domain registrar first (BrewPage does not sell domains), " +
-      "or check its spelling; then repeat this call." },
+    tail: "\nTell the user what the message says and check the spelling of the hostname; then repeat this call." },
+  { ...SET_REFUSAL, response: DOMAIN_CODE(409, "DOMAIN_ATTACHED", { attachedTitle: "Trip notes" }), prefix: "", tail: "",
+    text: 'set domain: HTTP 409 · DOMAIN_ATTACHED\nNext: Nothing was changed. Ask the user whether to move the hostname here from "Trip notes"; only after a yes repeat the call with move:true.' },
   { ...SET_REFUSAL, response: DOMAIN_CODE(409, "DOMAIN_PROFILE_AMBIGUOUS"), prefix: "Failed to set domain (409): ",
     tail: "\nThe token is in several profiles: repeat with a profile token of the profile that should hold the custom domain (minted at https://account.brewpage.app/tokens)." },
   { ...SET_REFUSAL, response: DOMAIN_CODE(403, "OWNER_TOKEN_REVOKED"), prefix: "Failed to set domain (403): ",
@@ -1556,7 +1570,7 @@ for (const scenario of DOMAIN_REFUSALS) {
     // THEN the server answer is verbatim, followed by Retry-After and the hint for that code.
     // A 404 of a missing publication or domain is guided; every other refusal stays a tool error.
     assert.deepEqual(json({ isError: result.isError, done: result.structuredContent?.done, text: result.content[0].text, requests: f.requests.length }),
-      { ...((scenario as { outcome?: object }).outcome ?? { isError: true }), text: `${scenario.prefix}${JSON.stringify(scenario.response)}${scenario.tail}`, requests: 1 },
+      { ...((scenario as { outcome?: object }).outcome ?? { isError: true }), text: (scenario as { text?: string }).text ?? `${scenario.prefix}${JSON.stringify(scenario.response)}${scenario.tail}`, requests: 1 },
       "domain refusal mapping is exact");
   });
 }
@@ -1584,65 +1598,42 @@ for (const scenario of [
 }
 
 const DOMAIN_NOT_SET = "CUSTOM DOMAIN: www.example.com was not set; the publication is live at its BrewPage link.";
-const NEEDS_ACCOUNT_NOTICE = { code: "domain-needs-account",
-  message: "Custom domain not set: custom domains need a free BrewPage profile: sign in at https://account.brewpage.app/tokens, press Add existing token " +
-    "and paste this owner token, then set the domain with PUT /api/publications/html/public/aBcDeFgHiJ/domain." };
-const LIMIT_NOTICE = { code: "domain-limit-reached", message: "Custom domain not set: this profile already uses all 5 custom domains. Remove or move one." };
-const AMBIGUOUS_NOTICE = { code: "domain-profile-ambiguous",
-  message: "Custom domain not set: this token is in several profiles. Set the domain with a profile token of the profile that should hold it." };
-const NOT_ELIGIBLE_NOTICE = { code: "domain-not-eligible", message: "Custom domain not set: not available with a password. Remove the password to use a custom domain." };
-const NOT_REGISTERED_NOTICE = { code: "domain-not-registered", message: "Custom domain not set: example.com isn't registered yet. " +
-  "Use a free option: a brewpage.app link name for a public page in your profile. Or buy the domain from a registrar first, " +
-  "then set it with PUT /api/publications/html/public/aBcDeFgHiJ/domain. Just bought it? Try again in a few minutes." };
-const NOT_REGISTERED_NEXT = "The domain is not registered yet: ask the user to buy it from a domain registrar first (BrewPage does not sell domains), " +
-  "or check its spelling;";
-const RESTRICTED_NOTICE = { code: "domain-account-restricted", message: "Custom domain not set: this profile cannot add domains now." };
-const UNAVAILABLE_NOTICE = { code: "domain-unavailable", message: "Custom domain not set: try again later with PUT /api/publications/html/public/aBcDeFgHiJ/domain." };
-/** REST step of the notices above; the tool prints its own name for it. */
-const SET_DOMAIN_PATH = "PUT /api/publications/html/public/aBcDeFgHiJ/domain";
+const NOT_REGISTERED_NEXT = "Tell the user what the message says and check the spelling of the hostname;";
+const SET_NEXT = "call set_domain for this publication";
 const PUBLISH_DOMAIN_TOOLS = [
   { tool: "publish_html", args: { content: "<h1>Fixture</h1>" }, path: "/api/html" },
   { tool: "publish_site", args: { entryContent: "<h1>Fixture</h1>" }, path: "/api/sites" },
   { tool: "publish_html", args: { files: [{ path: "index.html", content: "<h1>Fixture</h1>" }] }, path: "/api/sites" },
 ];
 
+const refusedAttach = (code: string, next: string, extra: object = {}) => ({ label: code, status: 409, answer: { code, message: `Said ${code}.`, ...extra },
+  relayed: [DOMAIN_NOT_SET, ...(code === "DOMAIN_ATTACHED" ? [] : [`Notice (domain-not-set): Said ${code}.`]), `Next: ${next}`] });
 for (const scenario of PUBLISH_DOMAIN_TOOLS.flatMap((target) => [
-  { ...target, label: "returned customDomain", domain: "www.example.com", extra: { customDomain: DOMAIN_ITEM }, relayed: ["CUSTOM DOMAIN", ...DOMAIN_PENDING_LINES] },
-  { ...target, label: "domain-needs-account notice", domain: "www.example.com", extra: { notices: [NEEDS_ACCOUNT_NOTICE] },
-    relayed: [`Notice (${NEEDS_ACCOUNT_NOTICE.code}): ${NEEDS_ACCOUNT_NOTICE.message.replace(SET_DOMAIN_PATH, "set_domain")}`,
-      `${DOMAIN_NOT_SET} ${NEEDS_PROFILE_HEAD}${NEEDS_PROFILE_STEP}call set_domain for this publication${NEEDS_PROFILE_TAIL}`] },
-  { ...target, label: "domain-limit-reached notice", domain: "www.example.com", extra: { notices: [LIMIT_NOTICE] },
-    relayed: [`Notice (${LIMIT_NOTICE.code}): ${LIMIT_NOTICE.message}`,
-      `${DOMAIN_NOT_SET} Next: remove_domain frees one; a hostname already in the profile moves here with set_domain.`] },
-  { ...target, label: "domain-profile-ambiguous notice", domain: "www.example.com", extra: { notices: [AMBIGUOUS_NOTICE] },
-    relayed: [`Notice (${AMBIGUOUS_NOTICE.code}): ${AMBIGUOUS_NOTICE.message}`, `${DOMAIN_NOT_SET} The token is in several profiles: call set_domain ` +
-      "with a profile token of the profile that should hold the custom domain (minted at https://account.brewpage.app/tokens)."] },
-  { ...target, label: "domain-not-eligible notice", domain: "www.example.com", extra: { notices: [NOT_ELIGIBLE_NOTICE] },
-    relayed: [`Notice (${NOT_ELIGIBLE_NOTICE.code}): ${NOT_ELIGIBLE_NOTICE.message}`, `${DOMAIN_NOT_SET} The domain notice above says what to fix; then set_domain connects it.`] },
-  { ...target, label: "domain-not-registered notice", domain: "www.example.com", extra: { notices: [NOT_REGISTERED_NOTICE] },
-    relayed: [`Notice (${NOT_REGISTERED_NOTICE.code}): ${NOT_REGISTERED_NOTICE.message.replace(SET_DOMAIN_PATH, "set_domain")}`, `${DOMAIN_NOT_SET} ${NOT_REGISTERED_NEXT} then set_domain connects it.`] },
-  { ...target, label: "domain-account-restricted notice", domain: "www.example.com", extra: { notices: [RESTRICTED_NOTICE] },
-    relayed: [`Notice (${RESTRICTED_NOTICE.code}): ${RESTRICTED_NOTICE.message}`, `${DOMAIN_NOT_SET} The domain notice above says why.`] },
-  { ...target, label: "domain-unavailable notice", domain: "www.example.com", extra: { notices: [UNAVAILABLE_NOTICE] },
-    relayed: [`Notice (${UNAVAILABLE_NOTICE.code}): ${UNAVAILABLE_NOTICE.message.replace(SET_DOMAIN_PATH, "set_domain")}`, `${DOMAIN_NOT_SET} The domain notice above says why. set_domain connects it later.`] },
-  { ...target, label: "answer without domain fields", domain: "www.example.com", extra: {}, relayed: [`${DOMAIN_NOT_SET} set_domain connects it later.`] },
-  { ...target, label: "no domain argument", domain: undefined, extra: {}, relayed: [] },
-])) {
+  { label: "attached", status: 201, answer: { ...DOMAIN_ITEM, attachedTo: { ...DOMAIN_ITEM.attachedTo, type: target.path === "/api/html" ? "html" : "site" } },
+    relayed: ["CUSTOM DOMAIN", ...DOMAIN_PENDING_LINES.map((line) => target.path === "/api/html" ? line : line.replace("Shows: html", "Shows: site"))] },
+  refusedAttach("DOMAIN_ATTACHED", `The hostname stays where it is. Ask the user whether to move it here from "Trip notes"; only after a yes ${SET_NEXT} with move:true.`, { attachedTitle: "Trip notes" }),
+  refusedAttach("DOMAIN_NEEDS_ACCOUNT", `${NEEDS_PROFILE_HEAD}${NEEDS_PROFILE_STEP}${SET_NEXT}${NEEDS_PROFILE_TAIL}`),
+  refusedAttach("DOMAIN_PROFILE_AMBIGUOUS", `The token is in several profiles: ${SET_NEXT} with a profile token of the profile that should hold the custom domain (minted at https://account.brewpage.app/tokens).`),
+  refusedAttach("DOMAIN_NOT_REGISTERED", `${NOT_REGISTERED_NEXT} then ${SET_NEXT}.`),
+  refusedAttach("SOMETHING_NEW", "set_domain connects it later."),
+  { label: "no domain argument", status: 0, answer: {}, relayed: [] },
+].map((row) => ({ ...target, ...row })))) {
   test(`${scenario.tool} to ${scenario.path} domain argument: ${scenario.label}`, { timeout: 10_000 }, async (t) => {
-    // GIVEN a create answer with the scenario's domain fields.
+    // GIVEN a create that succeeds and the scenario's answer to the attach.
     const f = await fixture(t);
-    f.respond(201, { ...NEW_RESPONSE, ...scenario.extra });
+    const domain = scenario.status ? "www.example.com" : undefined;
+    f.routeWith(({ url }) => url.endsWith("/domain") ? { status: scenario.status, body: scenario.answer } : { status: 201, body: NEW_RESPONSE });
     // WHEN the publication is created with or without `domain`.
-    const result = await f.call(scenario.tool, { ...scenario.args, namespace: "public", ...(scenario.domain ? { domain: scenario.domain } : {}) });
-    // THEN `domain` travels only as a query parameter and the domain lines are exact.
-    const request = f.requests[0];
-    const url = new URL(request.url, f.baseUrl);
+    const result = await f.call(scenario.tool, { ...scenario.args, namespace: "public", ...(domain ? { domain } : {}) });
+    // THEN the create names no domain, a guarded attach follows and the domain lines are exact.
     const relayed = result.content[0].text.split("\n").filter((line) =>
-      /^(Notice \(domain-|CUSTOM DOMAIN|Domain:|Status:|Problem:|Serving:|Shows:|DNS provider|DNS records| {2}\{|Cloudflare:|Next:)/.test(line));
-    assert.deepEqual({ isError: result.isError, method: request.method, path: url.pathname, domain: url.searchParams.get("domain"),
-      inBody: request.body.includes("example.com"), relayed },
-    { isError: undefined, method: "POST", path: scenario.path, domain: scenario.domain ?? null, inBody: false, relayed: scenario.relayed },
-    "create request and custom-domain lines are exact");
+      /^(Notice \(domain-|CUSTOM DOMAIN|Domain:|Status:|Problem:|Serving:|Shows:|DNS provider|DNS records| {2}\{|Next:)/.test(line));
+    const type = scenario.path === "/api/html" ? "html" : "site";
+    const [create, ...later] = f.requests;
+    assert.deepEqual({ isError: result.isError, create: [create.method, create.url, create.body.includes("example.com")], later: later.map(({ method, url, body }) => [method, url, body]), relayed },
+      { isError: undefined, create: ["POST", `${scenario.path}?ns=public`, false], relayed: scenario.relayed,
+        later: domain ? [["PUT", `/api/publications/${type}/public/aBcDeFgHiJ/domain`, JSON.stringify({ hostname: domain, move: false })]] : [] },
+      "create, attach and custom-domain lines are exact");
   });
 }
 
@@ -1667,7 +1658,8 @@ const DOMAIN_CREATE_ARGUMENT = "Custom domain the user owns, a bare hostname";
 const DOMAIN_DESCRIPTIONS = {
   set_domain: "Connect a custom domain the user owns to an HTML page of format html or a site, without a password. " +
     "Needs a profile token, or an owner token added to a free BrewPage profile (up to 5 domains). " +
-    "Returns the DNS records for the user to create exactly as returned.",
+    "Returns what to tell the user and the DNS records to add, exactly as returned. " +
+    "For a hostname already in use: what would stop working and another hostname, with the records held back until the user accepts that.",
   list_domains: "Read custom domains without a DNS check: status, `problem`, DNS records. No address: every domain of the profile (admin profile token).",
   check_domain: "Run a DNS check of a custom domain now; one check after the DNS records exist is enough. " +
     "Status: pending_dns, verifying, active, lost. A repeat within seconds answers 429.",
@@ -1694,7 +1686,7 @@ test("custom-domain descriptions state who, what, the records step, one check an
     descriptions: DOMAIN_DESCRIPTIONS,
     hostnames: ["Bare hostname: www.example.com", DOMAIN_HOSTNAME_ARGUMENT, DOMAIN_HOSTNAME_ARGUMENT, DOMAIN_HOSTNAME_ARGUMENT],
     createArguments: [DOMAIN_CREATE_ARGUMENT],
-    listAddress: ["hostname", "id", "namespace", "ownerToken", "type"],
+    listAddress: ["acceptInUse", "hostname", "id", "namespace", "ownerToken", "type"],
     listRequired: [],
     statuses: ["pending_dns", "verifying", "active", "lost"],
     statusesNamed: ["pending_dns", "verifying", "active", "lost"],
@@ -1796,7 +1788,7 @@ for (const scenario of [
     route: answer(200, { items: [], next: null }), requests: [byToken("GET", `${STATE_PATH}/wall/_files?order=-createdAt&limit=20`)], text: "wall - 0 files - end" },
   { tool: "set_page_data", label: "one PUT per entry, falsy values included",
     args: { collection: "menu", docs: [{ key: "espresso", value: { price: 2 } }, { key: "count", value: 0 }, { key: "note", value: "" }] },
-    route: ((_request, count) => ({ status: 200, body: { key: "stored", id: `d${count}`, version: count } })) as Route,
+    route: ((_request, count) => ({ status: 200, body: { key: ["espresso", "count", "note"][count - 1], id: `d${count}`, version: count } })) as Route,
     requests: [byToken("PUT", `${STATE_PATH}/menu/espresso`, "{\"price\":2}"), byToken("PUT", `${STATE_PATH}/menu/count`, "0"), byToken("PUT", `${STATE_PATH}/menu/note`, "\"\"")],
     text: "Saved 3 entries in menu: espresso (v1), count (v2), note (v3)" },
   { tool: "configure_page_data", label: "a settings change as GET then PATCH of the merged settings", args: { state: { collections: { poll: { mode: "shared" } } } },
@@ -1879,6 +1871,32 @@ for (const scenario of [
   });
 }
 
+const OUTCOME_UNKNOWN = '{"code":"WRITE_OUTCOME_UNKNOWN","message":"Check the current publication or owner listing before retrying. BrewPage did not return a write receipt."}';
+const CREATE_NEXT = "Next: do not repeat the call: the publication may exist already. With an owner token, search_gallery with `mine: true` lists pages, sites and files; " +
+  "otherwise tell the user and publish again only if they agree.";
+const STATE_NEXT = "Next: read the page data with get_page_data before deciding whether to repeat the change.";
+for (const scenario of [
+  { tool: "publish_html", operation: "publish", args: { content: "<h1>x</h1>" }, writes: ["POST"], next: CREATE_NEXT },
+  { tool: "publish_html", operation: "publish site", args: { files: [{ path: "index.html", content: "x" }] }, writes: ["POST"], next: CREATE_NEXT },
+  { tool: "publish_json", operation: "publish JSON", args: { json: { a: 1 } }, writes: ["POST"], next: CREATE_NEXT },
+  { tool: "publish_kv", operation: "publish KV", args: { key: "a", value: "1" }, writes: ["POST"], next: CREATE_NEXT },
+  { tool: "configure_page_data", operation: "change page data settings", args: { ...PAGE, state: null }, writes: ["PATCH"], next: STATE_NEXT },
+  { tool: "configure_page_data", operation: "change page data settings", args: { ...PAGE, state: { collections: { poll: null } } }, writes: ["GET", "PATCH"], next: STATE_NEXT },
+  { tool: "delete_page_data", operation: "delete page data entries", args: { ...PAGE, collection: "poll", all: true }, writes: ["DELETE"], next: STATE_NEXT },
+]) {
+  test(`${scenario.tool} (${scenario.operation}, ${scenario.writes}) never claims an outcome when the answer to the write is cut`, { timeout: 10_000 }, async (t) => {
+    // GIVEN an API that accepts the write but whose answer ends before its announced length.
+    const f = await fixture(t);
+    f.routeWith((request) => request.method === "GET" ? { status: 200, body: OVERVIEW }
+      : { status: 200, body: OVERVIEW, headers: { "Content-Length": "99999", Connection: "close" } });
+    // WHEN the old tool runs.
+    const result = await f.call(scenario.tool, scenario.args);
+    // THEN one write was sent, and the answer says the outcome is unknown and how to find out.
+    assert.deepEqual({ isError: result.isError, writes: f.requests.map(({ method }) => method), text: result.content[0].text },
+      { isError: true, writes: scenario.writes, text: `Failed to ${scenario.operation} (502): ${OUTCOME_UNKNOWN}\n${scenario.next}` }, "a cut write is an unknown outcome");
+  });
+}
+
 const PAGE_DATA_TOOL_CALLS = [
   { tool: "get_page_data", args: {}, requests: [["GET", ""]] },
   { tool: "set_page_data", args: { collection: "menu", docs: [{ key: "today", value: { soup: "pea" } }] }, requests: [["PUT", "/menu/today"]] },
@@ -1896,7 +1914,7 @@ for (const scenario of [
   test(`page-data tools called with ${scenario.label} send one credential and echo no secret`, { timeout: 10_000 }, async (t) => {
     // GIVEN a fake API that accepts every page-data request.
     const f = await fixture(t, scenario.env);
-    f.routeWith(answer(200, { ...OVERVIEW, version: 1, deleted: 1 }));
+    f.routeWith(answer(200, { ...OVERVIEW, key: "today", version: 1, deleted: 1 }));
     // WHEN each page-data tool is called with that address.
     const actual: Record<string, unknown> = {};
     for (const call of PAGE_DATA_TOOL_CALLS) {
@@ -2013,7 +2031,7 @@ for (const scenario of [
   test(`${scenario.tool} batch stops at ${scenario.label} and reports done, failed and not attempted`, { timeout: 10_000 }, async (t) => {
     // GIVEN a batch whose second item the server refuses.
     const f = await fixture(t);
-    f.routeWith((request, count) => count === 2 ? scenario.failure(request, count) : { status: 200, body: { version: 1, deleted: 1 } });
+    f.routeWith((request, count) => count === 2 ? scenario.failure(request, count) : { status: 200, body: { key: "a", version: 1, deleted: 1 } });
     // WHEN the owner sends the batch.
     const result = await f.call(scenario.tool, { ...PAGE, ...scenario.args });
     // THEN it stops there: two requests, the server answer verbatim, what was done and what was not tried.
@@ -2334,11 +2352,10 @@ const CUSTOM_DOMAIN_GUIDE = [
   "BrewPage custom domain: a hostname the user owns (example.com, docs.example.com) shows one HTML page of format html or one site, without a password. Only when the user asks for their own domain.",
   `Who: ${DOMAIN_WHO}`,
   "  403 DOMAIN_NEEDS_ACCOUNT = the owner token is in no profile: give the user the owner token (it is theirs) to add there, then repeat the call. With an admin profile token bind_token adds it instead.",
-  `Domain: ${DOMAIN_PROVIDER_TEXT}`,
   "Steps:",
   "1) set_domain (type, namespace, id, hostname), or `domain` on publish_html. The hostname is bare: www.example.com or example.com, no scheme or path.",
-  "2) Give the user exactly the DNS records of the result to create at their DNS provider (`host` is the name DNS panels ask for); never values from memory.",
-  "   MX/mail records stay, but when the root domain itself is connected, an MX record that points to it first moves to another name with the old address, or mail stops; an A, AAAA or CNAME record at the same name is replaced. At Cloudflare set Proxy status to DNS only.",
+  "2) Relay the result: its `For the user:` line (the `hint`) and exactly the DNS records it allows (`host` is the name DNS panels ask for); no DNS advice of your own.",
+  "   A hostname already in use: offer another one first; its records come only after the user accepts what stops working there, with list_domains and acceptInUse:true.",
   "3) When the user says the records exist: check_domain once.",
   "4) Read the status with list_domains (type, namespace, id) until it is active. BrewPage checks on its own (first full check about 15 minutes after adding);",
   "   usually live within 30 minutes, HTTPS is issued automatically. check_domain again only after a DNS change; on 429 wait Retry-After and read instead.",
@@ -2346,8 +2363,8 @@ const CUSTOM_DOMAIN_GUIDE = [
   ...Object.entries(DOMAIN_STATUSES).map(([status, text]) => `  ${status} - ${text}`),
   "Problems (`Problem:` line) and the fix:",
   ...Object.entries(DOMAIN_PROBLEMS).map(([problem, fix]) => `  ${problem} - ${fix}`),
-  "  NOT_ELIGIBLE_<reason> - the publication cannot take a custom domain now; the line names the fix",
-  "A refusal names its next step. The BrewPage link keeps working throughout. set_domain with the same hostname on another publication of the profile moves it; remove_domain removes it.",
+  "  NOT_ELIGIBLE_<reason> - the publication cannot take a custom domain now: follow the `Next:` line",
+  "A refusal names its next step. The BrewPage link keeps working throughout. A hostname that shows another publication moves only with `move: true`, after the user agrees; remove_domain removes it.",
 ].join("\n") + "\n";
 
 test("get_guide custom-domain returns the steps in tool words plus the generated status and problem tables without calling the API", { timeout: 10_000 }, async (t) => {

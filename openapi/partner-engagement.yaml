@@ -1714,6 +1714,9 @@ components:
         accountUrl:
           description: 'Write 429 without an account: free account with higher limits'
           type: string
+        attachedTitle:
+          description: 'With DOMAIN_ATTACHED: title of the publication the hostname shows now'
+          type: string
         challengeUrl:
           description: 'With STATE_CHALLENGE on a custom domain only: https address of the check page to frame'
           type: string

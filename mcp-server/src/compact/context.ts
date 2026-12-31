@@ -53,9 +53,41 @@ export interface Refusal { why: string; next: string; reason?: FailureReason; co
 export interface FailureDetail { args?: string; argsOther?: number; bad?: string; refusal?: string }
 export interface ApiAnswer { ok: boolean; status: number; data: unknown; headers: Headers }
 export type OwnerProof = { ownerToken: string } | { manageKey: string };
-export function bridgeOutcomeUnknown({ status, data }: ApiAnswer): boolean {
-  return status === 502 && typeof data === "object" && data !== null && "code" in data && data.code === "bridge_outcome_unknown";
+
+/** Batch progress of the account bridge: its own report of what was done, failed and skipped. */
+const reportsProgress = (data: unknown) => typeof (data as { failed?: unknown } | null)?.failed === "object" && (data as { failed?: unknown }).failed !== null;
+
+/** 503 codes this server answers itself, before any request (`auth.ts`, `tools.ts`). */
+const NOT_SENT: readonly unknown[] = ["bridge_unavailable", "merge_unavailable"];
+
+/** BrewPage's own 503, before any effect: app `ErrorResponse`, always with `timestamp`; a gateway's may hide a finished write. */
+const ownRefusal = ({ status, data }: ApiAnswer) => {
+  const { status: stated, error, message, timestamp, code } = (data ?? {}) as Record<string, unknown>;
+  return status === 503 && (NOT_SENT.includes(code) || (stated === 503 && [error, message, timestamp].every((field) => typeof field === "string")));
+};
+
+/** The one door of every mutation: undefined = lost, cut, 5xx or without its receipt, so the write may have happened. */
+export async function sendWrite(send: () => Promise<ApiAnswer>, confirmed: (answer: ApiAnswer) => boolean): Promise<ApiAnswer | undefined> {
+  try {
+    const answer = await send();
+    if (reportsProgress(answer.data)) return answer;
+    return (answer.ok ? confirmed(answer) : answer.status < 500 || ownRefusal(answer)) ? answer : undefined;
+  } catch (error) {
+    if (isClientAbort(error)) throw error;
+    return undefined;
+  }
 }
+
+/** Receipt of a create, update or address change: the publication's address. */
+export function publicationConfirmed({ data }: ApiAnswer): boolean {
+  const { namespace, id, link, url } = (data ?? {}) as Record<string, unknown>;
+  return [namespace, id, link ?? url].every((value) => typeof value === "string" && value !== "");
+}
+
+/** Receipt of a delete, detach or removal. */
+export const noContent = ({ status }: ApiAnswer): boolean => status === 204;
+
+export const writeUnknown = (context: Pick<CompactContext, "text">, reconcile: string): ToolAnswer => context.text(`WRITE_OUTCOME_UNKNOWN: ${reconcile}`, true);
 
 export function isTimeout(error: unknown): boolean {
   const { name, cause } = (error ?? {}) as { name?: unknown; cause?: { name?: unknown } | null };
@@ -105,7 +137,6 @@ interface CreateOptions {
   tags?: string[];
   deliveryMode?: "path" | "subdomain";
   state?: StateConfig;
-  domain?: string;
   linkName?: string;
   /** Text of lambda.js (html and site); null removes the server code on update. */
   lambda?: string | null;
@@ -171,7 +202,7 @@ export interface BridgeInputs {
   merge_page_data: PageAddress & { state: StateConfig };
   search_gallery: { page?: number; size?: number; sort?: "date" | "views"; q?: string };
   limits: Record<string, never>;
-  domains: Partial<Target> & { action?: "list" | "get" | "add" | "attach" | "check" | "detach" | "remove"; hostname?: string };
+  domains: Partial<Target> & { action?: "list" | "get" | "add" | "attach" | "check" | "detach" | "remove"; hostname?: string; move?: boolean };
   account: (Partial<Target> & { action?: "status" | "tokens" | "bind_token" | "mint_token" | "rename_token" | "revoke_token" | "revoke_others" | "claim" | "unclaim";
     tokenId?: string; label?: string; scope?: "publish" | "admin"; expiresIn?: "30d" | "90d" | "1y" | "never"; keep?: string[] }) | PageSignInRequest;
   notifications: Partial<Target> & { action?: "list" | "unread_count" | "mark_read" | "get_settings" | "set_settings" | "get_page_switch" | "set_page_switch";

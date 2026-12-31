@@ -968,8 +968,8 @@ test("Signed publication writes distinguish lost receipts from known refusals", 
 
 test("A busy BrewPage answer to a file upload is retryable and never repeated by the server", async (t) => {
   const said = "Server is busy receiving other large uploads; nothing was stored. Retry in 5 seconds.";
-  const busy = () => Response.json({ status: 503, error: "Service Unavailable", message: said, retryAfterSeconds: 5 }, { status: 503, headers: { "Retry-After": "5" } });
-  const off = () => Response.json({ code: "FEATURE_DISABLED", message: "Off for now." }, { status: 503, headers: { "Retry-After": "60" } });
+  const busy = () => Response.json({ status: 503, error: "Service Unavailable", message: said, timestamp: "2027-01-01T00:00:00Z", retryAfterSeconds: 5 }, { status: 503, headers: { "Retry-After": "5" } });
+  const off = () => Response.json({ status: 503, error: "Service Unavailable", code: "FEATURE_DISABLED", message: "Off for now.", timestamp: "2027-01-01T00:00:00Z" }, { status: 503, headers: { "Retry-After": "60" } });
   const edge = () => new Response(null, { status: 503, headers: { "Retry-After": "120" } });
   const retryable = `{"message":"${said}","retryable":true}\nRetry-After: 5\nNext: temporary: repeat the same call once after a short wait; if it fails again, tell the user.`;
   const file = { kind: "file", url: "https://example.org/clip.mp4" };
@@ -981,7 +981,8 @@ test("A busy BrewPage answer to a file upload is retryable and never repeated by
     { name: "anonymous publish", signed: false, tool: "publish", args: file, respond: busy, path: "/api/files", text: `Failed to publish (503) ${retryable}` },
     { name: "a switched-off feature", signed: true, tool: "publish", args: file, respond: off, path: "/internal/mcp/v1/operations/publish_file",
       text: "Failed to publish (503) {\"code\":\"FEATURE_DISABLED\",\"message\":\"Off for now.\"}\nRetry-After: 60" },
-    { name: "edge answer without a message", signed: false, tool: "publish", args: file, respond: edge, path: "/api/files", text: "Failed to publish (503).\nRetry-After: 120" },
+    { name: "edge answer without a message", signed: false, tool: "publish", args: file, respond: edge, path: "/api/files", text: 'Failed to publish (502) {"code":"WRITE_OUTCOME_UNKNOWN","message":"Check the current publication or owner listing before retrying. BrewPage did not return a write receipt."}\n' +
+        "Next: read_publication shows this publication, list_publications your own ones; if neither can tell, ask the user before repeating the call." },
   ];
   await Promise.all(rows.map((row) => t.test(row.name, async () => {
     // GIVEN a downloaded file and an API that answers 503 with Retry-After.

@@ -8,7 +8,8 @@ import { PUBLISHING_GUIDE } from "../guides/publishing.js";
 import { withGuideReference } from "../guides/reference.js";
 import { TEMPLATES_MCP_GUIDE } from "../guides/templates.js";
 import { localSignIn } from "./auth.js";
-import { bridgeOutcomeUnknown, type ApiAnswer, type BridgeInputs, type CompactContext, type PageSignInRequest, type SelfHostedAccount, type ToolAnswer } from "./context.js";
+import { sendWrite, writeUnknown, type ApiAnswer, type BridgeInputs, type CompactContext, type PageSignInRequest, type SelfHostedAccount, type ToolAnswer } from "./context.js";
+import { DOMAIN_IN_USE_STEP } from "./settings-domains.js";
 import type { LinkState, PendingLink } from "../standalone-link.js";
 import { OWNER_TOKEN_SHAPE } from "../standalone-token.js";
 
@@ -81,15 +82,18 @@ function apiResult(context: CompactContext, action: string, answer: ApiAnswer, p
     .filter((value): value is string => typeof value === "string" && value !== "").join(" · "), true);
 }
 
-function accountResult(context: CompactContext, action: Exclude<typeof ACCOUNT_ACTIONS[number], PageSignInRequest["action"]>, answer: ApiAnswer): ToolAnswer {
-  const data = record(answer.data);
-  const next = typeof data.nextUrl === "string" ? context.accountActionUrl(data.nextUrl) : undefined;
+const accountUnknown = (context: CompactContext, current: string, where: string) =>
+  writeUnknown(context, `BrewPage did not confirm the account action. Check ${current} (${where}) and any pending confirmation before deciding whether to request it again.`);
+
+async function accountResult(context: CompactContext, action: Exclude<typeof ACCOUNT_ACTIONS[number], PageSignInRequest["action"]>, send: () => Promise<ApiAnswer>): Promise<ToolAnswer> {
+  const nextOf = ({ nextUrl }: Record<string, unknown>) => typeof nextUrl === "string" ? context.accountActionUrl(nextUrl) : undefined;
   const mutation = action !== "status" && action !== "tokens";
-  const confirmed = action === "rename_token" ? data.renamed === true : data.status === "pending" && next !== undefined;
-  if (mutation && (bridgeOutcomeUnknown(answer) || answer.ok && !confirmed)) {
-    const current = action === "claim" || action === "unclaim" ? "the publication in your account" : "your account's token list";
-    return context.text(`BrewPage did not confirm the account action. Check ${current} and any pending confirmation before deciding whether to request it again.`, true);
-  }
+  const answer = mutation ? await sendWrite(send, ({ data: sent }) => action === "rename_token" ? record(sent).renamed === true
+    : record(sent).status === "pending" && nextOf(record(sent)) !== undefined) : await send();
+  if (!answer) return action === "claim" || action === "unclaim" ? accountUnknown(context, "the publication in your account", "list_publications")
+    : accountUnknown(context, "your account's token list", "account(action=tokens)");
+  const data = record(answer.data);
+  const next = nextOf(data);
   if (!answer.ok) return apiResult(context, action, answer);
   if (!mutation && typeof data.nextUrl === "string" && !next) return context.text("BrewPage returned an invalid account continuation.", true);
   const selected = Object.fromEntries(Object.entries(data).filter(([name]) =>
@@ -123,11 +127,10 @@ function pageSignInConfirmed({ action, signInId, stopSharing = [] }: PageSignInR
 
 async function pageSignIns(context: CompactContext, request: PageSignInRequest): Promise<ToolAnswer> {
   const { action } = request;
-  const answer = await context.bridge("account", request);
+  const send = () => context.bridge("account", request);
+  const answer = action === "page_sign_ins" ? await send() : await sendWrite(send, ({ data: sent }) => pageSignInConfirmed(request, record(sent)));
+  if (!answer) return writeUnknown(context, "BrewPage did not confirm the change. Read account(action=page_sign_ins) before deciding whether to request it again.");
   const data = record(answer.data);
-  if (action !== "page_sign_ins" && (bridgeOutcomeUnknown(answer) || answer.ok && !pageSignInConfirmed(request, data))) {
-    return context.text("BrewPage did not confirm the change. Read account(action=page_sign_ins) before deciding whether to request it again.", true);
-  }
   if (!answer.ok) {
     const refused = apiResult(context, action, answer);
     return action === "update_page_sign_in" && data.code === "STATE_CONSENT_REQUIRED" ? context.text(`${refused.content[0].text}\n` +
@@ -258,7 +261,7 @@ function registerAccount(context: CompactContext): void {
     if (context.authority === "account") {
       const resolved = manageUrl === undefined ? undefined : context.manageTarget(manageUrl);
       if (resolved && "refusal" in resolved) return context.refuse("claim publication", resolved.refusal);
-      return accountResult(context, action, await context.bridge("account", {
+      return accountResult(context, action, () => context.bridge("account", {
         action, tokenId, label, scope, expiresIn, keep, kind: resolved?.kind ?? kind, namespace: resolved?.namespace ?? namespace, id: resolved?.id ?? id,
       }));
     }
@@ -281,7 +284,9 @@ function registerAccount(context: CompactContext): void {
       }
       const route = action === "revoke_token" ? "revoke" : "revoke-others";
       const payload = action === "revoke_token" ? { id: tokenId } : { keep };
-      return apiResult(context, action, await context.api("POST", context.apiPath("owner-token", route), payload, { "X-Owner-Token": proof }));
+      const answer = await sendWrite(() => context.api("POST", context.apiPath("owner-token", route), payload, { "X-Owner-Token": proof }),
+        ({ data }) => action === "revoke_token" ? typeof record(data).revoked === "boolean" : Number.isSafeInteger(record(data).revoked));
+      return answer ? apiResult(context, action, answer) : accountUnknown(context, "your account's token list", TOKENS_PAGE);
     }
     if (action === "claim") return context.text(`Open ${context.accountOrigin}/claim in your signed-in BrewPage account and enter the original private management link yourself.`);
     if (action === "unclaim") return context.text(`Open ${context.accountOrigin}/ and remove the publication from your account's Publications list.`);
@@ -355,21 +360,19 @@ function registerNotifications(context: CompactContext): void {
     if (action === "set_page_switch" && entries === undefined) return refuse("No switch value supplied.", "Send entries as true, false or null.");
     if (action === "mark_read" && ((ids === undefined) === (all === undefined))) return refuse("Choose one read selector.", "Send ids or all=true.");
     if (action === "set_settings" && (!settings || !Object.keys(settings).length)) return refuse("No notification settings supplied.", "Send settings to change.");
-    if (context.authority === "account") {
-      const answer = await context.bridge("notifications", { action, ...args });
+    const run = async (send: () => Promise<ApiAnswer>) => {
       const readback = NOTIFICATION_READBACK[action];
-      if (readback && (bridgeOutcomeUnknown(answer) || answer.ok && !notificationConfirmed(action, answer.data))) {
-        return context.text(`BrewPage did not confirm the notification change. Read ${readback} before deciding whether to request it again.`, true);
-      }
-      return apiResult(context, action, answer, codeNoticePreface(answer));
-    }
+      const answer = readback ? await sendWrite(send, ({ data }) => notificationConfirmed(action, data)) : await send();
+      return answer ? apiResult(context, action, answer, codeNoticePreface(answer))
+        : writeUnknown(context, `BrewPage did not confirm the notification change. Read ${readback} before deciding whether to request it again.`);
+    };
+    if (context.authority === "account") return run(() => context.bridge("notifications", { action, ...args }));
     const proof = context.ownerToken(ownerToken).token;
     if (!proof) {
       return context.refuse("manage notifications", { why: "A profile credential is required.",
         next: "Provide a profile owner token or connect BrewPage in this client.", reason: "owner_proof", code: "notifications_proof_needed" });
     }
-    const answer = await profileNotifications(context, { action, ...args }, { "X-Owner-Token": proof });
-    return apiResult(context, action, answer, codeNoticePreface(answer));
+    return run(() => profileNotifications(context, { action, ...args }, { "X-Owner-Token": proof }));
   });
 }
 
@@ -416,7 +419,7 @@ function registerGuides(context: CompactContext): void {
     }
     if (topic === "stats") return context.legacy("get_stats", { tz });
     if (topic === "page-data") return context.text(withGuideReference(PAGE_DATA_MCP_GUIDE + "\n" + PAGE_DATA_GUIDE + "\n" + PAGE_DATA_PACKAGES_GUIDE));
-    if (topic === "custom-domain") return context.text(withGuideReference(DOMAIN_MCP_GUIDE));
+    if (topic === "custom-domain") return context.text(withGuideReference(`${DOMAIN_MCP_GUIDE}${DOMAIN_IN_USE_STEP} \`action:"get"\` and \`acceptInUse:true\`.\n`));
     if (topic === "lambda") return context.text(withGuideReference(LAMBDA_MCP_GUIDE + "\n" + LAMBDA_GUIDE));
     if (topic === "links") return context.text(withGuideReference(LINKS_GUIDE));
     if (topic === "templates" && q !== undefined) {

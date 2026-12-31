@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { validatedAccountManagementUrl } from "./account-url.js";
-import { bridgeOutcomeUnknown } from "./auth.js";
-import { isClientAbort, type ApiAnswer, type BridgeInputs, type CompactContext, type OwnerProof, type PageUserChange, type Refusal, type ToolAnswer } from "./context.js";
+import { noContent, sendWrite, writeUnknown, type ApiAnswer, type BridgeInputs, type CompactContext, type OwnerProof, type PageUserChange, type Refusal, type ToolAnswer } from "./context.js";
 import { listNoticeLines } from "./guidance.js";
 import { OWNER_PROOF_NEEDED, READ_MISS } from "./links.js";
 import { apiError, linkedOwnerAddress, ownerAddress, ownerHeaders, record, resolveOwnerAddress } from "./settings-domains.js";
@@ -51,10 +50,8 @@ function outcome(context: CompactContext, answer: ApiAnswer, progressFields: rea
   ].join("\n"), true);
 }
 
-function mutationOutcome(context: CompactContext, answer: ApiAnswer, validReceipt: boolean, reconcile: string, effect: "saved" | "deleted", target: string) {
-  if (bridgeOutcomeUnknown(answer) || (answer.ok && record(answer.data).failed == null && !validReceipt)) {
-    return context.text(`WRITE_OUTCOME_UNKNOWN: ${reconcile}`, true);
-  }
+function mutationOutcome(context: CompactContext, answer: ApiAnswer | undefined, reconcile: string, effect: "saved" | "deleted", target: string) {
+  if (!answer) return writeUnknown(context, reconcile);
   const result = outcome(context, answer, effect === "saved" ? ["saved", "updated", "failed", "skipped"] : ["deleted", "alreadyAbsent", "failed", "skipped"]);
   return answer.status === 401 && pageDataCommitted(effect, answer.data)
     ? context.text(`${result.content[0].text}\nReconnect BrewPage and read ${target}. Request only the unfinished changes.`, true)
@@ -69,6 +66,12 @@ export function pageDataCommitted(effect: "saved" | "deleted", value: unknown): 
     return typeof key === "string" && isNonnegativeInteger(version) && version > 0;
   }));
 }
+
+const versioned = (value: unknown, sentKey: string): boolean => {
+  const { key, version } = record(value);
+  return key === sentKey && isNonnegativeInteger(version) && version > 0;
+};
+const counted = ({ data }: ApiAnswer): boolean => isNonnegativeInteger(record(data).deleted);
 
 function isNonnegativeInteger(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
@@ -138,7 +141,8 @@ async function boundedRows(context: CompactContext, read: (limit: number) => Pro
     const answer = await read(limit);
     if (!answer.ok) return outcome(context, answer);
     const { items, next, notices } = record(answer.data);
-    const rows = Array.isArray(items) ? items.map((item) => rowText(item, files)) : [];
+    if (!Array.isArray(items)) return context.text("BrewPage returned no readable list.", true);
+    const rows = items.map((item) => rowText(item, files));
     const text = rows.join("\n");
     if (text.length <= READ_BOUND || limit === 1) {
       const more = typeof next === "string" && next ? `next: ${next}` : "end";
@@ -220,6 +224,8 @@ function registerRead(context: CompactContext) {
     if (collection && !countBy) return boundedRows(context, (size) => read({ ...options, limit: size }), limit ?? 20, include === "files");
     const answer = await read(options);
     if (!answer.ok) return outcome(context, answer);
+    const { count, declared } = record(answer.data);
+    if (countBy ? typeof count !== "number" : typeof declared !== "boolean") return context.text("BrewPage returned no readable page data.", true);
     return context.text(`${UNTRUSTED}\n${JSON.stringify(answer.data)}`);
   });
 }
@@ -231,12 +237,13 @@ const PAGE_USER = z.strictObject({
   blocked: z.boolean().optional(),
 });
 
-/** One PATCH per person in the shape of the bridge receipt; the first refusal stops it. */
-async function changeUsersById(context: CompactContext, path: string, users: PageUserChange[], headers: Record<string, string>): Promise<ApiAnswer> {
+/** One PATCH per person in the shape of the bridge receipt; the first refusal or unknown outcome stops it. */
+async function changeUsersById(context: CompactContext, path: string, users: PageUserChange[], headers: Record<string, string>, reconcile: string): Promise<ApiAnswer> {
   const items: unknown[] = [];
   let answer!: ApiAnswer;
   for (const [index, { id = "", grants, blocked }] of users.entries()) {
-    answer = await context.api("PATCH", `${path}/${id}`, { grants, blocked }, headers);
+    answer = await sendWrite(() => context.api("PATCH", `${path}/${id}`, { grants, blocked }, headers), ({ data }) => record(data).id === id)
+      ?? { ok: false, status: 502, headers: new Headers(), data: { code: "WRITE_OUTCOME_UNKNOWN", message: reconcile } };
     if (!answer.ok) {
       const failed = { id, ...record(answer.data) };
       return { ...answer, data: { updated: items.length, items, failed, skipped: users.slice(index + 1).map((user) => user.id) } };
@@ -247,19 +254,14 @@ async function changeUsersById(context: CompactContext, path: string, users: Pag
 }
 
 async function writeUsers(context: CompactContext, target: PageAddress, proof: OwnerProof | undefined, users: PageUserChange[]) {
-  const reconcile = `Check the users in ${usersAddress(target)} before retrying the write.`;
-  try {
-    const path = usersPath(context, target);
-    const answer = !proof ? await context.bridge("write_page_data", { ...target, users })
-      : users[0].id === undefined ? await context.api("POST", path, { users }, ownerHeaders(proof))
-      : await changeUsersById(context, path, users, ownerHeaders(proof));
-    const { updated, items } = record(answer.data);
-    const result = mutationOutcome(context, answer, isNonnegativeInteger(updated) && Array.isArray(items), reconcile, "saved", usersAddress(target));
-    return result.isError ? usersRefused(context, answer, result) : context.text(`${PEOPLE_UNTRUSTED}\n${result.content[0].text}`);
-  } catch (error) {
-    if (isClientAbort(error)) throw error;
-    return context.text(`WRITE_OUTCOME_UNKNOWN: ${reconcile}`, true);
-  }
+  const reconcile = `Check the users in ${usersAddress(target)} with read_page_data before retrying the write.`;
+  const path = usersPath(context, target);
+  const answer = await sendWrite(() => !proof ? context.bridge("write_page_data", { ...target, users })
+    : users[0].id === undefined ? context.api("POST", path, { users }, ownerHeaders(proof))
+    : changeUsersById(context, path, users, ownerHeaders(proof), reconcile),
+  ({ data }) => isNonnegativeInteger(record(data).updated) && Array.isArray(record(data).items));
+  const result = mutationOutcome(context, answer, reconcile, "saved", usersAddress(target));
+  return !result.isError ? context.text(`${PEOPLE_UNTRUSTED}\n${result.content[0].text}`) : answer ? usersRefused(context, answer, result) : result;
 }
 
 function registerWrite(context: CompactContext) {
@@ -300,53 +302,41 @@ function registerWrite(context: CompactContext) {
     const address = await resolvePage(context, { link, kind, namespace, id, ownerToken, manageUrl });
     if ("refusal" in address) return context.refuse(operation, address.refusal);
     const { target, proof } = address;
+    const reconcile = `Read the supplied entries and their versions in ${listAddress(target, collection)} with read_page_data before retrying the write.`;
     if (!proof) {
-      const answer = await context.bridge("write_page_data", { ...target, collection, docs });
-      const { saved } = record(answer.data);
-      const validReceipt = Array.isArray(saved) && saved.length === docs.length && saved.every((item, index) => {
-        const { key, version } = record(item);
-        return key === docs[index].key && isNonnegativeInteger(version) && version > 0;
+      const answer = await sendWrite(() => context.bridge("write_page_data", { ...target, collection, docs }), ({ data }) => {
+        const { saved } = record(data);
+        return Array.isArray(saved) && saved.length === docs.length && saved.every((item, index) => versioned(item, docs[index].key));
       });
-      return mutationOutcome(context, answer, validReceipt,
-        `Read the supplied entries and their versions in ${listAddress(target, collection)} before retrying the write.`,
-        "saved", listAddress(target, collection));
+      return mutationOutcome(context, answer, reconcile, "saved", listAddress(target, collection));
     }
     const saved: Array<{ key: string; version: unknown }> = [];
     for (const [index, doc] of docs.entries()) {
-      const refused = (why: string) => context.text([
-        `Saved: ${JSON.stringify(saved)}`, `Failed: ${doc.key} · ${why}`,
+      const refused = (why: string, label = "Failed") => context.text([
+        `Saved: ${JSON.stringify(saved)}`, `${label}: ${doc.key} · ${why}`,
         `Skipped: ${JSON.stringify(docs.slice(index + 1).map((later) => later.key))}`,
       ].join("\n"), true);
       const headers = ownerHeaders(proof);
       if (doc.version !== undefined) headers["If-Match"] = String(doc.version);
-      try {
-        const response = await context.api("PUT", context.apiPath(target.namespace, target.id, "state", collection, doc.key), doc.value, headers);
-        if (!response.ok) return refused(apiError(response));
-        saved.push({ key: doc.key, version: record(response.data).version });
-      } catch (error) {
-        if (isClientAbort(error)) throw error;
-        return refused("No result was received. Read the entry before retrying.");
-      }
+      const path = context.apiPath(target.namespace, target.id, "state", collection, doc.key);
+      const response = await sendWrite(() => context.api("PUT", path, doc.value, headers), ({ data }) => versioned(data, doc.key));
+      if (!response) return refused(`WRITE_OUTCOME_UNKNOWN: ${reconcile}`, "Unconfirmed");
+      if (!response.ok) return refused(apiError(response));
+      saved.push({ key: doc.key, version: record(response.data).version });
     }
     return context.text(JSON.stringify({ saved }));
   });
 }
 
 async function deleteUser(context: CompactContext, target: PageAddress, proof: OwnerProof | undefined, userId: string) {
-  const reconcile = `Check the users in ${usersAddress(target)} before retrying the delete.`;
-  try {
-    if (!proof) {
-      const answer = await context.bridge("delete_page_data", { ...target, userId });
-      return usersRefused(context, answer, mutationOutcome(context, answer, isNonnegativeInteger(record(answer.data).deleted), reconcile, "deleted", usersAddress(target)));
-    }
-    const answer = await context.api("DELETE", `${usersPath(context, target)}/${userId}`, undefined, ownerHeaders(proof));
-    if (answer.ok) return context.text(JSON.stringify({ deleted: 1, alreadyAbsent: 0 }));
-    if (answer.status === 404 && record(answer.data).code === "STATE_NOT_FOUND") return context.text(JSON.stringify({ deleted: 0, alreadyAbsent: 1 }));
-    return usersRefused(context, answer, outcome(context, answer));
-  } catch (error) {
-    if (isClientAbort(error)) throw error;
-    return context.text(`WRITE_OUTCOME_UNKNOWN: ${reconcile}`, true);
-  }
+  const reconcile = `Check the users in ${usersAddress(target)} with read_page_data before retrying the delete.`;
+  const answer = proof ? await sendWrite(() => context.api("DELETE", `${usersPath(context, target)}/${userId}`, undefined, ownerHeaders(proof)), noContent)
+    : await sendWrite(() => context.bridge("delete_page_data", { ...target, userId }), counted);
+  if (!answer) return writeUnknown(context, reconcile);
+  if (!proof) return usersRefused(context, answer, mutationOutcome(context, answer, reconcile, "deleted", usersAddress(target)));
+  if (answer.ok) return context.text(JSON.stringify({ deleted: 1, alreadyAbsent: 0 }));
+  if (answer.status === 404 && record(answer.data).code === "STATE_NOT_FOUND") return context.text(JSON.stringify({ deleted: 0, alreadyAbsent: 1 }));
+  return usersRefused(context, answer, outcome(context, answer));
 }
 
 function registerDelete(context: CompactContext) {
@@ -390,43 +380,33 @@ function registerDelete(context: CompactContext) {
     if ("refusal" in address) return context.refuse(operation, address.refusal);
     const { target, proof } = address;
     const selection = docIds ? "selected entries" : fileIds ? "selected files" : "affected entries and files";
-    const reconcile = `Check the ${selection} in ${listAddress(target, collection)} before retrying the delete.`;
+    const reconcile = `Check the ${selection} in ${listAddress(target, collection)} with read_page_data before retrying the delete.`;
     if (!proof) {
-      const answer = await context.bridge("delete_page_data", { ...target, collection, docIds, fileIds, after, before, all });
-      return mutationOutcome(context, answer, isNonnegativeInteger(record(answer.data).deleted), reconcile, "deleted", listAddress(target, collection));
+      const answer = await sendWrite(() => context.bridge("delete_page_data", { ...target, collection, docIds, fileIds, after, before, all }), counted);
+      return mutationOutcome(context, answer, reconcile, "deleted", listAddress(target, collection));
     }
     const listPath = context.apiPath(target.namespace, target.id, "state", collection);
     const headers = ownerHeaders(proof);
     if (range || all === true) {
       const path = context.withQuery(listPath, [["after", after], ["before", all === true ? ALL_BEFORE : before]]);
-      const uncertain = () => context.text(`WRITE_OUTCOME_UNKNOWN: ${reconcile}`, true);
-      try {
-        const answer = await context.api("DELETE", path, undefined, headers);
-        if (answer.status >= 500 || answer.ok && !isNonnegativeInteger(record(answer.data).deleted)) return uncertain();
-        return outcome(context, answer);
-      } catch (error) {
-        if (isClientAbort(error)) throw error;
-        return uncertain();
-      }
+      const answer = await sendWrite(() => context.api("DELETE", path, undefined, headers), counted);
+      return answer ? outcome(context, answer) : writeUnknown(context, reconcile);
     }
     const items = docIds ?? fileIds!;
     const segment = docIds ? "docs" : "_files";
     let deleted = 0;
     let alreadyAbsent = 0;
     for (const [index, item] of items.entries()) {
-      const refused = (why: string) => context.text([
-        `Deleted: ${deleted} · Already absent: ${alreadyAbsent}`, `Failed: ${item} · ${why}`,
+      const refused = (why: string, label = "Failed") => context.text([
+        `Deleted: ${deleted} · Already absent: ${alreadyAbsent}`, `${label}: ${item} · ${why}`,
         `Skipped: ${JSON.stringify(items.slice(index + 1))}`,
       ].join("\n"), true);
-      try {
-        const response = await context.api("DELETE", `${listPath}/${segment}/${encodeURIComponent(item)}`, undefined, headers);
-        if (response.ok) deleted++;
-        else if (response.status === 404 && record(response.data).code === "STATE_NOT_FOUND") alreadyAbsent++;
-        else return refused(apiError(response));
-      } catch (error) {
-        if (isClientAbort(error)) throw error;
-        return refused("No result was received. Read the current list before retrying.");
-      }
+      const response = await sendWrite(() => context.api("DELETE", `${listPath}/${segment}/${encodeURIComponent(item)}`, undefined, headers),
+        ({ data }) => record(data).deleted === 1);
+      if (!response) return refused(`WRITE_OUTCOME_UNKNOWN: ${reconcile}`, "Unconfirmed");
+      if (response.ok) deleted++;
+      else if (response.status === 404 && record(response.data).code === "STATE_NOT_FOUND") alreadyAbsent++;
+      else return refused(apiError(response));
     }
     return context.text(JSON.stringify({ deleted, alreadyAbsent }));
   });

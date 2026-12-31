@@ -6,9 +6,9 @@ order: 3
 
 # MCP Server
 
-Last updated: 2026-12-28
+Last updated: 2026-12-31
 
-`brewpage-mcp` 3.17.0 provides 13 tools to publish and manage HTML, Markdown, JSON, KV, files, multi-file sites and visitor entries. It runs locally over stdio (Node.js 20.19 or newer) or remotely over Streamable HTTP. Start with `publish`; saved 2.x and 1.x calls remain callable. [Compact tool and local account setup](https://github.com/kochetkov-ma/brewpage-openapi/tree/main/mcp-server)
+`brewpage-mcp` 3.18.0 provides 13 tools to publish and manage HTML, Markdown, JSON, KV, files, multi-file sites and visitor entries. It runs locally over stdio (Node.js 20.19 or newer) or remotely over Streamable HTTP. Start with `publish`; saved 2.x and 1.x calls remain callable. [Compact tool and local account setup](https://github.com/kochetkov-ma/brewpage-openapi/tree/main/mcp-server)
 
 ## Installation
 
@@ -61,7 +61,7 @@ Local fallback (stdio, needs Node.js; the same tools): add to Claude Desktop's `
   "mcpServers": {
     "brewpage": {
       "command": "npx",
-      "args": ["-y", "brewpage-mcp@3.17.0"]
+      "args": ["-y", "brewpage-mcp@3.18.0"]
     }
   }
 }
@@ -72,7 +72,7 @@ Local fallback (stdio, needs Node.js; the same tools): add to Claude Desktop's `
 The remote command above is the default. Sign in (recommended): type `/mcp`, pick **brewpage** and choose **Authenticate**, or run `claude mcp login brewpage` in a terminal. Local fallback: register a project-scoped stdio server:
 
 ```bash
-claude mcp add --transport stdio --scope project brewpage -- npx -y brewpage-mcp@3.17.0
+claude mcp add --transport stdio --scope project brewpage -- npx -y brewpage-mcp@3.18.0
 ```
 
 This writes `.mcp.json` in the project root; user-scoped registration uses `--scope user`. See the [official Claude Code MCP guide](https://code.claude.com/docs/en/mcp).
@@ -80,7 +80,7 @@ This writes `.mcp.json` in the project root; user-scoped registration uses `--sc
 ### One-liner
 
 ```bash
-npx -y brewpage-mcp@3.17.0
+npx -y brewpage-mcp@3.18.0
 ```
 
 This starts a stdio server for an MCP client, not an interactive publishing shell. Other clients can use the same `npx` command and pinned arguments.
@@ -97,7 +97,7 @@ The 13 compact tools are the default list. A publication is addressed by `kind`,
 | `update_publication` | Replace the content of a publication you own; a site update replaces the whole file set (send every file and the `entry`); `state` changes Page data, `lambda` alone changes only the server code, `lambda: null` removes it |
 | `publication_settings` | Change only what you send: `listed`, `badgeHidden`, `title`, `tags`, `password`, `extend`, `deliveryMode`, `linkName`, `comments`, `state`, `lambda: {enabled}` (server code on or off); one `action` alone: `make_private`, `make_public`, `rotate_link`, `reset_manage_link`, `revoke_reader_access` |
 | `delete_publication` | Delete a publication you own; for KV, `key` deletes one key |
-| `domains` | `action`: `list`, `get`, `add`, `attach`, `check`, `detach` or `remove` a custom domain (`hostname`, target `kind`, `namespace`, `id`) |
+| `domains` | `action`: `list`, `get`, `add`, `attach`, `check`, `detach` or `remove` a custom domain (`hostname`, target `kind`, `namespace`, `id`); after the owner agrees, `move: true` takes a hostname from another publication and `acceptInUse: true` returns the records of one already in use |
 | `read_page_data` | Without `collection`: Page data settings and usage; with it: entries (`order`, `limit`, `cursor`), `countBy` totals, `include: "files"` uploads; `format: "csv"` or `fileId` answers how to download; `users: true` lists the people of a page with visitor sign-in (`q` searches, `role` filters, `cursor` reads on) |
 | `write_page_data` | Write up to 20 author entries (`collection`, `docs` of `{key, value, version}`) without republishing; or `users` to invite people to a page with visitor sign-in (`email`, `grants`) or change them (`id`, `grants`, `blocked`) |
 | `delete_page_data` | Delete entries (`docIds`), uploads (`fileIds`), a time range (`after`, `before`) or the whole list (`all: true`); or remove one person (`userId`) |
@@ -122,7 +122,7 @@ The 13 compact tools are the default list. A publication is addressed by `kind`,
 | `make_private` | Make a public publication private: new private link, the public link stops working; it can be made public again later |
 | `bind_token` | Add an owner token to your profile with an admin token |
 | `mint_token` | Mint a profile token with an admin token; shown once |
-| `set_domain` | Connect a domain you own to an HTML page or site; returns the DNS records to create |
+| `set_domain` | Connect a domain you own to an HTML page or site; returns the DNS records to add, for a hostname already in use only after you accept |
 | `list_domains` | Read one custom domain's status and DNS records without a check, or list the profile's custom domains (admin token) |
 | `check_domain` | Run a DNS check once the records exist; status `pending_dns` -> `verifying` -> `active` |
 | `remove_domain` | Remove a custom domain and free its slot; the BrewPage link keeps working |
@@ -150,7 +150,7 @@ A failed call answers with the server's reason and a `Next:` line that names the
 
 ## Custom Domains
 
-A page or site can also live on a domain you own, such as `www.example.com` or `example.com`: free, up to 5 per profile, for HTML pages of format `html` and for sites without a password. A profile token works at once; an owner token must first be added to a free BrewPage profile: sign in at https://account.brewpage.app/tokens, press Add existing token and paste it. Any registrar or DNS host works; if you are buying a domain, Cloudflare and Porkbun are the quickest to set up.
+A page or site can also live on a domain you own, such as `www.example.com` or `example.com`: free, up to 5 per profile, for HTML pages of format `html` and for sites without a password. A profile token works at once; an owner token must first be added to a free BrewPage profile: sign in at https://account.brewpage.app/tokens, press Add existing token and paste it.
 
 ```
 set_domain(type="html", namespace="public", id="aBcDeFgHiJ", hostname="www.example.com")
@@ -158,7 +158,7 @@ check_domain(type="html", namespace="public", id="aBcDeFgHiJ")
 list_domains(type="html", namespace="public", id="aBcDeFgHiJ")
 ```
 
-`set_domain` prints the DNS records to create at your DNS provider, exactly as returned: a TXT record at `_brewpage.<host>` plus a CNAME to `domains.brewpage.app`; a root domain takes the A record shown, or ALIAS. Keep your MX (mail) records, replace an A, AAAA or CNAME record at the same name, and at Cloudflare set Proxy status to DNS only. After the records exist, one `check_domain` is enough: BrewPage keeps checking on its own (the first full check about 15 minutes after adding), and `list_domains` with the same `type`, `namespace` and `id` reads the status without a new check: `pending_dns`, then `verifying`, then `active`, usually within 30 minutes. HTTPS is issued automatically and the BrewPage link keeps working. If the records break later the status is `lost` and the domain is still served until `graceEndsAt`: restore the records and check again. The `Problem:` line of a result names the fix. `list_domains` without an address (admin token) shows all custom domains of the profile, `remove_domain` frees a slot. `publish_html` takes an optional `domain` to connect it while publishing a page or a site. The assistant can read the steps with `get_guide(topic="custom-domain")`.
+`set_domain` says what to do (`For the user:`) and prints the DNS records to add at your DNS provider; add only those. When the hostname is already in use, the result says what would stop working and holds the records back: use another hostname, or accept that, and `list_domains` with `acceptInUse: true` returns them. A hostname that shows another of your publications moves only with `move: true`, after you agree. After the records exist, one `check_domain` is enough: BrewPage keeps checking on its own (the first full check about 15 minutes after adding), and `list_domains` with the same `type`, `namespace` and `id` reads the status without a new check: `pending_dns`, then `verifying`, then `active`, usually within 30 minutes. HTTPS is issued automatically and the BrewPage link keeps working. If the records break later the status is `lost` and the domain is still served until `graceEndsAt`: follow the result, then check again. `list_domains` without an address (admin token) shows all custom domains of the profile, `remove_domain` frees a slot. `publish_html` takes an optional `domain` to connect it right after publishing a page or a site, by the same rules. The assistant can read the steps with `get_guide(topic="custom-domain")`.
 
 ## Page Data
 

@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { bridgeOutcomeUnknown, isClientAbort, type ApiAnswer, type BridgeInputs, type CompactContext, type OwnerProof, type PublicationKind, type Refusal, type Target } from "./context.js";
-import { OWNER_KEY_HELP } from "./guidance.js";
+import { noContent, publicationConfirmed, sendWrite, writeUnknown, type ApiAnswer, type BridgeInputs, type CompactContext, type OwnerProof, type PublicationKind, type Refusal, type Target } from "./context.js";
+import { inFields, noticeInTools, OWNER_KEY_HELP } from "./guidance.js";
 // Functions only: secret.js imports this module too, so no value of it may run at load time here.
 import { secretItemAnswer, selectSecret } from "./secret.js";
 import { KV_NAMESPACE_NEEDED } from "./target-tolerance.js";
@@ -16,7 +16,7 @@ const ACTIONS = {
   reset_manage_link: ["manage-key"],
   revoke_reader_access: ["access", "revoke"],
 } as const;
-export const SETTINGS_OUTCOME_UNKNOWN = "BrewPage did not confirm the settings change. Read the current publication settings before deciding which changes to request again.";
+export const SETTINGS_OUTCOME_UNKNOWN = "BrewPage did not confirm the settings change. Read the current publication settings with read_publication view=settings before deciding which changes to request again.";
 /** Kinds a link name exists on; it also needs namespace public. */
 export const LINK_NAME_KINDS: readonly PublicationKind[] = ["html", "site", "file"];
 /** Kinds that take comments (app `CommentTargets.TYPES`). */
@@ -194,7 +194,7 @@ const ROUTES = {
 const SETTINGS_ORDER = ["listed", "badgeHidden", "title", "tags", "password", "extend", "deliveryMode", "state", "linkName", "comments", "lambda"] as const;
 type SettingName = typeof SETTINGS_ORDER[number];
 
-function settingConfirmed(field: string, value: unknown): boolean {
+export function settingConfirmed(field: string, value: unknown): boolean {
   const data = record(value);
   switch (field) {
     case "listed": return typeof data.listed === "boolean" && typeof data.link === "string" && Boolean(data.link);
@@ -217,6 +217,13 @@ function settingConfirmed(field: string, value: unknown): boolean {
     default: return false;
   }
 }
+
+/** Settings another request than view=settings reads back. */
+const SETTING_UNKNOWN: Partial<Record<SettingName, string>> = {
+  lambda: "BrewPage did not confirm the server code switches. Read them with lambda null before retrying.",
+  comments: "BrewPage did not confirm the comment mode. Read it with comments null before retrying.",
+  state: "No settings receipt was received. Read the current Page data settings with read_page_data before retrying.",
+};
 
 export function settingsConfirmed(value: unknown, fields: readonly string[]): boolean {
   const { applied } = record(value);
@@ -265,13 +272,16 @@ async function unsignedSetting(context: CompactContext, target: Target, proof: O
   return context.api("POST", context.apiPath(...prefix, suffix), { [key]: changes[name] }, headers);
 }
 
-function signedSettings(context: CompactContext, answer: ApiAnswer, fields: readonly string[]) {
+/** Settings batch or action over the bridge; the reset answers a continuation, checked below. */
+async function signedSettings(context: CompactContext, args: BridgeInputs["publication_settings"], fields: readonly string[]) {
+  const reset = fields[0] === "reset_manage_link";
+  const answer = await sendWrite(() => context.bridge("publication_settings", args), ({ data: sent }) => reset ? Object.hasOwn(record(sent), "pending") : settingsConfirmed(sent, fields));
+  if (!answer) return;
   const data = record(answer.data);
+  const unconfirmed = record(data.failed).code === "SETTING_OUTCOME_UNKNOWN";
+  if (unconfirmed && fields.length === 1) return;
   const progress = ["applied", "failed", "skipped"].filter((key) => data[key] !== undefined);
-  if (bridgeOutcomeUnknown(answer)) {
-    return context.text(SETTINGS_OUTCOME_UNKNOWN, true);
-  }
-  if (answer.ok && data.failed == null && fields[0] === "reset_manage_link") {
+  if (answer.ok && data.failed == null && reset) {
     const pending = record(data.pending);
     const next = typeof pending.nextUrl === "string" ? context.accountActionUrl(pending.nextUrl) : undefined;
     if (pending.status !== "pending" || !next) {
@@ -279,15 +289,15 @@ function signedSettings(context: CompactContext, answer: ApiAnswer, fields: read
     }
     return context.text(`Management-link reset is pending. Open ${next} in your BrewPage account to confirm it.`);
   }
-  if (answer.ok && data.failed == null) return settingsConfirmed(data, fields)
-    ? context.text([JSON.stringify(data), ...openLists(record(record((data.applied as unknown[])[fields.indexOf("state")]).result).config),
-      ...(fields.includes("linkName") ? [LINK_NAME_FORWARDS] : [])].join("\n"))
-    : context.text(SETTINGS_OUTCOME_UNKNOWN, true);
+  if (answer.ok && data.failed == null) {
+    return context.text([JSON.stringify(data), ...openLists(record(record((data.applied as unknown[])[fields.indexOf("state")]).result).config),
+      ...(fields.includes("linkName") ? [LINK_NAME_FORWARDS] : [])].join("\n"));
+  }
   const failed = record(data.failed);
   const interrupted = Array.isArray(data.applied) && data.applied.length > 0 && failed.code === "invalid_token";
   return context.text([
-    apiError(answer),
-    ...progress.map((key) => `${key}: ${JSON.stringify(data[key])}`),
+    unconfirmed ? `WRITE_OUTCOME_UNKNOWN: ${SETTING_UNKNOWN[failed.field as SettingName] ?? SETTINGS_OUTCOME_UNKNOWN}` : apiError(answer),
+    ...progress.map((key) => `${unconfirmed && key === "failed" ? "unconfirmed" : key}: ${JSON.stringify(data[key])}`),
     ...(interrupted ? ["Reconnect BrewPage, read the current settings and request only the remaining changes."] : []),
     ...(failed.field === "linkName" ? linkNameHint(failed.code, failed.retryAfterSeconds ?? answer.headers.get("Retry-After"), "account") : []),
     ...(failed.code === "LAMBDA_PROFILE_REQUIRED" ? [LAMBDA_PROFILE_HINT] : []),
@@ -295,32 +305,26 @@ function signedSettings(context: CompactContext, answer: ApiAnswer, fields: read
 }
 
 async function disruptiveSetting(context: CompactContext, target: Target, action: NonNullable<Changes["action"]>, proof?: OwnerProof) {
-  const uncertain = () => context.text(`BrewPage did not confirm ${action} for ${target.kind} ${target.namespace}/${target.id}. Check the current publication or management link before deciding whether to request this action again.`, true);
-  try {
-    if (!proof) {
-      const answer = await context.bridge("publication_settings", { ...target, action });
-      if (bridgeOutcomeUnknown(answer) || record(record(answer.data).failed).code === "SETTING_OUTCOME_UNKNOWN") return uncertain();
-      return signedSettings(context, answer, [action]);
-    }
-    const path = context.apiPath(SEGMENT[target.kind], target.namespace, target.id, ...ACTIONS[action]);
-    const answer = await context.api("POST", path, undefined, ownerHeaders(proof));
-    if (answer.status >= 500) return uncertain();
-    if (!answer.ok) return context.text(`${action}: ${apiError(answer)}`, true);
-    const result = record(answer.data);
-    if (action === "reset_manage_link") {
-      if (typeof result.manageUrl !== "string") return uncertain();
-      const link = context.manageTarget(result.manageUrl);
-      if ("refusal" in link || link.kind !== target.kind || link.namespace !== target.namespace || link.id !== target.id) return uncertain();
-    }
-    const lead = action === "make_private" ? "Moved to a private address. The former public address and any link name are gone for good."
-      : action === "make_public" ? "Moved to a public address with a random link. The former private address leads here for 30 days. linkName can name it next."
-      : action === "rotate_link" ? "Link changed. The former address and any link name are gone for good." : action;
-    const handoff = action === "reset_manage_link" ? "Give the user the new manageUrl privately." : "Give the user the new link and, privately, the manageUrl.";
-    return context.text([lead, JSON.stringify(result), ...(result.manageUrl ? [handoff] : [])].join("\n"));
-  } catch (error) {
-    if (isClientAbort(error)) throw error;
-    return uncertain();
-  }
+  const uncertain = () => writeUnknown(context, `BrewPage did not confirm ${action} for ${target.kind} ${target.namespace}/${target.id}. ` +
+    "Check the publication with read_publication, or its new address with list_publications, before deciding whether to request this action again.");
+  if (!proof) return await signedSettings(context, { ...target, action }, [action]) ?? uncertain();
+  const path = context.apiPath(SEGMENT[target.kind], target.namespace, target.id, ...ACTIONS[action]);
+  const answer = await sendWrite(() => context.api("POST", path, undefined, ownerHeaders(proof)), (sent) => {
+    const { manageUrl } = record(sent.data);
+    if (action === "revoke_reader_access") return settingConfirmed(action, sent.data);
+    if (action !== "reset_manage_link") return publicationConfirmed(sent);
+    if (typeof manageUrl !== "string") return false;
+    const link = context.manageTarget(manageUrl);
+    return !("refusal" in link) && link.kind === target.kind && link.namespace === target.namespace && link.id === target.id;
+  });
+  if (!answer) return uncertain();
+  if (!answer.ok) return context.text(`${action}: ${apiError(answer)}`, true);
+  const result = record(answer.data);
+  const lead = action === "make_private" ? "Moved to a private address. The former public address and any link name are gone for good."
+    : action === "make_public" ? "Moved to a public address with a random link. The former private address leads here for 30 days. linkName can name it next."
+    : action === "rotate_link" ? "Link changed. The former address and any link name are gone for good." : action;
+  const handoff = action === "reset_manage_link" ? "Give the user the new manageUrl privately." : "Give the user the new link and, privately, the manageUrl.";
+  return context.text([lead, JSON.stringify(result), ...(result.manageUrl ? [handoff] : [])].join("\n"));
 }
 
 function registerSettings(context: CompactContext) {
@@ -346,9 +350,9 @@ function registerSettings(context: CompactContext) {
         return context.refuse("change secret", { why: "No change was supplied.", next: 'Send title, note or tags, for example {"kind":"secret","id":"<ref>","note":""}.' });
       }
       if (title !== undefined && title.trim() === "") return context.refuse("change secret", { why: "A secret's title can't be cleared.", next: "Send a new one-line title." });
-      const answer = context.authority === "account" && !secret.headers["X-Manage-Key"]
-        ? await context.bridge("publication_settings", { kind: "secret", id: secret.ref, title, note, tags })
-        : await context.api("PATCH", context.apiPath("secrets", "owner", secret.ref), { title, note, tags }, secret.headers);
+      const answer = await sendWrite(() => context.authority === "account" && !secret.headers["X-Manage-Key"]
+        ? context.bridge("publication_settings", { kind: "secret", id: secret.ref, title, note, tags })
+        : context.api("PATCH", context.apiPath("secrets", "owner", secret.ref), { title, note, tags }, secret.headers), ({ data }) => record(data).ref === secret.ref);
       return secretItemAnswer(context, "change secret", answer);
     }
     if (note !== undefined || kind === "secret") return context.refuse("change publication settings", { why: "`note` is only for a secret.", next: "Use title or tags on a publication." });
@@ -394,54 +398,124 @@ function registerSettings(context: CompactContext) {
       return refuse("A management link cannot reset itself.", "Use the publication's owner token or the owning account.");
     }
     if (action) return disruptiveSetting(context, target, action, proof);
-    if (!proof) return signedSettings(context, await context.bridge("publication_settings", { ...target, ...changes }), steps);
+    if (!proof) return await signedSettings(context, { ...target, ...changes }, steps) ?? writeUnknown(context, SETTINGS_OUTCOME_UNKNOWN);
     const applied: string[] = [];
     for (const [index, step] of steps.entries()) {
-      const failed = (message: string) => context.text([
-        `Applied: ${applied.join(", ") || "none"}`, `Failed: ${step} · ${message}`,
+      const failed = (message: string, label = "Failed") => context.text([
+        `Applied: ${applied.join(", ") || "none"}`, `${label}: ${step} · ${message}`,
         `Skipped: ${steps.slice(index + 1).join(", ") || "none"}`,
       ].join("\n"), true);
-      try {
-        const answer = await unsignedSetting(context, target, proof, changes, step);
-        if (!answer.ok) {
-          const hint = step === "linkName" ? linkNameHint(record(answer.data).code, answer.headers.get("Retry-After"),
-            "manageKey" in proof ? "manageKey" : "ownerToken", context.ownerToken(ownerToken).fromEnv) : [];
-          return failed([apiError(answer), ...hint, ...(record(answer.data).code === "LAMBDA_PROFILE_REQUIRED" ? [LAMBDA_PROFILE_HINT] : [])].join("\n"));
-        }
-        if (step === "lambda") {
-          if (!settingConfirmed("lambda", answer.data)) return failed("BrewPage did not confirm the server code switches. Read them with lambda null before retrying.");
-          const data = record(answer.data);
-          applied.push(`lambda: ${JSON.stringify(Object.fromEntries(LAMBDA_SWITCHES.filter((field) => field in data).map((field) => [field, data[field]])))}`);
-          continue;
-        }
-        if (step === "linkName" && !settingConfirmed("linkName", answer.data)) {
-          return failed("BrewPage did not confirm the link name. Read the current settings before retrying.");
-        }
-        if (step === "comments") {
-          if (!settingConfirmed("comments", answer.data)) return failed("BrewPage did not confirm the comment mode. Read it with comments null before retrying.");
-          const { comments, locked, count, notes, notices } = record(answer.data);
-          const codes = Array.isArray(notices) ? notices.map((notice) => record(notice).code) : [];
-          // A management link only read the mode: a different ask is unwritten; `notes` exists only inside a profile.
-          const notSent = "manageKey" in proof && changes.comments !== null && comments !== changes.comments;
-          const inProfile = codes.includes(COMMENTS_ACCOUNT) || (notSent && typeof notes === "number");
-          const unwritten = inProfile || codes.includes(COMMENTS_FIXED) || notSent;
-          applied.push(`comments: ${JSON.stringify({ comments, locked, count, ...(codes.length ? { notices } : {}) })}`,
-            ...(unwritten ? [commentsNotChanged(context, target, inProfile, "manageKey" in proof ? "manageKey" : "ownerToken",
-              context.ownerToken(ownerToken).fromEnv)] : []));
-          continue;
-        }
-        if (step === "state" && steps.length === 1) {
-          const mergedState = record(answer.data);
-          if (typeof mergedState.declared !== "boolean") return failed("No settings receipt was received. Read the current Page data settings before retrying.");
-          return { ...context.text([`state: ${JSON.stringify(mergedState)}`, ...openLists(mergedState.config)].join("\n")), structuredContent: { mergedState } };
-        }
-        applied.push(`${step}: ${JSON.stringify(answer.data)}`, ...(step === "state" ? openLists(record(answer.data).config) : []));
-      } catch {
-        return failed("No result was received. Read the current settings before retrying this step.");
+      const answer = await sendWrite(() => unsignedSetting(context, target, proof, changes, step), ({ data }) => settingConfirmed(step, data));
+      if (!answer) return failed(`WRITE_OUTCOME_UNKNOWN: ${SETTING_UNKNOWN[step] ?? SETTINGS_OUTCOME_UNKNOWN}`, "Unconfirmed");
+      if (!answer.ok) {
+        const hint = step === "linkName" ? linkNameHint(record(answer.data).code, answer.headers.get("Retry-After"),
+          "manageKey" in proof ? "manageKey" : "ownerToken", context.ownerToken(ownerToken).fromEnv) : [];
+        return failed([apiError(answer), ...hint, ...(record(answer.data).code === "LAMBDA_PROFILE_REQUIRED" ? [LAMBDA_PROFILE_HINT] : [])].join("\n"));
       }
+      if (step === "lambda") {
+        const data = record(answer.data);
+        applied.push(`lambda: ${JSON.stringify(Object.fromEntries(LAMBDA_SWITCHES.filter((field) => field in data).map((field) => [field, data[field]])))}`);
+        continue;
+      }
+      if (step === "comments") {
+        const { comments, locked, count, notes, notices } = record(answer.data);
+        const codes = Array.isArray(notices) ? notices.map((notice) => record(notice).code) : [];
+        // A management link only read the mode: a different ask is unwritten; `notes` exists only inside a profile.
+        const notSent = "manageKey" in proof && changes.comments !== null && comments !== changes.comments;
+        const inProfile = codes.includes(COMMENTS_ACCOUNT) || (notSent && typeof notes === "number");
+        const unwritten = inProfile || codes.includes(COMMENTS_FIXED) || notSent;
+        applied.push(`comments: ${JSON.stringify({ comments, locked, count, ...(codes.length ? { notices } : {}) })}`,
+          ...(unwritten ? [commentsNotChanged(context, target, inProfile, "manageKey" in proof ? "manageKey" : "ownerToken",
+            context.ownerToken(ownerToken).fromEnv)] : []));
+        continue;
+      }
+      if (step === "state" && steps.length === 1) {
+        const mergedState = record(answer.data);
+        return { ...context.text([`state: ${JSON.stringify(mergedState)}`, ...openLists(mergedState.config)].join("\n")), structuredContent: { mergedState } };
+      }
+      applied.push(`${step}: ${JSON.stringify(answer.data)}`, ...(step === "state" ? openLists(record(answer.data).config) : []));
     }
     return context.text([...applied, ...(steps.includes("linkName") ? [LINK_NAME_FORWARDS] : [])].join("\n"));
   });
+}
+
+/** Receipt of a domain add, attach ([target] = the page it must show; BrewPage corrects its type) or check. */
+export function domainConfirmed({ data }: ApiAnswer, target?: { namespace: string; id: string }): boolean {
+  const { hostname, status, records, attachedTo } = record(data);
+  const { type, namespace, id } = record(attachedTo);
+  return typeof hostname === "string" && Boolean(hostname) && typeof status === "string" && Boolean(status) && Array.isArray(records) &&
+    (!target || (type === "html" || type === "site") && namespace === target.namespace && id === target.id);
+}
+
+export const DOMAIN_MOVE_ARGUMENT = "true only after the user agreed to take the hostname from the publication it shows now";
+/** 409 DOMAIN_ATTACHED as a question to the owner; the title is author text; [created] = after a create, whose repeat would publish again. */
+export function domainMoveQuestion(title: unknown, created?: "compact" | "legacy"): string {
+  const from = typeof title === "string" && title ? JSON.stringify(title) : "the publication it shows now";
+  if (created === "compact") return `The hostname stays where it is. Ask the user whether to move it here from ${from}; only after a yes use domains(action=attach) on this publication with move:true.`;
+  if (created === "legacy") return `The hostname stays where it is. Ask the user whether to move it here from ${from}; only after a yes call set_domain for this publication with move:true.`;
+  return `Nothing was changed. Ask the user whether to move the hostname here from ${from}; only after a yes repeat the call with move:true.`;
+}
+export const ACCEPT_IN_USE_ARGUMENT = "true only after the user, told what stops working there, agreed to use a hostname that is already in use; the answer then holds its DNS records";
+export const DOMAIN_IN_USE_STEP = "A hostname already in use: offer another one first; its records come only after the user accepts what stops working there, with";
+
+/** All a hostname in use says of itself before the user accepts: no hint, next step, record or provider. */
+const HELD_FIELDS = ["hostname", "displayHostname", "status", "problem", "serving", "suspended", "url", "attachedTo", "deliveryModeChanged", "detached", "graceEndsAt"];
+/** One domain as shown: a hostname in use leads with its warning and keeps its records back until the user [accepted]. */
+export function domainShown(item: Record<string, unknown>, accepted: boolean, again: (target: Record<string, unknown>) => string): { item: Record<string, unknown>; lead: string[] } {
+  const hint = record(item.hint);
+  const way = hint.way ? record(hint.way) : undefined;
+  if (!way && hint.action !== "change") return { item, lead: [] };
+  const { records, hostname } = item;
+  const { type, namespace, id } = record(item.attachedTo);
+  const { hostname: other } = record(hint.alternative);
+  const named = Array.isArray(records) && Array.isArray(hint.records) ? records.filter((row) => (hint.records as unknown[]).includes(record(row).type)) : [];
+  // The server's sentences can hold record values and DNS steps: before consent the risk is said here.
+  const said = way && !accepted ? `Connecting this address to BrewPage could take the current site offline.${hint.mail === true ? ` It could also stop email from reaching ${hostname}.` : ""}`
+    : [hint.text, way?.text].filter((text) => typeof text === "string" && text).join(" ");
+  const lead = [
+    `For the user, about ${hostname}: ${said}`,
+    `${typeof other === "string" ? `Another hostname, an unchecked example: ${other}. ` : ""}Offer another hostname first.`,
+    !way ? "This hostname has no DNS records to add."
+      : accepted ? "The user accepted this: its DNS records are in this answer."
+      : `Its DNS records are held back: once the user accepts that, ${again(typeof id === "string" ? { type, namespace, id, hostname } : { hostname })} returns them.`,
+  ];
+  return { item: way && accepted ? { ...item, records: named } : Object.fromEntries(HELD_FIELDS.filter((field) => field in item).map((field) => [field, item[field]])), lead };
+}
+
+const domainAgain = ({ type, ...target }: Record<string, unknown>) => `domains ${JSON.stringify({ action: "get", ...(type ? { kind: type } : {}), ...target, acceptInUse: true })}`;
+const DOMAIN_UNCONFIRMED = (action: string) => `BrewPage did not confirm the domain change. Read the current domain status with domains(action=get) before deciding whether to request ${action} again.`;
+
+/** The one attach of these tools: a hostname of another publication stays there unless [move]. */
+function attachDomain(context: CompactContext, target: { kind: "html" | "site"; namespace: string; id: string }, asked: string, move: boolean, ownerToken?: string) {
+  const hostname = asked.trim();
+  const path = context.apiPath("publications", target.kind, target.namespace, target.id, "domain");
+  return sendWrite(() => ownerToken === undefined ? context.bridge("domains", { action: "attach", ...target, hostname, move })
+    : context.api("PUT", path, { hostname, move }, ownerHeaders({ ownerToken })),
+  (sent) => domainConfirmed(sent, target));
+}
+
+/** The create's receipt after an attach that moved the page to its own subdomain: the new link, without the delivery facts of before. */
+const BEFORE_MOVE = ["deliveryMode", "requestedDeliveryMode", "effectiveDeliveryMode", "deliveryModeMatched", "deliveryModeReason", "deliveryNotice", "hostingVersion", "modeLocked"];
+export function afterMove(data: Record<string, unknown>, attached: Record<string, unknown>): Record<string, unknown> {
+  if (attached.deliveryModeChanged !== true) return data;
+  const { link } = record(attached.attachedTo);
+  return { ...Object.fromEntries(Object.entries(data).filter(([field]) => !BEFORE_MOVE.includes(field))), ...(typeof link === "string" ? { link } : {}) };
+}
+
+/** The `domain` of a create, attached after it: the receipt in [data] stands whatever the attach answers. */
+export async function attachCreated(context: CompactContext, kind: "html" | "site", data: Record<string, unknown>, hostname: string,
+  sentToken?: string): Promise<{ data: Record<string, unknown>; lines: string[] }> {
+  const missed = (why?: string) => ({ data, lines: ["Custom domain not attached. The publication is available at its BrewPage link.",
+    ...(why ? [`Notice (domain-not-attached): ${why}`] : [])] });
+  const token = context.authority === "account" ? undefined : sentToken ?? data.ownerToken;
+  if (data.isOwner === false || record(record(data.result).extras).isOwner === false || context.authority !== "account" && typeof token !== "string") return missed();
+  const answer = await attachDomain(context, { kind, namespace: String(data.namespace), id: String(data.id) }, hostname, false, token as string | undefined);
+  if (!answer) return { data, lines: [`Notice (domain-not-confirmed): WRITE_OUTCOME_UNKNOWN: ${DOMAIN_UNCONFIRMED("attach")}`] };
+  const said = record(answer.data);
+  if (said.code === "DOMAIN_ATTACHED") return missed(domainMoveQuestion(said.attachedTitle, "compact"));
+  if (!answer.ok) return missed(`${inFields(noticeInTools(apiError(answer), "compact"))} · domains(action=attach) connects it later, without publishing again.`);
+  const { item, lead } = domainShown(said, false, domainAgain);
+  return { data: { ...afterMove(data, said), customDomain: item }, lines: lead };
 }
 
 const domainSchema = {
@@ -452,6 +526,8 @@ const domainSchema = {
   id: ownerAddress.id,
   hostname: z.string().min(1).max(254).regex(/^[^\s:/?#@\\]+$/u).optional()
     .describe("Bare hostname, e.g. schedule.example.org. Required to add, attach or detach"),
+  move: z.boolean().optional().describe(`attach: ${DOMAIN_MOVE_ARGUMENT}`),
+  acceptInUse: z.boolean().optional().describe(`get: ${ACCEPT_IN_USE_ARGUMENT}`),
   ownerToken: ownerAddress.ownerToken,
   manageUrl: ownerAddress.manageUrl,
 };
@@ -464,18 +540,21 @@ function registerDomains(context: CompactContext) {
   context.register("domains", {
     title: "Manage custom domains",
     description: "List, add, attach, check, detach or remove custom domains. Attach requires a hostname and an HTML page or site target. " +
-      "Set the returned DNS records at the provider, then check once and read status with get. Detach keeps the hostname registered. Steps: get_guide topic=custom-domain.",
+      "Give the user hint.text and only the records hint.records names, then check once and read status with get. " +
+      `${DOMAIN_IN_USE_STEP} get and acceptInUse:true. ` +
+      "Detach keeps the hostname registered. Steps: get_guide topic=custom-domain.",
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
     inputSchema: domainSchema,
     hidden: ["manageUrl"],
     oauthScopes: ["domains:read", "domains:write"],
-  }, async ({ action, link, kind, namespace, id, hostname, ownerToken, manageUrl }) => {
+  }, async ({ action, link, kind, namespace, id, hostname, move, acceptInUse, ownerToken, manageUrl }) => {
     if (manageUrl !== undefined) return context.refuse(`${action} custom domain`, MANAGE_LINK_NO_PROFILE);
     const conflict = linkConflict({ link, kind, namespace, id });
     if (conflict) return context.refuse(`${action} custom domain`, conflict);
     const fields = link === undefined ? [kind, namespace, id].filter((value) => value !== undefined).length : 0;
     const invalidTarget = fields > 0 && fields !== 3;
     const refuse = (next: string) => context.refuse(`${action} custom domain`, { why: "The address does not match the action.", next });
+    if (action === "add" && (link !== undefined || fields > 0)) return refuse('To connect this page use action "attach" with the same hostname and page.');
     if (link !== undefined && !["attach", "get", "check", "remove"].includes(action)) {
       return refuse(`Use {"action":"${action}","hostname":"schedule.example.org"} without link.`);
     }
@@ -500,32 +579,35 @@ function registerDomains(context: CompactContext) {
     if (action === "attach" && (!hostname || !target)) {
       return refuse('Use {"action":"attach","hostname":"schedule.example.org","kind":"site","namespace":"public","id":"DEMO123458"}.');
     }
-    if ((action === "get" || action === "check" || action === "remove") && Boolean(hostname) === Boolean(target)) {
+    // With acceptInUse both may come: the target is read, and the user's yes counts only for that hostname.
+    if ((action === "get" || action === "check" || action === "remove") && Boolean(hostname) === Boolean(target) && !(action === "get" && acceptInUse && target)) {
       return refuse(`Use {"action":"${action}","hostname":"schedule.example.org"} or supply the full publication target alone.`);
     }
 
     const result = (answer: ApiAnswer) => {
       if (!answer.ok) {
+        if (record(answer.data).code === "DOMAIN_ATTACHED") {
+          return context.text(`attach custom domain: HTTP 409 · DOMAIN_ATTACHED\nNext: ${domainMoveQuestion(record(answer.data).attachedTitle)}`, true);
+        }
         const next = answer.status === 429 && action === "check" ? "\nRead the status with domains(action=get) after Retry-After." : "";
         return context.text(`${action} custom domain: ${apiError(answer).replace(OWNER_KEY_HELP, MANAGE_LINK_NO_PROFILE.next)}${next}`, true);
       }
-      if (answer.status !== 204) return context.text(JSON.stringify(answer.data));
+      if (answer.status !== 204) {
+        const data = record(answer.data);
+        const shown = (item: unknown) => domainShown(record(item), action === "get" && acceptInUse === true && (!target || !hostname || record(item).hostname === hostname), domainAgain);
+        const all = Array.isArray(data.items) ? data.items.map(shown) : undefined;
+        const one = shown(data);
+        return context.text([...(all ? all.flatMap(({ lead }) => lead) : one.lead), JSON.stringify(all ? { ...data, items: all.map(({ item }) => item) } : one.item)].join("\n"));
+      }
       return context.text(action === "detach"
         ? `Detached ${hostname}; it remains registered in the profile.`
         : `Removed the custom domain${hostname ? ` ${hostname}` : " on this publication"}. The BrewPage link stays available.`);
     };
+    const settled = (answer: ApiAnswer | undefined) => answer ? result(answer) : writeUnknown(context, DOMAIN_UNCONFIRMED(action));
+    const run = async (send: () => Promise<ApiAnswer>) => settled(action === "list" || action === "get" ? await send()
+      : await sendWrite(send, action === "detach" || action === "remove" ? noContent : domainConfirmed));
     if (ownerToken === undefined && context.authority === "account") {
-      const answer = await context.bridge("domains", { action, ...target, hostname });
-      const data = record(answer.data);
-      const attached = record(data.attachedTo);
-      const confirmedItem = typeof data.hostname === "string" && Boolean(data.hostname) && typeof data.status === "string" &&
-        Boolean(data.status) && Array.isArray(data.records) && typeof data.nextStep === "string" && Boolean(data.nextStep) &&
-        (action !== "attach" || (attached.type === target?.kind && attached.namespace === target?.namespace && attached.id === target?.id));
-      const confirmed = action === "add" || action === "attach" ? confirmedItem : answer.status === 204;
-      if (["add", "attach", "detach", "remove"].includes(action) && (bridgeOutcomeUnknown(answer) || answer.ok && !confirmed)) {
-        return context.text(`BrewPage did not confirm the domain change. Read the current domain status with domains(action=get) before deciding whether to request ${action} again.`, true);
-      }
-      return result(answer);
+      return action === "attach" ? settled(await attachDomain(context, target!, hostname!, move === true)) : run(() => context.bridge("domains", { action, ...target, hostname: target ? undefined : hostname }));
     }
     const { token } = context.ownerToken(ownerToken);
     if (!token) return context.refuse(`${action} custom domain`, {
@@ -537,12 +619,12 @@ function registerDomains(context: CompactContext) {
     const path = target ? context.apiPath("publications", target.kind, target.namespace, target.id, "domain")
       : hostname ? context.apiPath("domains", hostname) : context.apiPath("domains");
     switch (action) {
-      case "add": return result(await context.api("POST", context.apiPath("domains"), { hostname }, headers));
-      case "attach": return result(await context.api("PUT", path, { hostname }, headers));
-      case "check": return result(await context.api("POST", `${path}/check`, undefined, headers));
-      case "detach": return result(await context.api("DELETE", `${path}/attachment`, undefined, headers));
-      case "remove": return result(await context.api("DELETE", path, undefined, headers));
-      default: return result(await context.api("GET", path, undefined, headers));
+      case "add": return run(() => context.api("POST", context.apiPath("domains"), { hostname }, headers));
+      case "attach": return settled(await attachDomain(context, target!, hostname!, move === true, token));
+      case "check": return run(() => context.api("POST", `${path}/check`, undefined, headers));
+      case "detach": return run(() => context.api("DELETE", `${path}/attachment`, undefined, headers));
+      case "remove": return run(() => context.api("DELETE", path, undefined, headers));
+      default: return run(() => context.api("GET", path, undefined, headers));
     }
   });
 }

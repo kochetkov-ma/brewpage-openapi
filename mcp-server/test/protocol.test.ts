@@ -346,7 +346,7 @@ const serverInstructions = (envDefault: string) => [
     "get_page_data reads it, set_page_data writes author entries, configure_page_data changes settings, delete_page_data moderates; each takes namespace, id and ownerToken, or the management link as manageUrl. " +
     "For a form, poll, quiz, RSVP, guestbook, game, flashcards, habit tracker, to-do planner or movie club first look for a ready template: get_guide topic templates.",
   "HTML pages and sites show a small BrewPage badge; page code must not hide or alter it. A profile can turn it off on up to 5 pages (set_publication).",
-  "A custom domain, only when the user asks for their own domain: set_domain, the user creates the returned DNS records, check_domain once, then list_domains until it is active. Steps and fixes: get_guide topic custom-domain.",
+  "A custom domain, only when the user asks for their own domain: set_domain, the user adds only the returned DNS records, check_domain once, then list_domains until it is active. A hostname in use: first offer another one. Steps and fixes: get_guide topic custom-domain.",
 ].join("\n");
 const INSTRUCTIONS_BY_TRANSPORT = {
   stdio: { text: serverInstructions(" (local server: env BREWPAGE_OWNER_TOKEN is the default)"), firstParagraph: 448 },

@@ -1,5 +1,23 @@
 # Release Notes
 
+## MCP 3.18.0 — Clear steps for your own domain, and no double publishing
+
+- Connecting your own domain: your AI app now gets BrewPage's own short instruction with the DNS records to add. When the address is already in use, the answer first says what would stop working and suggests another address. The DNS records and steps come after you agree.
+- When a domain already shows one of your pages, your AI app asks you before connecting it to another one. This also holds when you publish a new page together with a domain: the page is published with its link, and the domain stays where it is until you agree. Before, the domain could move without a question.
+- The tools no longer suggest removing a page's password to connect a domain, or deleting DNS records after a domain is removed.
+- When the connection breaks during a change (publishing, editing, deleting, settings, page data, domains, tokens), the answer now says that the change may already have happened and how to check. Before, it could report success or suggest doing it again, which could leave you with two pages.
+- When several settings are changed at once and one of them fails, the answer says which ones are saved and which are left.
+- When a page is published but its domain cannot be connected, you still get the page's link, and only the domain is left to connect.
+- When the connection breaks while page data is read, you see an error. Before, the answer could look empty.
+- The 13 tools keep their names. `domains` has two new optional settings: `move` moves a domain from another page, `acceptInUse` returns the DNS records of an address already in use. Both are for use after you agree.
+
+## API contract 2.148.1 — 2026-12-31
+
+- Synced from the integration-tested contract of brewpage-app release v2.148.1 (source `a1778089e7ce943529a1feba4a16cacb4a8ed77a`), clean tree. 89 paths and 122 operations, unchanged; Page data host 21 operations, unchanged.
+- An answer about a custom domain has a new `hint`: one ready sentence, what to do next and which DNS records to add now.
+- Connecting a domain takes an optional `move`. With `move: false` a domain that shows another publication stays there, and the answer names that publication.
+- Uploading the same site files again with another start page and your owner token opens the page you chose, on the same link.
+
 ## MCP 3.17.0 — A title of up to 200 characters never stops a publish
 
 - Ask your AI app to publish something under a title, and it is published at once. Before, the call was refused when the page had another title, and for files, JSON and key-value stores.

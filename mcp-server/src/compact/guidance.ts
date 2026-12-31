@@ -47,6 +47,20 @@ const NOTICE_STEPS: ReadonlyArray<readonly [RegExp, string, string?]> = [
 ];
 export const noticeInTools = (text: string, catalog: "compact" | "legacy"): string =>
   NOTICE_STEPS.reduce((line, [rest, now, older = now]) => line.replace(rest, () => catalog === "compact" ? now : older), text);
+/** Next steps of the current tools, which run a signed call of an older tool, named as the older tools. */
+const OLDER_STEPS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/\bdomains \{"action":"get","kind":(?=.*"acceptInUse":true\} returns them)/g, 'list_domains {"type":'], [/\bdomains \{"action":"get",(?=.*"acceptInUse":true\} returns them)/g, "list_domains {"],
+  [/use domains\(action=attach\) on this publication/g, "call set_domain for this publication"], [/\bdomains\(action=attach\)/g, "set_domain"], [/\bdomains\(action=get\)/g, "list_domains"],
+  [/\bread_publication shows this publication\b/g, "get_page shows this publication"], [/\blist_publications your own ones\b/g, "search_gallery with mine=true your own ones"],
+  [/\bwith read_publication\b/g, "with get_page"], [/\bwith list_publications\b/g, "with search_gallery mine=true"],
+  [/ with read_page_data before/g, " with get_page_data before"], [/\bread_page_data with the returned\b/g, "get_page_data with the returned"],
+];
+const older = (text: string): string => OLDER_STEPS.reduce((line, [step, name]) => line.replace(step, name), text);
+export function inOlderTools(answer: ToolAnswer): ToolAnswer {
+  const { guidance } = answer.structuredContent ?? {};
+  return { ...answer, content: answer.content.map((item) => ({ ...item, text: older(item.text) })),
+    ...(typeof guidance === "string" ? { structuredContent: { ...answer.structuredContent, guidance: older(guidance) } } : {}) };
+}
 /** `Notice` lines of a Page data list: why it is empty. At most 5 of 2,000 characters; an older BrewPage sends none. */
 export const listNoticeLines = (notices: unknown, catalog: "compact" | "legacy"): string[] =>
   (Array.isArray(notices) ? notices as Array<{ code?: unknown; message?: unknown } | null> : [])

@@ -13,7 +13,7 @@ import { currentCall, HTML_ONLY_FAILURE, permitsHtmlOnly, RETIRED_TOOLS, TOOL_SE
 import { pageDataCommitted } from "./compact/page-data.js";
 import { bridgeChallenge, canUseBearerWithoutExplicitProof, challengeHeader, connectionRequired, createBridge,
   insufficientScope, invalidToken, MCP_PATH, SIGN_IN_PATH, signInHeader, toolAuthority, type AuthChallenge, type Bridge } from "./compact/auth.js";
-import { COMPACT_TOOL_NAMES, LEGACY_TOOL_NAMES, SourceStatus, SourceTooLarge, SourceTooSlow, type Scope } from "./compact/context.js";
+import { COMPACT_TOOL_NAMES, LEGACY_TOOL_NAMES, publicationConfirmed, SourceStatus, SourceTooLarge, SourceTooSlow, type Scope } from "./compact/context.js";
 import { createServer, OWNER_TOKEN_ENV, REMOTE, USER_AGENT, userAgentFor, type FailureDetail, type FailureReason } from "./tools.js";
 import { factAnswer, factText } from "./agent-answers.js";
 import { AGENT_HEADER, agentOf, linkOnlyAgent } from "./agents.js";
@@ -821,13 +821,16 @@ async function main(): Promise<void> {
         return;
       }
       let signedFailure: AuthChallenge | undefined;
+      let published = false;
       const bridgeCall: Bridge = async (operation, args, bridgeOptions, signal) => {
         const answer = await bridge.call(operation, args, bridgeOptions, signal);
         const progress = operation === "publication_settings" ? (answer.data as { applied?: unknown } | null)?.applied : undefined;
-        const committed = (Array.isArray(progress) && progress.length > 0)
+        // A challenge after a confirmed publish would make the client send the publish again.
+        const committed = published || (Array.isArray(progress) && progress.length > 0)
           || (operation === "write_page_data" && pageDataCommitted("saved", answer.data))
           || (operation === "delete_page_data" && pageDataCommitted("deleted", answer.data));
         if (account && !committed) signedFailure ??= bridgeChallenge(answer, granted);
+        published ||= (operation === "publish" || operation === "publish_file") && answer.ok && publicationConfirmed(answer);
         return answer;
       };
       // Only the grant the bridge verified above raises the cap; an owner token alone never does.

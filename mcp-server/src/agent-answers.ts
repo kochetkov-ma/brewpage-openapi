@@ -26,10 +26,10 @@ const stated = (text: string) => text.replace(/\bmust not\b/g, "cannot").replace
 
 /** One sentence: as it is, as a statement, or what is left of it without its instructing clauses. */
 function sentence(text: string): string {
-  // Quoted examples, objects and user values are no clauses of ours.
+  // Quoted examples, objects, outcome codes and user values are no clauses of ours.
   const held: string[] = [];
   const hide = (value: string) => `\u0001${held.push(value) - 1}\u0001`;
-  const bare = stated(text.replace(/"(?:\\.|[^"\\])*"/g, hide).replace(/\{[^{}]*\}/g, hide));
+  const bare = stated(text.replace(/"(?:\\.|[^"\\])*"/g, hide).replace(/\{[^{}]*\}/g, hide).replace(/\b[A-Z]+(?:_[A-Z]+)+\b/g, hide));
   const kept = DIRECTS.test(bare) ? bare.split(/(?<=[;:]) /).filter((clause) => !DIRECTS.test(clause) && clause !== "Accepted:").join(" ").replace(/[;:]$/, ".") : bare;
   const shown = /^[A-Z]/.test(text) ? kept.replace(/^[a-z](?!\w*:\/\/)/, (letter) => letter.toUpperCase()) : kept;
   // An object holds quoted parts of its own.
@@ -46,7 +46,7 @@ export function factText(text: string): string {
 
 /** Prose fields of an API answer; everything else in it is data. */
 const PROSE_PATHS = [/^(?:failed\.|result\.)?(?:message|reason)$/, /^(?:mergedState\.|applied\.\d+\.result\.)?notices\.\d+\.message$/, /^(?:visibilityNotice|deliveryNotice|nextStep|notice|hint|guidance)$/,
-  /^(?:items\.\d+|domain|customDomain)\.nextStep$|^domainFailure\.message$/, /^(?:failed|blocked)\.\d+\.message$/];
+  /^(?:items\.\d+|domain|customDomain)\.nextStep$/, /^(?:failed|blocked)\.\d+\.message$/];
 function factFields(value: unknown, path = ""): unknown {
   if (typeof value === "string") return PROSE_PATHS.some((prose) => prose.test(path)) ? factText(value) : value;
   if (Array.isArray(value)) return value.map((item, index) => factFields(item, `${path}${path && "."}${index}`));
@@ -59,7 +59,7 @@ function parsed(text: string): unknown {
 }
 
 const DATA_LINE = /^(?:Title|TITLE|Settings|Saved before it|Deleted before it|Not attempted|Applied|Skipped): |^[^:]{1,40}: \S+$/;
-const PROSE_LINE = /^((?:Notice|WARNING|SECURITY ALERT) \([a-z-]+\): |Delivery notice: |Failed: \S+ · |Failed to .*? \((?:\d+|[a-z]+)\): |Input validation error: Invalid arguments for tool \w+: )(.*)$/;
+const PROSE_LINE = /^((?:Notice|WARNING|SECURITY ALERT) \([a-z-]+\): |Delivery notice: |(?:Failed|Unconfirmed): \S+ · |Failed to .*? \((?:\d+|[a-z]+)\): |Input validation error: Invalid arguments for tool \w+: )(.*)$/;
 
 /** `HTTP 409 · CODE · message · reason · Retry-After: 60`, after whatever names the request. */
 const STATUS_LINE = /^(.*?HTTP \d{3})( · .*)?$/;

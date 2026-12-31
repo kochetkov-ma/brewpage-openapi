@@ -439,6 +439,34 @@ test("account, notification and guide calls choose the configured authority and 
   }, "each result uses its expected route and least proof");
 });
 
+test("a grant revoked between a publish and its domain keeps the receipt and never asks to publish again", { timeout: 15_000 }, async (t) => {
+  // GIVEN a bridge that stores the publication and answers 401 to the attach after it.
+  const stored = { kind: "html", namespace: "quiet-word", id: "TestPage01", link: "https://brewpage.app/quiet-word/TestPage01", isOwner: true,
+    manageUrl: "https://account.brewpage.app/p/html/quiet-word/TestPage01" };
+  const f = await fixture(t, undefined, { catalog: "", bridgeSecret: "mock-internal-service", respond: ({ url }) =>
+    url.endsWith("/session") ? { status: 200, body: { scopes: ["publications:write", "domains:write"] } }
+      : url.endsWith("/publish") ? { status: 201, body: stored } : { status: 401, body: { code: "invalid_token", message: "The grant is no longer active." } } });
+  const domain = "docs.example.org";
+  const rows = [
+    { name: "publish", args: { content: "<p>x</p>", domain }, later: "domains(action=attach) connects it later" },
+    { name: "publish_html", args: { content: "<p>x</p>", domain }, later: "set_domain connects it later" },
+    { name: "publish_html", args: { content: "<p>x</p>", domain, showTopBar: true }, later: "set_domain connects it later" },
+    { name: "publish_site", args: { entryContent: "<p>x</p>", domain }, later: "set_domain connects it later" },
+  ];
+  // WHEN each tool publishes with a domain through the running server.
+  const actual = await Promise.all(rows.map(async ({ name, args, later }, index) => {
+    const reply = await f.post({ "X-Forwarded-For": `198.51.100.${41 + index}`, Authorization: "Bearer fixture-grant" }, "POST", toolCall(name, args));
+    const { result } = await reply.json();
+    const { text } = result.content[0];
+    return { name, status: reply.status, challenge: reply.headers.get("WWW-Authenticate"), isError: result.isError ?? false, link: text.includes(stored.link), manage: text.includes(stored.manageUrl), later: text.includes(later) };
+  }));
+  // THEN the receipt comes back without a challenge, after one publish and one attach each.
+  assert.deepEqual({ actual, sent: f.requests.map(({ url }) => url.split("/").at(-1)).sort() }, {
+    actual: rows.map(({ name }) => ({ name, status: 200, challenge: null, isError: false, link: true, manage: true, later: true })),
+    sent: ["domains", "publish", "session"].flatMap((operation) => rows.map(() => operation)),
+  }, "only the attach is left to do");
+});
+
 test("cached publishing uses its chosen proof and a revoked bridge write is never replayed", { timeout: 15_000 }, async (t) => {
   // GIVEN the recovery catalog with a verifier and a publish bridge that can revoke a grant after preflight.
   const created = { kind: "html", namespace: "public", id: "TestPage01", link: "https://fixture.example.invalid/", access: "public", listed: true };
@@ -775,7 +803,7 @@ test("log lines group by daily-salted client and session hashes, never the addre
 
 test("the log line of a page-data call has the tool name and status, never the list, entry, value, key or link", { timeout: 15_000 }, async (t) => {
   // GIVEN the HTTP entry and a remote client holding a management link.
-  const f = await fixture(t);
+  const f = await fixture(t, undefined, { body: { key: "secret-entry", version: 1 } });
   const client = await f.connect();
   // WHEN it writes an author entry.
   const result = await client.callTool({ name: "set_page_data", arguments: { manageUrl: MANAGE_LINK, collection: "secret-list",
@@ -836,7 +864,7 @@ for (const scenario of [
 
 test("a burst of 20 calls from one shared-egress address all succeed: queued, never refused", { timeout: 15_000 }, async (t) => {
   // GIVEN a backend holding answers and a platform egress range exempt from per-client caps.
-  const f = await fixture(t, "127.0.0.1/32", { hold: true, shared: "198.51.100.0/24" });
+  const f = await fixture(t, "127.0.0.1/32", { hold: true, shared: "198.51.100.0/24", body: { namespace: "public", id: "FixLink001", link: "https://brewpage.app/public/FixLink001" } });
   const calls = [
     ...Array(6).fill(TOOLS_LIST), ...Array(10).fill(PUBLISH), ...Array(4).fill(toolCall("publish_html", { content: "x".repeat(1.5 * MIB) })),
   ];
@@ -1601,8 +1629,8 @@ test("GET /metrics counts guided calls apart and labels the new failure reasons"
   ], "guided outcome, new reasons and the two Claude classes");
 });
 
-/** sha256 of every served instructions text and tools/list below. After 3.16.0 one text moved it: `title` of `publish` is reported, never refused. */
-const CATALOG_DIGEST = "354c4268680738353df250e11dbe6bad10815a36138704ee6d3565752551fbb1";
+/** sha256 of every served instructions text and tools/list below. After 3.16.0 one text moved it: `title` of `publish` is reported, never refused; then `move`, `acceptInUse` and the server's `hint` of domains. */
+const CATALOG_DIGEST = "8c8d916cf9b4e2ad8aeb6a006d67c2b2b27ec8a08706b24349c9877b6a6bc110";
 
 test("instructions and tools/list keep their pinned bytes for every catalog, address and caller", { timeout: 30_000 }, async (t) => {
   // GIVEN the hosted entry with Anthropic egress and a bridge that verifies one grant, plus the stdio server in process.
