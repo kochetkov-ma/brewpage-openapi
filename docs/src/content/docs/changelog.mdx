@@ -8,11 +8,11 @@ order: 5
 
 ## MCP 3.18.0 — domain steps come from BrewPage, and a cut answer is never a success
 
-`domains` answers carry the server's `hint` (`text`, `action`, `records`, `way`, `alternative`) and `nextStep` unchanged; the package adds no DNS advice of its own. Only the record types in `hint.records` are to be added, and with `hint.way` only after the owner accepts its warning. An older BrewPage without `hint` answers as before with `records` and `nextStep`.
+`domains` answers carry the server's `hint` (`text`, `action`, `records`, `way`, `alternative`) and `nextStep`; Claude and Meta apps get `nextStep` reworded as plain facts. Only the record types in `hint.records` are to be added. For a hostname already in use the answer starts with the warning and another hostname, and `records` is left out; after the owner accepts, `domains` with `action: "get"` and `acceptInUse: true` returns them (`list_domains` with `acceptInUse: true` in the older tools). An older BrewPage without `hint` answers as before with `records` and `nextStep`.
 
-`domains` with `action: "attach"` (and the older `set_domain`) takes an optional `move`. Without `move: true` a hostname that shows another publication is refused with `DOMAIN_ATTACHED` and a question for the owner. On a connected account an older BrewPage without `move` refuses the attach with `400` and moves nothing. `domain` on `publish` still takes the hostname over.
+`domains` with `action: "attach"` (and the older `set_domain`) takes an optional `move`. Without `move: true` a hostname that shows another publication is refused with `DOMAIN_ATTACHED` and a question for the owner. On a connected account an older BrewPage without `move` refuses the attach with `400` and moves nothing; with an owner token such a BrewPage ignores the field and moves the hostname. `domain` on `publish` and the older `publish_html` is attached after the publish by the same rule: the receipt always comes back, and a hostname that shows another publication stays there with the same question.
 
-An answer cut midway is an error: a read never looks empty, and a create, a page data change or a deletion says `WRITE_OUTCOME_UNKNOWN` instead of asking for a repeat. 13 tools; names unchanged.
+An answer cut midway is an error: a read never looks empty, and a change whose answer is lost says `WRITE_OUTCOME_UNKNOWN` and names what shows the result, instead of reporting success or asking for a repeat. 13 tools; names unchanged.
 
 ## API contract 2.148.1 — one next step for a custom domain
 

@@ -125,9 +125,11 @@ const TEXTS: Partial<Record<CompactToolName, ToolTexts>> = {
     fields: { ...PAGE_FIELDS, userId: `Id of a person of the page's sign-in list; their entries stay. With who "anyone" a removed person can join again, a blocked one can't. ${USERS_PROOF}` },
   },
   domains: {
-    description: "Lists, adds, attaches, checks, detaches or removes custom domains of a BrewPage profile. attach takes a hostname and an HTML page or site. add and attach return `hint` (a sentence for the domain owner and, in `records`, the types of DNS records to add) and the records; " +
-      "check looks them up, get returns the status. detach keeps the hostname registered.",
-    fields: { ...PAGE_FIELDS, move: "attach: true takes the hostname from the publication it shows now, with the user's agreement" },
+    description: "Lists, adds, attaches, checks, detaches or removes custom domains of a BrewPage profile. attach takes a hostname and an HTML page or site. add and attach return `hint` (a sentence for the domain owner and, in `records`, the types of DNS records to add) and the records. " +
+      "For a hostname already in use, the answer leads with what would stop working and another hostname; its records come only with the user's agreement (get with acceptInUse). A hostname that shows another publication stays there without move. " +
+      "check looks the records up, get returns the status. detach keeps the hostname registered.",
+    fields: { ...PAGE_FIELDS, move: "attach: true takes the hostname from the publication it shows now, with the user's agreement",
+      acceptInUse: "get: true returns the DNS records of a hostname already in use, with the user's agreement to what stops working there" },
   },
   account: {
     description: "Shows the connection status and masked tokens, or changes the publishing access of a BrewPage account. status with requireAccount=true asks for a BrewPage sign-in. " +

@@ -46,7 +46,7 @@ export function factText(text: string): string {
 
 /** Prose fields of an API answer; everything else in it is data. */
 const PROSE_PATHS = [/^(?:failed\.|result\.)?(?:message|reason)$/, /^(?:mergedState\.|applied\.\d+\.result\.)?notices\.\d+\.message$/, /^(?:visibilityNotice|deliveryNotice|nextStep|notice|hint|guidance)$/,
-  /^(?:items\.\d+|domain|customDomain)\.nextStep$|^domainFailure\.message$/, /^(?:failed|blocked)\.\d+\.message$/];
+  /^(?:items\.\d+|domain|customDomain)\.nextStep$/, /^(?:failed|blocked)\.\d+\.message$/];
 function factFields(value: unknown, path = ""): unknown {
   if (typeof value === "string") return PROSE_PATHS.some((prose) => prose.test(path)) ? factText(value) : value;
   if (Array.isArray(value)) return value.map((item, index) => factFields(item, `${path}${path && "."}${index}`));

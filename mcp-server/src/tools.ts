@@ -18,7 +18,7 @@ import { NO_GUESSING, NO_PROOF_NO_CALL, READ_MISS } from "./compact/links.js";
 import { linkFromTargetFields, MANAGE_URL_WINS, publicDefaultAllowed, settleTarget } from "./compact/target-tolerance.js";
 import { registerPageData } from "./compact/page-data.js";
 import { registerPublications, writeOutcomeUnknown } from "./compact/publications.js";
-import { domainConfirmed, settingConfirmed, DOMAIN_MOVE_ARGUMENT, domainMoveQuestion, registerSettingsDomains, settingsConfirmed, SETTINGS_OUTCOME_UNKNOWN } from "./compact/settings-domains.js";
+import { ACCEPT_IN_USE_ARGUMENT, DOMAIN_IN_USE_STEP, domainConfirmed, domainShown, settingConfirmed, DOMAIN_MOVE_ARGUMENT, domainMoveQuestion, registerSettingsDomains, settingsConfirmed, SETTINGS_OUTCOME_UNKNOWN } from "./compact/settings-domains.js";
 import { DOMAIN_PROBLEMS, DOMAIN_STATUSES } from "./guides/custom-domain.js";
 import { PAGE_DATA_GUIDE } from "./guides/page-data.js";
 import { withGuideReference } from "./guides/reference.js";
@@ -62,7 +62,7 @@ export function serverInstructions(profile: Profile = LOCAL): string {
       "get_page_data reads it, set_page_data writes author entries, configure_page_data changes settings, delete_page_data moderates; each takes namespace, id and ownerToken, or the management link as manageUrl. " +
       "For a form, poll, quiz, RSVP, guestbook, game, flashcards, habit tracker, to-do planner or movie club first look for a ready template: get_guide topic templates.",
     "HTML pages and sites show a small BrewPage badge; page code must not hide or alter it. A profile can turn it off on up to 5 pages (set_publication).",
-    "A custom domain, only when the user asks for their own domain: set_domain, the user creates the returned DNS records, check_domain once, then list_domains until it is active. Steps and fixes: get_guide topic custom-domain.",
+    "A custom domain, only when the user asks for their own domain: set_domain, the user adds only the returned DNS records, check_domain once, then list_domains until it is active. A hostname in use: first offer another one. Steps and fixes: get_guide topic custom-domain.",
   ].join("\n");
 }
 
@@ -453,7 +453,7 @@ const CUSTOM_DOMAIN_GUIDE = [
   "Steps:",
   "1) set_domain (type, namespace, id, hostname), or `domain` on publish_html. The hostname is bare: www.example.com or example.com, no scheme or path.",
   "2) Relay the result: its `For the user:` line (the `hint`) and exactly the DNS records it allows (`host` is the name DNS panels ask for); no DNS advice of your own.",
-  "   When the hostname is in use already, offer another one first; give the records only after the user accepts the warning.",
+  `   ${DOMAIN_IN_USE_STEP} list_domains and acceptInUse:true.`,
   "3) When the user says the records exist: check_domain once.",
   "4) Read the status with list_domains (type, namespace, id) until it is active. BrewPage checks on its own (first full check about 15 minutes after adding);",
   "   usually live within 30 minutes, HTTPS is issued automatically. check_domain again only after a DNS change; on 429 wait Retry-After and read instead.",
@@ -472,11 +472,13 @@ const domainStepInTools = (step: string): string => step
   .replace(/PUT \/api\/publications\/\S+\/domain\b|POST \/api\/domains\b/g, "set_domain");
 
 /** One custom domain (`DomainItem`): status, then the server's own `hint`, the records it allows and `nextStep`. */
-function domainLines(item: Record<string, unknown>): string[] {
+function domainLines(answer: Record<string, unknown>, accepted = false): string[] {
+  const { item, lead } = domainShown(answer, accepted, (target) => `list_domains ${JSON.stringify({ ...target, acceptInUse: true })}`);
   const { hostname, displayHostname, problem, url } = item;
   const records = Array.isArray(item.records) ? item.records as Array<Record<string, unknown>> : [];
   const lines = [
     `Domain: ${hostname}${typeof displayHostname === "string" && displayHostname !== hostname ? ` (${displayHostname})` : ""}`,
+    ...lead,
     `Status: ${item.status}`,
   ];
   if (typeof problem === "string" && problem) lines.push(`Problem: ${problem}`);
@@ -493,59 +495,37 @@ function domainLines(item: Record<string, unknown>): string[] {
   }
   // An older BrewPage sends no `hint`: every record is shown, as before.
   const hint = isPlainObject(item.hint) ? item.hint : undefined;
-  const way = isPlainObject(hint?.way) ? hint.way : undefined;
   const allowed = Array.isArray(hint?.records) ? hint.records : undefined;
   const rows = allowed ? records.filter((record) => allowed.includes(record.type)) : records;
-  if (typeof hint?.text === "string") lines.push(`For the user: ${hint.text}`);
-  if (isPlainObject(hint?.alternative)) lines.push(`Another hostname, an unchecked example: ${hint.alternative.hostname}`);
-  if (rows.length === 0) lines.push(`DNS records to add now: none`);
-  else lines.push(way ? `DNS records, only after the user accepts ${typeof way.text === "string" ? `this: ${way.text}` : "the warning above"}`
-    : allowed ? `DNS records to add now, verbatim:` : `DNS records (records[], verbatim):`, ...rows.map((record) => `  ${JSON.stringify(record)}`));
+  if (lead.length) lines.push(...rows.map((record) => `  ${JSON.stringify(record)}`));
+  else if (typeof hint?.text === "string") lines.push(`For the user: ${hint.text}`);
+  if (!lead.length && isPlainObject(hint?.alternative)) lines.push(`Another hostname, an unchecked example: ${hint.alternative.hostname}`);
+  if (!lead.length && rows.length === 0) lines.push(`DNS records to add now: none`);
+  else if (!lead.length) lines.push(allowed ? `DNS records to add now, verbatim:` : `DNS records (records[], verbatim):`, ...rows.map((record) => `  ${JSON.stringify(record)}`));
   if (typeof item.nextStep === "string" && item.nextStep) lines.push(`Next: ${domainStepInTools(item.nextStep)}`);
   return lines;
 }
 
-/** 403 `DOMAIN_NEEDS_ACCOUNT` and its create notice: the profile step in the user's hands, then `then`. */
+/** 403 `DOMAIN_NEEDS_ACCOUNT`: the profile step in the user's hands, then `then`. */
 function domainNeedsProfile(fromEnv: boolean, then: string): string {
   return `The owner token is in no BrewPage profile. Give the user the owner token (it is theirs${fromEnv ? `; it is the ${OWNER_TOKEN_ENV} value in this server's settings` : ""}) ` +
     `and ask them to sign in at ${DOMAIN_TOKENS_PAGE} (free), press "Add existing token" and paste it; then ${then}. With an admin profile token bind_token adds it instead.`;
 }
 
 const DOMAIN_LIMIT_NEXT = "remove_domain frees one; a hostname already in the profile can move here: set_domain, after the user agrees.";
-/** 400 `DOMAIN_NOT_REGISTERED` and its create notice; the caller appends the call to make next. */
+/** 400 `DOMAIN_NOT_REGISTERED`; the caller appends the call to make next. */
 const DOMAIN_NOT_REGISTERED_NEXT = "Tell the user what the message says and check the spelling of the hostname;";
-/** 409 `DOMAIN_PROFILE_AMBIGUOUS` and its create notice; `then` = the call to make with the profile token. */
+/** 409 `DOMAIN_PROFILE_AMBIGUOUS`; `then` = the call to make with the profile token. */
 function domainAmbiguous(then: string): string {
   return `The token is in several profiles: ${then} with a profile token of the profile that should hold the custom domain (minted at ${DOMAIN_TOKENS_PAGE}).`;
 }
 
-/** Next step per `domain-*` notice of a create; other codes point at the notice text. */
-function publishDomainNext(code: string, fromEnv: boolean): string {
-  if (code === "domain-needs-account") return ` ${domainNeedsProfile(fromEnv, "call set_domain for this publication")}`;
-  if (code === "domain-limit-reached") return ` Next: ${DOMAIN_LIMIT_NEXT}`;
-  if (code === "domain-profile-ambiguous") return ` ${domainAmbiguous("call set_domain")}`;
-  if (code === "domain-not-eligible" || code === "domain-invalid") return " The domain notice above says what to fix; then set_domain connects it.";
-  if (code === "domain-not-registered") return ` ${DOMAIN_NOT_REGISTERED_NEXT} then set_domain connects it.`;
-  if (code === "domain-account-restricted") return " The domain notice above says why.";
-  return " The domain notice above says why. set_domain connects it later.";
-}
-
-/** Create with `domain`: the returned `customDomain`, else a line saying it was not set plus the next step of its `domain-*` notice. */
-function publishDomainLines(data: Record<string, unknown>, requested?: string, fromEnv = false): string[] {
-  const item = data.customDomain;
-  if (item && typeof item === "object") return [``, `CUSTOM DOMAIN`, ...domainLines(item as Record<string, unknown>)];
-  if (!requested) return [];
-  const notice = notices(data).find((n) => n.code.startsWith("domain-"));
-  return [``, `CUSTOM DOMAIN: ${requested} was not set; the publication is live at its BrewPage link.` +
-    (notice ? publishDomainNext(notice.code, fromEnv) : " set_domain connects it later.")];
-}
-
-/** Next step after a custom-domain refusal; `address` = how the call named the domain. Other codes keep the server answer alone. */
-function domainHints(data: unknown, address: "publication" | "hostname" | "list", fromEnv = false): string[] {
+/** Next step after a custom-domain refusal; `address` = how the call named the domain. Other codes keep the server answer alone; [later] = the call after a create. */
+function domainHints(data: unknown, address: "publication" | "hostname" | "list", fromEnv = false, later?: string): string[] {
   const { code, limit, used, reason, attachedTitle } = (data ?? {}) as { code?: unknown; limit?: unknown; used?: unknown; reason?: unknown; attachedTitle?: unknown };
   switch (code) {
-    case "DOMAIN_ATTACHED": return [domainMoveQuestion(attachedTitle)];
-    case "DOMAIN_NEEDS_ACCOUNT": return [domainNeedsProfile(fromEnv, "repeat this call")];
+    case "DOMAIN_ATTACHED": return [domainMoveQuestion(attachedTitle, later ? "legacy" : undefined)];
+    case "DOMAIN_NEEDS_ACCOUNT": return [domainNeedsProfile(fromEnv, later ?? "repeat this call")];
     case "DOMAIN_LIMIT": return typeof limit === "number" && limit > 0
       ? [`The profile uses ${typeof used === "number" ? used : limit} of ${limit} custom domains: ${DOMAIN_LIMIT_NEXT}`] : [];
     case "ADMIN_TOKEN_REQUIRED": return ["This call needs an admin profile token." + (address === "publication" ? ""
@@ -554,9 +534,9 @@ function domainHints(data: unknown, address: "publication" | "hostname" | "list"
     case "DOMAIN_NOT_FOUND": return ["No custom domain there: list_domains shows the profile's custom domains; set_domain connects one."];
     case "INVALID_HOSTNAME": return ["Pass one bare hostname such as www.example.com or example.com (no scheme, path or port); the message says what to fix."];
     case "DOMAIN_NOT_ALLOWED": return ["brewpage.app addresses and some domains cannot be used: ask the user for a domain they own."];
-    case "DOMAIN_NOT_REGISTERED": return [`${DOMAIN_NOT_REGISTERED_NEXT} then repeat this call.`];
+    case "DOMAIN_NOT_REGISTERED": return [`${DOMAIN_NOT_REGISTERED_NEXT} then ${later ?? "repeat this call"}.`];
     case "NOT_ELIGIBLE": return typeof reason === "string" && DOMAIN_REASONS[reason] ? [`This publication cannot take a custom domain: ${DOMAIN_REASONS[reason]}.`] : [];
-    case "DOMAIN_PROFILE_AMBIGUOUS": return [domainAmbiguous("repeat")];
+    case "DOMAIN_PROFILE_AMBIGUOUS": return [domainAmbiguous(later ?? "repeat")];
     case "OWNER_TOKEN_REVOKED": case "OWNER_TOKEN_EXPIRED":
       return [`The token ${code === "OWNER_TOKEN_REVOKED" ? "was revoked" : "expired"}: repeat with another profile token or the publication's owner token.`];
     case "ACCOUNT_RESTRICTED": case "ACCOUNT_BLOCKED":
@@ -1308,7 +1288,8 @@ export function createServer(options: ServerOptions = {}): McpServer {
     sentOwnerToken?: string;
     /** false for JSON and KV: never listed, so no hint to publish in `public`. */
     listable?: boolean;
-    requestedDomain?: string;
+    /** What became of the `domain` of this create. */
+    domainLines?: string[];
     sentState?: Record<string, unknown> | null;
     /** A site's first line, its lines after the title and the purpose of its owner token. */
     site?: { lead: string; details: string[]; purpose: string };
@@ -1328,7 +1309,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
 
   /** The one answer of every create: share link, then the private management link with the hand-over sentence. */
   function formatPublishResponse(data: Record<string, unknown>, answer: PublishAnswer = {}): string {
-    const { effectiveNamespace, sentOwnerToken, listable = true, requestedDomain, sentState, site, headers } = answer;
+    const { effectiveNamespace, sentOwnerToken, listable = true, domainLines: connected = [], sentState, site, headers } = answer;
     const lines = [
       ...credentialAlertLines(data),
       publishLead(data, headers, site?.lead ?? `Published successfully!`),
@@ -1345,7 +1326,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
     if (data.expiresAt) lines.push(`Expires: ${data.expiresAt}`);
     lines.push(...hostingResponseLines(data));
     lines.push(...pageDataPublishLines(data, sentState));
-    lines.push(...publishDomainLines(data, requestedDomain, sentOwnerToken !== undefined && sentOwnerToken === defaultOwnerToken));
+    lines.push(...connected);
     lines.push(...ownerTokenLines(data, site?.purpose ?? "update or delete this resource later", sentOwnerToken));
     lines.push(...ownerLinkLines(data));
     const ns = ((data.namespace as string | undefined) || effectiveNamespace) || "";
@@ -1353,6 +1334,33 @@ export function createServer(options: ServerOptions = {}): McpServer {
       lines.push(``, data.access === "protected" ? PROTECTED_UNLISTED_NOTICE : UNLISTED_NOTICE + (listable && !linkOnly ? LISTABLE_HINT : ""));
     }
     return lines.join("\n");
+  }
+
+  /** The one attach of the older tools: a hostname of another publication stays there unless [move]. */
+  const putDomain = (type: string, namespace: string, id: string, hostname: string, move: boolean, token: string) => {
+    const path = apiPath("publications", type, namespace, id, "domain");
+    return sendWrite(() => apiRequest("PUT", path, { hostname, move }, { "X-Owner-Token": token }), (sent) => domainConfirmed(sent, { kind: type, namespace, id }));
+  };
+
+  /** The `domain` of a create, attached after it: the receipt in [data] stands whatever the attach answers. */
+  async function connectCreated(type: string, data: Record<string, unknown>, hostname: string | undefined, sent?: string): Promise<{ data: Record<string, unknown>; domainLines: string[] }> {
+    if (!hostname) return { data, domainLines: [] };
+    const missed = (next = "") => ({ data, domainLines: [``, `CUSTOM DOMAIN: ${hostname} was not set; the publication is live at its BrewPage link.${next}`] });
+    const { extras } = (isPlainObject(data.result) ? data.result : {}) as { extras?: { isOwner?: unknown } };
+    const token = sent ?? data.ownerToken;
+    if (extras?.isOwner === false || typeof token !== "string" || !token) return missed();
+    const set = await putDomain(type, String(data.namespace), String(data.id), hostname, false, token);
+    if (!set) return { data, domainLines: [``, `CUSTOM DOMAIN: ${hostname} · WRITE_OUTCOME_UNKNOWN: BrewPage did not confirm it; the publication is live at its BrewPage link.`, `Next: ${DOMAIN_UNCONFIRMED_NEXT}`] };
+    const item = set.data as Record<string, unknown>;
+    if (!set.ok) {
+      const { code, message } = (item ?? {}) as { code?: unknown; message?: unknown };
+      const [next = "set_domain connects it later."] = domainHints(item, "publication", sent !== undefined && sent === defaultOwnerToken, "call set_domain for this publication");
+      const missing = missed();
+      // The server's own sentence for DOMAIN_ATTACHED names a REST retry that contradicts the question.
+      return { data, domainLines: [...missing.domainLines, ...(typeof message === "string" && code !== "DOMAIN_ATTACHED" ? [`Notice (domain-not-set): ${noticeInTools(message, "legacy")}`] : []), `Next: ${next}`] };
+    }
+    const link = isPlainObject(item.attachedTo) && item.deliveryModeChanged === true ? item.attachedTo.link : undefined;
+    return { data: typeof link === "string" ? { ...data, link } : data, domainLines: [``, `CUSTOM DOMAIN`, ...domainLines(item)] };
   }
 
   type SiteFile = { path: string; content: string | Uint8Array<ArrayBuffer> };
@@ -1425,24 +1433,24 @@ export function createServer(options: ServerOptions = {}): McpServer {
       if (deliveryMode) headers["X-Delivery-Mode"] = deliveryMode;
       const owner = ownerTokenFor(ownerToken).token;
       if (owner) headers["X-Owner-Token"] = owner;
-      const answer = { effectiveNamespace, sentOwnerToken: owner, requestedDomain: domain || undefined, sentState: sentState?.value };
+      const answer = { effectiveNamespace, sentOwnerToken: owner, sentState: sentState?.value };
 
       if (site) {
         // A create changes no page data on null, so null is not sent.
         const form = siteForm(site, sentState?.value ? JSON.stringify(sentState.value) : undefined);
         const url = baseUrl + withQuery(apiPath("sites"),
           [["entry", entry || undefined], ["ns", effectiveNamespace], ["ttl", ttlDays || undefined],
-            ["tags", tags?.length ? tags.join(",") : undefined], ["domain", domain || undefined]]);
+            ["tags", tags?.length ? tags.join(",") : undefined]]);
         const created = await sendWrite(async () => jsonAnswer(await bpFetch(url, { method: "POST", headers, body: form })), publicationConfirmed);
         if (!created) return writeUnconfirmed(operation, CREATE_UNCONFIRMED_NEXT);
         if (!created.ok) return failure(operation, created.status, created.data, undefined, created.headers);
-        const data = created.data as Record<string, unknown>;
-        return textResult(formatPublishResponse(data, { ...answer, headers: created.headers,
+        const { data, domainLines } = await connectCreated("site", created.data as Record<string, unknown>, domain, owner);
+        return textResult(formatPublishResponse(data, { ...answer, domainLines, headers: created.headers,
           site: { lead: `Site published successfully!`, details: siteDetailLines(data), purpose: "view info or delete this site" } }));
       }
 
       const path = withQuery(apiPath("html"), [["ns", effectiveNamespace], ["format", format?.toLowerCase()], ["ttl", ttlDays],
-        ["tags", tags?.length ? tags.join(",") : undefined], ["domain", domain || undefined]]);
+        ["tags", tags?.length ? tags.join(",") : undefined]]);
       const body: Record<string, unknown> = { content };
       if (filename) body.filename = filename;
       if (showTopBar !== undefined) body.showTopBar = showTopBar;
@@ -1452,7 +1460,8 @@ export function createServer(options: ServerOptions = {}): McpServer {
       const { ok, status, data, headers: answerHeaders } = created;
 
       if (!ok) return failure("publish", status, data, undefined, answerHeaders);
-      return textResult(formatPublishResponse(data as Record<string, unknown>, { ...answer, headers: answerHeaders }));
+      const connected = await connectCreated("html", data as Record<string, unknown>, domain, owner);
+      return textResult(formatPublishResponse(connected.data, { ...answer, domainLines: connected.domainLines, headers: answerHeaders }));
     }
   );
 
@@ -2147,7 +2156,8 @@ export function createServer(options: ServerOptions = {}): McpServer {
       ...toolMeta("Connect custom domain", SETTING),
       description: "Connect a custom domain the user owns to an HTML page of format html or a site, without a password. " +
         "Needs a profile token, or an owner token added to a free BrewPage profile (up to 5 domains). " +
-        "Returns what to tell the user and the DNS records to add, exactly as returned.",
+        "Returns what to tell the user and the DNS records to add, exactly as returned. " +
+        "For a hostname already in use: what would stop working and another hostname, with the records held back until the user accepts that.",
       inputSchema: {
         type: z.enum(["html", "site"]),
         namespace: z.string(),
@@ -2160,10 +2170,14 @@ export function createServer(options: ServerOptions = {}): McpServer {
     async ({ type, namespace, id, hostname, move = false, ownerToken }) => {
       const auth = ownerTokenFor(ownerToken);
       if (!auth.token) return refused("set domain", NO_OWNER_TOKEN);
-      const path = apiPath("publications", type, namespace, id, "domain");
-      const set = await sendWrite(() => apiRequest("PUT", path, { hostname, move }, { "X-Owner-Token": auth.token! }), (sent) => domainConfirmed(sent, { kind: type, namespace, id }));
+      const set = await putDomain(type, namespace, id, hostname, move, auth.token);
       if (!set) return writeUnconfirmed("set domain", DOMAIN_UNCONFIRMED_NEXT);
       const { ok, status, data, headers: answerHeaders } = set;
+      const { code, attachedTitle } = (data ?? {}) as { code?: unknown; attachedTitle?: unknown };
+      if (!ok && code === "DOMAIN_ATTACHED") {
+        report("api_4xx");
+        return textResult(`set domain: HTTP ${status} · DOMAIN_ATTACHED\nNext: ${domainMoveQuestion(attachedTitle)}`, true);
+      }
       if (!ok) return ownerFailure("set domain", status, data, auth.fromEnv, answerHeaders, domainHints(data, "publication", auth.fromEnv));
       const lead = status === 201 ? "Custom domain added. It is not live yet."
         : "Custom domain set: it was already in the profile (moved here or unchanged).";
@@ -2176,9 +2190,9 @@ export function createServer(options: ServerOptions = {}): McpServer {
     {
       ...toolMeta("List custom domains", READ_ONLY),
       description: "Read custom domains without a DNS check: status, `problem`, DNS records. No address: every domain of the profile (admin profile token).",
-      inputSchema: DOMAIN_ADDRESS_SCHEMA,
+      inputSchema: { ...DOMAIN_ADDRESS_SCHEMA, acceptInUse: z.boolean().optional().describe(`One domain: ${ACCEPT_IN_USE_ARGUMENT}`) },
     },
-    async ({ type, namespace, id, hostname, ownerToken }) => {
+    async ({ type, namespace, id, hostname, acceptInUse, ownerToken }) => {
       const auth = ownerTokenFor(ownerToken);
       if (!auth.token) return refused("list domains", NO_OWNER_TOKEN);
       // An empty string reads as an omitted argument: the list stays reachable for a client that fills every field.
@@ -2188,7 +2202,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
         if (path === null) return refused("read domain", DOMAIN_ADDRESS_ERROR);
         const { ok, status, data, headers: answerHeaders } = await apiRequest("GET", path, undefined, { "X-Owner-Token": auth.token });
         if (!ok) return ownerFailure("read domain", status, data, auth.fromEnv, answerHeaders, domainHints(data, host !== undefined ? "hostname" : "publication", auth.fromEnv));
-        return textResult(domainLines(data as Record<string, unknown>).join("\n"));
+        return textResult(domainLines(data as Record<string, unknown>, acceptInUse === true).join("\n"));
       }
       const { ok, status, data, headers: answerHeaders } = await apiRequest("GET", "/api/domains", undefined, { "X-Owner-Token": auth.token });
       if (!ok) return ownerFailure("list domains", status, data, auth.fromEnv, answerHeaders, domainHints(data, "list", auth.fromEnv));
@@ -2241,7 +2255,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
       if (!ok) return ownerFailure("remove domain", status, data, auth.fromEnv, answerHeaders,
         domainHints(data, hostname !== undefined ? "hostname" : "publication", auth.fromEnv));
       const what = hostname !== undefined ? `Custom domain removed: ${hostname}` : `No custom domain on ${type} ${namespace}/${id} now`;
-      return textResult(`${what} · slot free · BrewPage link unchanged\nIts DNS records can be deleted at the DNS provider.`);
+      return textResult(`${what} · BrewPage link unchanged`);
     }
   );
 

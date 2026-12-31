@@ -409,6 +409,7 @@ test("every answer states facts for Claude and Meta and stays as it was for ever
   // Node 24.15 dies on a 401 to a multipart body (24.23 of the image does not): sites get that refusal as 403.
   const call = await hosted(t, (path, method) => reply.status === 200 && method === "GET" && !/\/(?:state|domains)\b/.test(path) ? { status: 200, body: STORED }
     : reply.status === 200 && method === "DELETE" && !path.includes("/state/") ? { status: 204, body: undefined }
+    : reply.status === 200 && method === "PUT" && path.endsWith("/domain") ? { status: 200, body: { ...DNS, attachedTo: RECEIPTS.attachedTo } }
     : reply.status === 200 && path === "/api/owner-token/mint" ? { ...reply, status: 201 }
     : reply.status === 401 && path.startsWith("/api/sites") ? { ...reply, status: 403 } : reply);
   const [claude, meta, other] = [CALLERS[1], CALLERS[2], CALLERS[6]];
@@ -446,7 +447,7 @@ test("every answer states facts for Claude and Meta and stays as it was for ever
     "an answer instructs the model, is empty or differs between the two agents");
   // THEN every other client gets its pinned bytes; a text changed for all clients on purpose moves this digest.
   // 3.15.0: moved by header names that became tool fields in refusals, the longer list of backend messages, the notices of a Page data list and tool names in notices; 3.16.0: sign-in texts, the token notice of 2.143.2; after it: an MX record of a root domain, a different `title` that is reported, a page named by its text; with `hint`: domain answers relay the server, a write without its receipt is an unknown outcome.
-  assert.equal(others.digest("hex"), "1d0ce13cc769993334701728eb0cca17700ea1642a94834b908e8127102ce29a", "answers of other clients are unchanged");
+  assert.equal(others.digest("hex"), "9279829a8111f9a650244ccb68078c2f2f0b37e5fbb2004bc2956d5fd970f103", "answers of other clients are unchanged");
 });
 
 test("a refusal names tool fields, never HTTP headers, for every client", { timeout: 60_000 }, async (t) => {

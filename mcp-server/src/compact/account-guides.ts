@@ -9,6 +9,7 @@ import { withGuideReference } from "../guides/reference.js";
 import { TEMPLATES_MCP_GUIDE } from "../guides/templates.js";
 import { localSignIn } from "./auth.js";
 import { sendWrite, writeUnknown, type ApiAnswer, type BridgeInputs, type CompactContext, type PageSignInRequest, type SelfHostedAccount, type ToolAnswer } from "./context.js";
+import { DOMAIN_IN_USE_STEP } from "./settings-domains.js";
 import type { LinkState, PendingLink } from "../standalone-link.js";
 import { OWNER_TOKEN_SHAPE } from "../standalone-token.js";
 
@@ -418,7 +419,7 @@ function registerGuides(context: CompactContext): void {
     }
     if (topic === "stats") return context.legacy("get_stats", { tz });
     if (topic === "page-data") return context.text(withGuideReference(PAGE_DATA_MCP_GUIDE + "\n" + PAGE_DATA_GUIDE + "\n" + PAGE_DATA_PACKAGES_GUIDE));
-    if (topic === "custom-domain") return context.text(withGuideReference(DOMAIN_MCP_GUIDE));
+    if (topic === "custom-domain") return context.text(withGuideReference(`${DOMAIN_MCP_GUIDE}${DOMAIN_IN_USE_STEP} \`action:"get"\` and \`acceptInUse:true\`.\n`));
     if (topic === "lambda") return context.text(withGuideReference(LAMBDA_MCP_GUIDE + "\n" + LAMBDA_GUIDE));
     if (topic === "links") return context.text(withGuideReference(LINKS_GUIDE));
     if (topic === "templates" && q !== undefined) {

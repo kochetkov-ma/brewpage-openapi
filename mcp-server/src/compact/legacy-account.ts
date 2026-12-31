@@ -1,4 +1,5 @@
 import { publicationConfirmed, sendWrite, writeUnknown, type ApiAnswer, type BridgeInputs, type CompactContext, type CompactToolName, type Scope, type ToolAnswer } from "./context.js";
+import { attachCreated } from "./settings-domains.js";
 
 type Arguments = Record<string, unknown>;
 export type CompactDispatch = (name: CompactToolName, args: Arguments) => Promise<ToolAnswer>;
@@ -14,7 +15,7 @@ const ACCOUNT_WRITE = ["account:write"] as const;
 const SETTING_CHANGES = ["listed", "badgeHidden", "title", "password", "extend", "deliveryMode", "expectedVersion"] as const;
 const CREATE_OPTIONS = ["password", "ttlDays", "deliveryMode", "tags"] as const;
 const CREATE_RECEIPT = ["kind", "namespace", "id", "link", "manageUrl", "access", "listed", "listable", "expiresAt",
-  "format", "created", "updated", "notices", "customDomain", "domainFailure", "isOwner", "stateApplied"] as const;
+  "format", "created", "updated", "notices", "customDomain", "isOwner", "stateApplied"] as const;
 
 function object(value: unknown): Arguments {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Arguments : {};
@@ -114,20 +115,21 @@ async function pageWrite(context: CompactContext, dispatch: CompactDispatch, nam
     return legacyRefusal(context, "state is not a JSON object or null.", "Send a Page data configuration object.");
   }
   const kind = site ? "site" : "html";
-  const options = create ? fields(args, [...CREATE_OPTIONS, "domain"]) : fields(args, ["id", "tags"]);
+  const options = create ? fields(args, CREATE_OPTIONS) : fields(args, ["id", "tags"]);
   const material = site ? { files: args.files, entry: args.entry || undefined } : {
     content: args.content, format: typeof args.format === "string" && create ? args.format.toLowerCase() : args.format, filename: args.filename,
   };
   const request = { ...options, ...material, kind, namespace: args.namespace || undefined, ...(state !== undefined && !(create && state === null) ? { state } : {}) };
   if (!create || args.showTopBar === undefined) {
-    return dispatch(create ? "publish" : "update_publication", site ? request : { ...request, verbatim: false });
+    return dispatch(create ? "publish" : "update_publication",
+      { ...request, ...(site ? {} : { verbatim: false }), ...(create && args.domain ? { domain: args.domain } : {}) });
   }
   const answer = await sendWrite(() => context.bridge("publish", { ...request, showTopBar: args.showTopBar } as BridgeInputs["publish"]),
     (sent) => object(sent.data).kind === "html" && publicationConfirmed(sent));
   if (!answer) return writeUnknown(context, "BrewPage did not confirm the publication. Check your account's publication list with list_publications before requesting another publish.");
-  const receipt = fields(object(answer.data), CREATE_RECEIPT);
   if (!answer.ok) return resultError(context, "publish", answer);
-  return context.text(`Published in your BrewPage account.\n${JSON.stringify(receipt)}`);
+  const { data, lines } = args.domain ? await attachCreated(context, "html", object(answer.data), args.domain as string) : { data: object(answer.data), lines: [] };
+  return context.text(["Published in your BrewPage account.", ...lines, JSON.stringify(fields(data, CREATE_RECEIPT))].join("\n"));
 }
 
 export async function signedLegacyCall(context: CompactContext, dispatch: CompactDispatch, name: string, args: Arguments): Promise<ToolAnswer> {
@@ -169,7 +171,7 @@ export async function signedLegacyCall(context: CompactContext, dispatch: Compac
       const actions = { set_domain: "attach", list_domains: args.type || args.namespace || args.id || args.hostname ? "get" : "list",
         check_domain: "check", remove_domain: "remove" };
       return dispatch("domains", { action: actions[name], kind: args.type, namespace: args.namespace || undefined,
-        id: args.id || undefined, hostname: args.hostname || undefined, move: args.move });
+        id: args.id || undefined, hostname: args.hostname || undefined, move: args.move, acceptInUse: args.acceptInUse });
     }
     case "get_page_data":
       return dispatch("read_page_data", { ...address, ...fields(args, ["collection", "order", "limit", "cursor", "countBy", "include"]) });

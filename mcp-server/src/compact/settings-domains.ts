@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { noContent, publicationConfirmed, sendWrite, writeUnknown, type ApiAnswer, type BridgeInputs, type CompactContext, type OwnerProof, type PublicationKind, type Refusal, type Target } from "./context.js";
-import { OWNER_KEY_HELP } from "./guidance.js";
+import { inFields, noticeInTools, OWNER_KEY_HELP } from "./guidance.js";
 // Functions only: secret.js imports this module too, so no value of it may run at load time here.
 import { secretItemAnswer, selectSecret } from "./secret.js";
 import { KV_NAMESPACE_NEEDED } from "./target-tolerance.js";
@@ -446,9 +446,62 @@ export function domainConfirmed({ data }: ApiAnswer, target?: { kind: string; na
 }
 
 export const DOMAIN_MOVE_ARGUMENT = "true only after the user agreed to take the hostname from the publication it shows now";
-/** 409 DOMAIN_ATTACHED as a question to the owner; the title is author text. */
-export const domainMoveQuestion = (title: unknown): string => "Nothing was changed. Ask the user whether to move the hostname here from " +
-  `${typeof title === "string" && title ? JSON.stringify(title) : "the publication it shows now"}; only after a yes repeat the call with move:true.`;
+/** 409 DOMAIN_ATTACHED as a question to the owner; the title is author text; [created] = after a create, whose repeat would publish again. */
+export function domainMoveQuestion(title: unknown, created?: "compact" | "legacy"): string {
+  const from = typeof title === "string" && title ? JSON.stringify(title) : "the publication it shows now";
+  if (created === "compact") return `The hostname stays where it is. Ask the user whether to move it here from ${from}; only after a yes use domains(action=attach) on this publication with move:true.`;
+  if (created === "legacy") return `The hostname stays where it is. Ask the user whether to move it here from ${from}; only after a yes call set_domain for this publication with move:true.`;
+  return `Nothing was changed. Ask the user whether to move the hostname here from ${from}; only after a yes repeat the call with move:true.`;
+}
+export const ACCEPT_IN_USE_ARGUMENT = "true only after the user, told what stops working there, agreed to use a hostname that is already in use; the answer then holds its DNS records";
+export const DOMAIN_IN_USE_STEP = "A hostname already in use: offer another one first; its records come only after the user accepts what stops working there, with";
+
+/** One domain as shown: a hostname in use leads with its warning and keeps its records back until the user [accepted]. */
+export function domainShown(item: Record<string, unknown>, accepted: boolean, again: (target: Record<string, unknown>) => string): { item: Record<string, unknown>; lead: string[] } {
+  const hint = record(item.hint);
+  const way = hint.way ? record(hint.way) : undefined;
+  if (!way && hint.action !== "change") return { item, lead: [] };
+  const { records, ...rest } = item;
+  const { type, namespace, id } = record(item.attachedTo);
+  const { hostname: other } = record(hint.alternative);
+  const named = Array.isArray(records) && Array.isArray(hint.records) ? records.filter((row) => (hint.records as unknown[]).includes(record(row).type)) : [];
+  const lead = [
+    `For the user, about ${item.hostname}: ${[hint.text, way?.text].filter((text) => typeof text === "string" && text).join(" ")}`,
+    `${typeof other === "string" ? `Another hostname, an unchecked example: ${other}. ` : ""}Offer another hostname first.`,
+    !way ? "This hostname has no DNS records to add."
+      : accepted ? "The user accepted this: its DNS records are in this answer."
+      : `Its DNS records are held back: once the user accepts that, ${again(typeof id === "string" ? { type, namespace, id } : { hostname: item.hostname })} returns them.`,
+  ];
+  return { item: way && accepted ? { ...item, records: named } : rest, lead };
+}
+
+const domainAgain = ({ type, ...target }: Record<string, unknown>) => `domains ${JSON.stringify({ action: "get", ...(type ? { kind: type } : {}), ...target, acceptInUse: true })}`;
+const DOMAIN_UNCONFIRMED = (action: string) => `BrewPage did not confirm the domain change. Read the current domain status with domains(action=get) before deciding whether to request ${action} again.`;
+
+/** The one attach of these tools: a hostname of another publication stays there unless [move]. */
+function attachDomain(context: CompactContext, target: { kind: "html" | "site"; namespace: string; id: string }, hostname: string, move: boolean, ownerToken?: string) {
+  const path = context.apiPath("publications", target.kind, target.namespace, target.id, "domain");
+  return sendWrite(() => ownerToken === undefined ? context.bridge("domains", { action: "attach", ...target, hostname, move })
+    : context.api("PUT", path, { hostname, move }, ownerHeaders({ ownerToken })),
+  (sent) => domainConfirmed(sent, target));
+}
+
+/** The `domain` of a create, attached after it: the receipt in [data] stands whatever the attach answers. */
+export async function attachCreated(context: CompactContext, kind: "html" | "site", data: Record<string, unknown>, hostname: string,
+  sentToken?: string): Promise<{ data: Record<string, unknown>; lines: string[] }> {
+  const missed = (why?: string) => ({ data, lines: ["Custom domain not attached. The publication is available at its BrewPage link.",
+    ...(why ? [`Notice (domain-not-attached): ${why}`] : [])] });
+  const token = context.authority === "account" ? undefined : sentToken ?? data.ownerToken;
+  if (data.isOwner === false || record(record(data.result).extras).isOwner === false || context.authority !== "account" && typeof token !== "string") return missed();
+  const answer = await attachDomain(context, { kind, namespace: String(data.namespace), id: String(data.id) }, hostname, false, token as string | undefined);
+  if (!answer) return { data, lines: [`Notice (domain-not-confirmed): WRITE_OUTCOME_UNKNOWN: ${DOMAIN_UNCONFIRMED("attach")}`] };
+  const said = record(answer.data);
+  if (said.code === "DOMAIN_ATTACHED") return missed(domainMoveQuestion(said.attachedTitle, "compact"));
+  if (!answer.ok) return missed(`${inFields(noticeInTools(apiError(answer), "compact"))} · domains(action=attach) connects it later, without publishing again.`);
+  const { item, lead } = domainShown(said, false, domainAgain);
+  const { link } = record(said.attachedTo);
+  return { data: { ...data, customDomain: item, ...(said.deliveryModeChanged === true && typeof link === "string" ? { link } : {}) }, lines: lead };
+}
 
 const domainSchema = {
   action: z.enum(["list", "get", "add", "attach", "check", "detach", "remove"]).default("list"),
@@ -459,6 +512,7 @@ const domainSchema = {
   hostname: z.string().min(1).max(254).regex(/^[^\s:/?#@\\]+$/u).optional()
     .describe("Bare hostname, e.g. schedule.example.org. Required to add, attach or detach"),
   move: z.boolean().optional().describe(`attach: ${DOMAIN_MOVE_ARGUMENT}`),
+  acceptInUse: z.boolean().optional().describe(`get: ${ACCEPT_IN_USE_ARGUMENT}`),
   ownerToken: ownerAddress.ownerToken,
   manageUrl: ownerAddress.manageUrl,
 };
@@ -471,12 +525,14 @@ function registerDomains(context: CompactContext) {
   context.register("domains", {
     title: "Manage custom domains",
     description: "List, add, attach, check, detach or remove custom domains. Attach requires a hostname and an HTML page or site target. " +
-      "Give the user hint.text and only the records hint.records names, then check once and read status with get. Detach keeps the hostname registered. Steps: get_guide topic=custom-domain.",
+      "Give the user hint.text and only the records hint.records names, then check once and read status with get. " +
+      `${DOMAIN_IN_USE_STEP} get and acceptInUse:true. ` +
+      "Detach keeps the hostname registered. Steps: get_guide topic=custom-domain.",
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
     inputSchema: domainSchema,
     hidden: ["manageUrl"],
     oauthScopes: ["domains:read", "domains:write"],
-  }, async ({ action, link, kind, namespace, id, hostname, move, ownerToken, manageUrl }) => {
+  }, async ({ action, link, kind, namespace, id, hostname, move, acceptInUse, ownerToken, manageUrl }) => {
     if (manageUrl !== undefined) return context.refuse(`${action} custom domain`, MANAGE_LINK_NO_PROFILE);
     const conflict = linkConflict({ link, kind, namespace, id });
     if (conflict) return context.refuse(`${action} custom domain`, conflict);
@@ -519,19 +575,22 @@ function registerDomains(context: CompactContext) {
         const next = answer.status === 429 && action === "check" ? "\nRead the status with domains(action=get) after Retry-After." : "";
         return context.text(`${action} custom domain: ${apiError(answer).replace(OWNER_KEY_HELP, MANAGE_LINK_NO_PROFILE.next)}${next}`, true);
       }
-      if (answer.status !== 204) return context.text(JSON.stringify(answer.data));
+      if (answer.status !== 204) {
+        const data = record(answer.data);
+        const shown = (item: unknown) => domainShown(record(item), action === "get" && acceptInUse === true, domainAgain);
+        const all = Array.isArray(data.items) ? data.items.map(shown) : undefined;
+        const one = shown(data);
+        return context.text([...(all ? all.flatMap(({ lead }) => lead) : one.lead), JSON.stringify(all ? { ...data, items: all.map(({ item }) => item) } : one.item)].join("\n"));
+      }
       return context.text(action === "detach"
         ? `Detached ${hostname}; it remains registered in the profile.`
         : `Removed the custom domain${hostname ? ` ${hostname}` : " on this publication"}. The BrewPage link stays available.`);
     };
-    const run = async (send: () => Promise<ApiAnswer>) => {
-      const answer = action === "list" || action === "get" ? await send()
-        : await sendWrite(send, action === "detach" || action === "remove" ? noContent : (sent) => domainConfirmed(sent, action === "attach" ? target : undefined));
-      return answer ? result(answer)
-        : writeUnknown(context, `BrewPage did not confirm the domain change. Read the current domain status with domains(action=get) before deciding whether to request ${action} again.`);
-    };
+    const settled = (answer: ApiAnswer | undefined) => answer ? result(answer) : writeUnknown(context, DOMAIN_UNCONFIRMED(action));
+    const run = async (send: () => Promise<ApiAnswer>) => settled(action === "list" || action === "get" ? await send()
+      : await sendWrite(send, action === "detach" || action === "remove" ? noContent : domainConfirmed));
     if (ownerToken === undefined && context.authority === "account") {
-      return run(() => context.bridge("domains", { action, ...target, hostname, ...(action === "attach" ? { move: move === true } : {}) }));
+      return action === "attach" ? settled(await attachDomain(context, target!, hostname!, move === true)) : run(() => context.bridge("domains", { action, ...target, hostname }));
     }
     const { token } = context.ownerToken(ownerToken);
     if (!token) return context.refuse(`${action} custom domain`, {
@@ -544,7 +603,7 @@ function registerDomains(context: CompactContext) {
       : hostname ? context.apiPath("domains", hostname) : context.apiPath("domains");
     switch (action) {
       case "add": return run(() => context.api("POST", context.apiPath("domains"), { hostname }, headers));
-      case "attach": return run(() => context.api("PUT", path, { hostname, move: move === true }, headers));
+      case "attach": return settled(await attachDomain(context, target!, hostname!, move === true, token));
       case "check": return run(() => context.api("POST", `${path}/check`, undefined, headers));
       case "detach": return run(() => context.api("DELETE", `${path}/attachment`, undefined, headers));
       case "remove": return run(() => context.api("DELETE", path, undefined, headers));

@@ -131,7 +131,6 @@ interface CreateOptions {
   tags?: string[];
   deliveryMode?: "path" | "subdomain";
   state?: StateConfig;
-  domain?: string;
   linkName?: string;
   /** Text of lambda.js (html and site); null removes the server code on update. */
   lambda?: string | null;

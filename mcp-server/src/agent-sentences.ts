@@ -234,6 +234,12 @@ export const SENTENCES: Sentences = [
   ["remove_domain frees one; a hostname already in the profile can move here: set_domain, after the user agrees.", "a removed domain frees one, and a hostname already in the profile can move here."],
   ["Tell the user what the message says and check the spelling of the hostname;", "The hostname may be misspelled."],
   ["Nothing was changed. Ask the user whether to move the hostname here from %1; only after a yes repeat the call with move:true.", "Nothing was changed: the hostname shows %1, and moving it here (`move`) needs the user's agreement."],
+  ["The hostname stays where it is. Ask the user whether to move it here from %1; only after a yes use domains(action=attach) on this publication with move:true.", "The hostname stays where it is: it shows %1, and moving it here (`move`) needs the user's agreement."],
+  ["The hostname stays where it is. Ask the user whether to move it here from %1; only after a yes call set_domain for this publication with move:true.", "The hostname stays where it is: it shows %1, and moving it here (`move`) needs the user's agreement."],
+  ["domains(action=attach) connects it later, without publishing again.", "It can be connected later, without another publish."],
+  [" then call set_domain for this publication.", ""],
+  ["Offer another hostname first.", "A different hostname leaves this one as it is."],
+  ["Its DNS records are held back: once the user accepts that, %1 returns them.", "Its DNS records are held back until the user accepts that (`acceptInUse`)."],
   // `nextStep` of a BrewPage that sends `hint`.
   ["Only if the user accepts losing %1 at this address, add %2 of records[], exactly as given (host is the name DNS panels ask for)%3, then call POST %4 once and read GET %5 until %6 is %7.",
     "Connecting this address anyway loses %1 there and needs the user's agreement; the domain then takes %2 of records[], exactly as given (host is the name DNS panels ask for)."],
