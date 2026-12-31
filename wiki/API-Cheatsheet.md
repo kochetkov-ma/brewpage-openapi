@@ -80,7 +80,7 @@ Limits: **5 MiB/file** (video **20 MiB**, **50 MiB** with a free profile's `X-Ow
 | Serve site file | `GET` | `/api/sites/{ns}/{id}/files/{filePath}` |
 | Delete site | `DELETE` | `/api/sites/{ns}/{id}` |
 
-**Query params (upload):** `ns` (omitted: private), `tags` (comma-separated), `ttl` (days: up to 30 days without an account, up to 90 with a free profile; a default applies when omitted), `entry` (override entry file)
+**Query params (upload):** `ns` (omitted: private), `tags` (comma-separated), `ttl` (days: up to 30 days without an account (15 for 5 MiB or more in total), up to 90 with a free profile; a default applies when omitted), `entry` (override entry file)
 **Headers:** `X-Password` (protection), `X-Owner-Token` (owner grouping / info / delete)
 **Response (201):** `id`, `namespace`, `entryFile`, `link`, `ownerLink`, `fileCount`, `totalSizeBytes`, `expiresAt`, `tags`, `ownerToken`
 **Limits:** `GET /api/limits` (bytes). Entry: `entry`, else root `index.html`, else the shallowest HTML file. System files (`.DS_Store`, `__MACOSX/`, ...) are skipped and never count.
@@ -164,7 +164,7 @@ Limits depend on operation and visibility. Handle `429` and any `Retry-After` he
 | Video file | 20 MiB; 50 MiB with a free profile | 24-hour total: 64 MiB per IP without an account, 256 MiB per account |
 | Site | 20 MiB total, 5 MiB/file (videos 20 MiB) | 300 files/site |
 | Request | 25 MiB; 51 MiB for a file upload with a free profile | — |
-| TTL | Up to 30 days without an account, up to 90 with a free profile; a default applies when `ttl` is omitted | — |
+| TTL | Up to 30 days without an account (15 for 5 MiB or more, a site in total), up to 90 with a free profile; a default applies when `ttl` is omitted | — |
 
 Sizes are MiB; current values per type: `GET /api/limits`. The 50 MiB video limit is for REST uploads with a free profile's `X-Owner-Token` and for MCP calls on a connected BrewPage account; other MCP calls take video up to 20 MiB. Videos inside a site count toward the 24-hour total. Deployment and owner-specific TTL caps can differ. Eligible content may receive automatic TTL extensions; `expiresAt` is authoritative. Site republishing without a new TTL retains the existing expiry. A ZIP uploaded as `archive` to `/api/sites` is extracted for hosting; a ZIP sent to `/api/files` is hosted as a file.
 

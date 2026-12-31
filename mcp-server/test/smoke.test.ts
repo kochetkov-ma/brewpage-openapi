@@ -206,7 +206,7 @@ test("MCP exposes exactly 25 tools and optional create-only delivery choice", { 
     required: [],
     accepted: [null, null, null],
     oldNameMark: [],
-    createTtl: { description: "Days to keep it: up to 30 days without an account, up to 90 with a free profile (an ownerToken held in the profile). Omitted: the default. The result states the expiry.",
+    createTtl: { description: "Days to keep it: up to 30 days without an account (15 for 5 MiB or more, a site in total), up to 90 with a free profile (an ownerToken held in the profile). Omitted: the default. The result states the expiry.",
       type: "number", exclusiveMinimum: 0 },
     schemaKey: [],
   }, "advertised schema is the lean one");

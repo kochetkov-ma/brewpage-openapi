@@ -6,6 +6,14 @@ order: 5
 
 # Changelog
 
+## MCP 3.18.1 — large publications without an account
+
+The texts of `ttlDays` in the older tools and the docs name the server's rule: a new page, file or site of 5 MiB or more (a site: all its files, unpacked) stays up to 15 days without an account. A longer `ttlDays` is shortened, never refused, and the notice `ttl-clamped` says how to keep the publication longer; Claude and Meta apps get that step too, as a plain fact. `get_limits` and `get_guide` with `topic: "limits"` pass on the server's new `largeWithoutAccount` (`fromBytes`, `maxTtlDays`), which is absent when the cap does not apply to the caller. 13 tools; names and arguments unchanged.
+
+## API contract 2.150.0
+
+`GET /api/limits` has a new `largeWithoutAccount`: the size from which a new page, file or site without an account stays a shorter time, and how many days. A longer `ttl` is shortened, never refused; the notice says how to keep the publication longer.
+
 ## MCP 3.18.0 — domain steps come from BrewPage, and a cut answer is never a success
 
 `domains` answers carry the server's `hint` (`text`, `action`, `records`, `way`, `alternative`) and `nextStep`; Claude and Meta apps get `nextStep` reworded as plain facts. Only the record types in `hint.records` are to be added. For a hostname already in use the answer starts with the warning and another hostname, and `records`, `hint` and `nextStep` are left out; after the owner accepts, `domains` with `action: "get"` and `acceptInUse: true` returns them (`list_domains` with `acceptInUse: true` in the older tools). Such a read may name the publication and `hostname` together: the agreement then counts for that hostname only. An older BrewPage without `hint` answers as before with `records` and `nextStep`.

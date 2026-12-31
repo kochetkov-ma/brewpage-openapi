@@ -47,7 +47,7 @@ curl -H "X-Password: mypass" https://brewpage.app/api/html/public/aBcDeFgHiJ
 
 ## Auto-expire with TTL
 
-Set `ttl` in days on create: up to 30 days without an account, up to 90 with a free profile (send its `X-Owner-Token`); a default applies when `ttl` is omitted. The returned `expiresAt` is the actual expiry:
+Set `ttl` in days on create: up to 30 days without an account (15 for 5 MiB or more, a site in total), up to 90 with a free profile (send its `X-Owner-Token`); a default applies when `ttl` is omitted. The returned `expiresAt` is the actual expiry:
 
 ```bash
 curl -X POST 'https://brewpage.app/api/html?ttl=30' \

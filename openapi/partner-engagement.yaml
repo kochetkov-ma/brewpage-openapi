@@ -1742,7 +1742,7 @@ components:
         message:
           type: string
         reason:
-          description: 'With NOT_ELIGIBLE: why the publication cannot take a custom domain: OWNERSHIP (add its owner token to the profile), OLD (publish it again), RETIRED (its address was retired; set the domain on a live publication), TYPE (only HTML pages and sites), FORMAT (only format html), PASSWORD (remove the password), EXPIRED (it cannot come back: attach another publication) or MODE (it is not on its own subdomain; set the domain on it again)'
+          description: 'With NOT_ELIGIBLE: why the publication cannot take a custom domain: OWNERSHIP (add its owner token to the profile), OLD (publish it again), RETIRED (its address was retired; set the domain on a live publication), TYPE (only HTML pages and sites), FORMAT (only format html), PASSWORD (a page with a password cannot be shown on a custom domain: choose another publication), EXPIRED (it cannot come back: attach another publication) or MODE (it is not on its own subdomain; set the domain on it again)'
           type: string
         republishUrl:
           description: 'With OLD_PUBLICATION_READ_ONLY on an HTML page: browser composer to publish it anew.'
