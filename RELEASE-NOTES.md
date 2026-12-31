@@ -9,6 +9,13 @@
 - When the connection breaks while page data is read, changed or deleted, you see an error. Before, the answer could look empty or say that nothing was deleted, and a settings change could lose the lists you had.
 - The 13 tools keep their names. `domains` takes one new optional setting, `move`; calls that worked before work as before, except that moving a domain now needs it.
 
+## API contract 2.148.1 — 2026-12-31
+
+- Synced from the integration-tested contract of brewpage-app release v2.148.1 (source `a1778089e7ce943529a1feba4a16cacb4a8ed77a`), clean tree. 89 paths and 122 operations, unchanged; Page data host 21 operations, unchanged.
+- An answer about a custom domain has a new `hint`: one ready sentence, what to do next and which DNS records to add now.
+- Connecting a domain takes an optional `move`. With `move: false` a domain that shows another publication stays there, and the answer names that publication.
+- Uploading the same site files again with another start page and your owner token opens the page you chose, on the same link.
+
 ## MCP 3.17.0 — A title of up to 200 characters never stops a publish
 
 - Ask your AI app to publish something under a title, and it is published at once. Before, the call was refused when the page had another title, and for files, JSON and key-value stores.

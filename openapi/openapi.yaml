@@ -215,15 +215,110 @@ components:
         - namespace
         - type
       type: object
+    DomainHint:
+      description: >-
+        The one thing to tell the user about a custom domain: a ready sentence, what to do, and which records are safe
+        to add. Written in the language of the X-BP-Locale header (`en` or `ru`), English without it.
+      properties:
+        action:
+          description: >-
+            check (change DNS, then call the check route), change (use another hostname), pick_page (attach another
+            publication), support (write to info@brewpage.app) or wait (nothing to do, checked again automatically)
+          enum:
+            - check
+            - change
+            - pick_page
+            - support
+            - wait
+          type: string
+        alternative:
+          description: An example name under the same domain to connect instead; not checked, may be in use
+          oneOf:
+            - $ref: '#/components/schemas/DomainHintAlternative'
+        code:
+          description: Stable name of the sentence, e.g. ADD_RECORDS, ADDRESS_USED, VALUE_CUT, HTTPS_SETUP; new ones may appear
+          type: string
+        mail:
+          description: true when `text` or `way.text` warns that email to this hostname may stop
+          type: boolean
+        parts:
+          description: The same sentence in pieces, to render names, values, links and local times
+          items:
+            $ref: '#/components/schemas/DomainHintPart'
+          type: array
+        records:
+          description: >-
+            Types of `records[]` to add now; empty = add none, as always with `wait`. With `way` present, add them only
+            after the user accepts its warning
+          items:
+            type: string
+          type: array
+        text:
+          description: The sentence as plain text
+          type: string
+        way:
+          description: 'Second choice when the address is already in use: connecting it anyway'
+          oneOf:
+            - $ref: '#/components/schemas/DomainHintWay'
+      required:
+        - action
+        - code
+        - mail
+        - parts
+        - records
+        - text
+      type: object
+    DomainHintAlternative:
+      properties:
+        hostname:
+          description: Example hostname, e.g. page.example.com
+          type: string
+      type: object
+    DomainHintPart:
+      description: Plain text to show as text, never as markup; or a time
+      properties:
+        code:
+          description: true on a DNS name or value
+          type:
+            - boolean
+            - 'null'
+        href:
+          description: Link of this text
+          type:
+            - string
+            - 'null'
+        t:
+          description: Text; absent on a time
+          type:
+            - string
+            - 'null'
+        time:
+          description: Moment to show in the reader's time zone; `text` has it in UTC
+          format: date-time
+          type:
+            - string
+            - 'null'
+      type: object
+    DomainHintWay:
+      properties:
+        label:
+          description: Label of the choice
+          type: string
+        text:
+          description: What it may break; absent when the hint's `text` already says it
+          type:
+            - string
+            - 'null'
+      type: object
     DomainItem:
       description: >-
-        A custom domain of a profile and what to do next (`nextStep`): create the `records[]` in DNS, call the check
-        route once, then read the domain until `status` is `active`.
+        A custom domain of a profile and what to do next: follow `hint` (`nextStep` says the same with the exact
+        routes), then read the domain until `status` is `active`.
       properties:
         apex:
           description: >-
-            true when the hostname is the registered domain itself (example.com): routing uses an A or ALIAS record
-            instead of CNAME
+            true when the hostname is the root of its DNS zone (example.com): routing uses an A or ALIAS record instead
+            of CNAME
           type: boolean
         attachedTo:
           description: Publication shown on this hostname; absent when none is attached or it is gone
@@ -251,6 +346,10 @@ components:
           description: 'While lost: served until this time, then disconnected unless the records are restored'
           format: date-time
           type: string
+        hint:
+          description: Absent when the domain is live and nothing is to do
+          oneOf:
+            - $ref: '#/components/schemas/DomainHint'
         hostname:
           description: Hostname in ASCII (A-label), lowercase, e.g. www.example.com
           type: string
@@ -260,30 +359,30 @@ components:
           type: string
         nextStep:
           description: >-
-            What to do next, in plain English (one to three sentences) with the exact routes of this domain, e.g. create
-            the records[] at the DNS provider, then POST the check route once and GET this domain until `status` is
-            `active`. Follow it and relay it to the user; always present
+            What to do next, in plain English: the sentence of `hint`, the records to add if any, and the exact routes
+            of this domain. Follow it and relay it to the user; always present
           type: string
         problem:
           description: >-
             What blocks progress now, absent when nothing does: DOMAIN_NOT_REGISTERED (the domain does not exist yet;
-            register it with a domain registrar, then create the records), TXT_MISSING, TXT_WRONG, ROUTING_MISSING,
-            ROUTING_WRONG, FOREIGN_AAAA, CAA_BLOCKS (fix the matching row of records[]), DOMAIN_TAKEN (this hostname is
-            not available: use another hostname or write to info@brewpage.app), QUEUE_FULL (DNS is right, verification
-            waits its turn; retried automatically), CERT_PENDING (certificate on its way), CERT_FAILED (certificate
-            could not be issued; check DNS, then check again), DNS_LOST (records stayed broken past graceEndsAt, so the
-            domain was disconnected; restore them and check again), CHECK_PAUSED (older rows only; the next automatic
-            check replaces it), RESOLVER_UNAVAILABLE (DNS did not answer; retried), PUBLICATION_GONE (attach another
-            publication), NOT_ELIGIBLE_<reason> (the publication cannot take a custom domain; reasons as
-            ErrorResponse.reason)
+            check the spelling or register it first), TXT_MISSING, TXT_WRONG, ROUTING_MISSING, ROUTING_WRONG,
+            FOREIGN_AAAA, CAA_BLOCKS (follow `hint`), DOMAIN_TAKEN (this hostname is not available: use another hostname
+            or write to info@brewpage.app), QUEUE_FULL (DNS is right, verification waits its turn; retried
+            automatically), CERT_PENDING (certificate on its way), CERT_FAILED (certificate could not be issued; check
+            DNS, then check again), DNS_LOST (records stayed broken past graceEndsAt, so the domain was disconnected;
+            follow `hint`), CHECK_PAUSED (older rows only; the next automatic check replaces it), RESOLVER_UNAVAILABLE
+            (DNS did not answer; retried), PUBLICATION_GONE (attach another publication), NOT_ELIGIBLE_<reason> (the
+            publication cannot take a custom domain; reasons as ErrorResponse.reason)
           type: string
         provider:
           description: >-
             DNS provider once known: cloudflare, godaddy, namecheap, porkbun, squarespace, ionos, hostinger, ovh,
-            route53, dnspod, other
+            route53, dnspod, strato, regru, beget, timeweb, nicru, gandi, dreamhost, spaceship, other
           type: string
         records:
-          description: 'DNS records to create, in order: TXT for ownership, then CNAME (subdomain) or A plus optional ALIAS (apex)'
+          description: >-
+            DNS records of this domain and their state; add only the types in `hint.records`. In order: TXT for
+            ownership, then CNAME (subdomain) or A plus optional ALIAS (apex)
           items:
             $ref: '#/components/schemas/DomainRecord'
           type: array
@@ -292,9 +391,9 @@ components:
           type: boolean
         status:
           description: >-
-            pending_dns (create the records), verifying (DNS found, certificate being issued), active (serving) or lost
-            (records broke after activation; still served until graceEndsAt, then disconnected: restore the records and
-            check again)
+            pending_dns (not connected yet: follow `hint`), verifying (DNS found, certificate being issued), active
+            (serving) or lost (records broke after activation; still served until graceEndsAt, then disconnected: follow
+            `hint`)
           enum:
             - pending_dns
             - verifying
@@ -342,11 +441,11 @@ components:
       type: object
     DomainRecord:
       description: >-
-        One DNS record to create at your DNS provider exactly as given; AAAA and CAA rows appear only when they need
-        fixing. Always take values from here, never hard-code them.
+        One DNS record, values exactly as given. Add only the types named in `hint.records`; AAAA and CAA rows are
+        findings to ask the DNS provider about. Always take values from here, never hard-code them.
       properties:
         host:
-          description: 'Name as DNS panels ask for it, relative to the registered domain: www, _brewpage.www or @'
+          description: 'Name as DNS panels ask for it, relative to the root of its DNS zone: www, _brewpage.www or @'
           type: string
         name:
           description: Full DNS name, e.g. _brewpage.www.example.com
@@ -356,9 +455,9 @@ components:
           type: boolean
         state:
           description: >-
-            From the last check: ok, missing, wrong (another value found), foreign (AAAA record pointing elsewhere:
-            delete it), blocked (CAA record forbids the certificate: add this one) or unknown (not checked yet, or DNS
-            did not answer)
+            From the last check: ok, missing, wrong (another value found), foreign (AAAA record that BrewPage can't
+            use), blocked (existing CAA records may not allow the certificate) or unknown (not checked yet, or DNS did
+            not answer)
           enum:
             - ok
             - missing
@@ -368,9 +467,7 @@ components:
             - unknown
           type: string
         type:
-          description: >-
-            TXT (ownership), CNAME, A or ALIAS (routing), AAAA (delete it) or CAA (add it where your existing CAA
-            records are)
+          description: 'TXT (ownership), CNAME, A or ALIAS (routing), AAAA or CAA (found: ask your DNS provider)'
           enum:
             - TXT
             - CNAME
@@ -381,8 +478,8 @@ components:
           type: string
         value:
           description: >-
-            Value to publish (AAAA: the record found, to delete). The apex A value is absent for a few minutes while
-            BrewPage resolves its address: create the optional ALIAS row instead, or read the domain again later
+            Value to publish (AAAA: the address found; CAA: what would allow the certificate). The apex A value is
+            absent for a few minutes while BrewPage resolves its address: read the domain again later
           type: string
       required:
         - host
@@ -394,6 +491,9 @@ components:
       properties:
         accountUrl:
           description: 'Write 429 without an account: free account with higher limits'
+          type: string
+        attachedTitle:
+          description: 'With DOMAIN_ATTACHED: title of the publication the hostname shows now'
           type: string
         challengeUrl:
           description: 'With STATE_CHALLENGE on a custom domain only: https address of the check page to frame'
@@ -1559,8 +1659,8 @@ components:
           type: string
         customDomain:
           description: >-
-            With `domain`: the custom domain set on the new publication; create its `records[]` in DNS and follow its
-            `nextStep`. Absent otherwise.
+            With `domain`: the custom domain set on the new publication; follow its `hint` and `nextStep`, and add only
+            the `records[]` whose types `hint.records` names. Absent otherwise.
           oneOf:
             - $ref: '#/components/schemas/DomainItem'
         deliveryMode:
@@ -3995,6 +4095,13 @@ components:
         hostname:
           description: Hostname to connect, e.g. www.example.com or example.com; Unicode names accepted
           type: string
+        move:
+          description: >-
+            false = refuse with 409 DOMAIN_ATTACHED when the hostname is assigned to another publication; absent or true
+            moves it here
+          type:
+            - boolean
+            - 'null'
       required:
         - hostname
       type: object
@@ -4254,8 +4361,8 @@ components:
           type: string
         customDomain:
           description: >-
-            With `domain`: the custom domain set on the new publication; create its `records[]` in DNS and follow its
-            `nextStep`. Absent otherwise.
+            With `domain`: the custom domain set on the new publication; follow its `hint` and `nextStep`, and add only
+            the `records[]` whose types `hint.records` names. Absent otherwise.
           oneOf:
             - $ref: '#/components/schemas/DomainItem'
         deliveryMode:
@@ -5789,7 +5896,7 @@ info:
     url: https://www.apache.org/licenses/LICENSE-2.0
   termsOfService: https://brewpage.app/terms
   title: BrewPage API
-  version: 2.147.9
+  version: 2.148.1
 openapi: 3.1.0
 paths:
   /api/convert:
@@ -5913,7 +6020,7 @@ paths:
         Adds a hostname to the profile without showing a publication yet (attach one later with PUT
         /api/domains/{hostname}/attachment). A new hostname whose domain is not registered is refused (400
         DOMAIN_NOT_REGISTERED). For an added hostname the first automatic DNS check runs about 15 minutes later
-        (`nextCheckAt`). Create the DNS `records[]` of the answer, then call POST /api/domains/{hostname}/check once;
+        (`nextCheckAt`). Follow `hint`: add the DNS records it names, then call POST /api/domains/{hostname}/check once;
         BrewPage keeps checking on its own: read GET /api/domains/{hostname} until `status` is `active`.
       operationId: addDomain
       parameters:
@@ -5946,7 +6053,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
           description: >-
             INVALID_HOSTNAME: not a valid hostname; DOMAIN_NOT_ALLOWED: this hostname cannot be used;
-            DOMAIN_NOT_REGISTERED: the domain is not registered yet; register it with a domain registrar first
+            DOMAIN_NOT_REGISTERED: no such domain is registered; check the spelling
         '403':
           content:
             application/json:
@@ -6175,7 +6282,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
           description: >-
             Missing type, ns or id; INVALID_HOSTNAME: not a valid hostname; DOMAIN_NOT_ALLOWED: this hostname cannot be
-            used; DOMAIN_NOT_REGISTERED: the domain is not registered yet; register it with a domain registrar first
+            used; DOMAIN_NOT_REGISTERED: no such domain is registered; check the spelling
         '403':
           content:
             application/json:
@@ -6226,9 +6333,10 @@ paths:
   /api/domains/{hostname}/check:
     post:
       description: >-
-        Runs a DNS check now and returns the updated state; call it after creating the records in `records[]`. BrewPage
-        also checks on its own (`nextCheckAt`; a pending domain at least about hourly), so this call only speeds it up.
-        Checks are spaced: a repeat too soon answers 429 DOMAIN_CHECK_TOO_SOON; wait Retry-After.
+        Runs a DNS check now and returns the updated state; call it after adding the records named in `hint.records`.
+        BrewPage also checks on its own (`nextCheckAt`; a pending domain at least about hourly), so this call only
+        speeds it up. Checks are spaced: a repeat too soon answers 429 DOMAIN_CHECK_TOO_SOON; wait Retry-After. `hint`:
+        send X-BP-Locale: ru to read `hint` in Russian (default en).
       operationId: checkDomain
       parameters:
         - description: Hostname, e.g. www.example.com (Unicode or ASCII form)
@@ -7007,7 +7115,8 @@ paths:
             Custom domain to connect to the new publication, e.g. www.example.com or example.com (query parameter or
             form/multipart field). Needs an X-Owner-Token added to a free BrewPage profile; works for HTML pages of
             format html and for sites, without a password. The publication is always created; on success the answer
-            carries `customDomain` with the DNS `records[]` to create; then call POST
+            carries `customDomain`: follow its `hint` and `nextStep`, and add only the `records[]` whose types
+            `hint.records` names, never all of them: the address may already serve a site or email. Then call POST
             /api/publications/{type}/{ns}/{id}/domain/check once and read GET /api/publications/{type}/{ns}/{id}/domain
             until `status` is `active`. Otherwise one notice says why it was not set: domain-needs-account,
             domain-limit-reached, domain-not-eligible, domain-invalid, domain-not-registered, domain-account-restricted,
@@ -9628,11 +9737,12 @@ paths:
         a password; a page on a BrewPage path address moves to its own subdomain (`deliveryModeChanged`), and its
         BrewPage link keeps working. A hostname that was on this publication before stays in your profile, unattached
         (`detached`). A new hostname whose domain is not registered is refused (400 DOMAIN_NOT_REGISTERED). For an added
-        hostname the first automatic DNS check runs about 15 minutes later (`nextCheckAt`). Next: create exactly the DNS
-        records in `records[]`, then call POST /api/publications/{type}/{ns}/{id}/domain/check once. BrewPage keeps
-        checking on its own (`nextCheckAt`): read GET /api/publications/{type}/{ns}/{id}/domain until `status` is
-        `active`; check again only after changing DNS. Every custom-domain object (the domain answers and
-        `customDomain`) names its next step in `nextStep`.
+        hostname the first automatic DNS check runs about 15 minutes later (`nextCheckAt`). Next: follow `hint`: add
+        only the `records[]` whose types are in `hint.records` (none when the address is in use, unless the user accepts
+        `hint.way`), then call POST /api/publications/{type}/{ns}/{id}/domain/check once. BrewPage keeps checking on its
+        own (`nextCheckAt`): read GET /api/publications/{type}/{ns}/{id}/domain until `status` is `active`; check again
+        only after changing DNS. Every custom-domain object (the domain answers and `customDomain`) names its next step
+        in `nextStep`; send X-BP-Locale: ru to read `hint` in Russian (default en).
       operationId: setPublicationDomain
       parameters:
         - description: html (pages of format html) or site; only these take a custom domain
@@ -9685,7 +9795,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
           description: >-
             INVALID_HOSTNAME: not a valid hostname; DOMAIN_NOT_ALLOWED: this hostname cannot be used;
-            DOMAIN_NOT_REGISTERED: the domain is not registered yet; register it with a domain registrar first
+            DOMAIN_NOT_REGISTERED: no such domain is registered; check the spelling
         '403':
           content:
             application/json:
@@ -9713,7 +9823,8 @@ paths:
             NOT_ELIGIBLE: the publication cannot take a custom domain (`reason`); DOMAIN_LIMIT: the profile already
             holds all its custom domains (`limit`, `used`); remove or move one; DOMAIN_SUSPENDED: BrewPage suspended
             this domain; write to info@brewpage.app; DOMAIN_PROFILE_AMBIGUOUS: the token is in several profiles; set the
-            domain with a profile token of the profile that should hold it
+            domain with a profile token of the profile that should hold it; DOMAIN_ATTACHED (with `move: false`): the
+            hostname shows another publication, `attachedTitle`
         '429':
           content:
             application/json:
@@ -9736,9 +9847,10 @@ paths:
   /api/publications/{type}/{ns}/{id}/domain/check:
     post:
       description: >-
-        Runs a DNS check now and returns the updated state; call it after creating the records in `records[]`. BrewPage
-        also checks on its own (`nextCheckAt`; a pending domain at least about hourly), so this call only speeds it up.
-        Checks are spaced: a repeat too soon answers 429 DOMAIN_CHECK_TOO_SOON; wait Retry-After.
+        Runs a DNS check now and returns the updated state; call it after adding the records named in `hint.records`.
+        BrewPage also checks on its own (`nextCheckAt`; a pending domain at least about hourly), so this call only
+        speeds it up. Checks are spaced: a repeat too soon answers 429 DOMAIN_CHECK_TOO_SOON; wait Retry-After. `hint`:
+        send X-BP-Locale: ru to read `hint` in Russian (default en).
       operationId: checkPublicationDomain
       parameters:
         - description: html (pages of format html) or site; only these take a custom domain
@@ -10786,7 +10898,8 @@ paths:
             Custom domain to connect to the new publication, e.g. www.example.com or example.com (query parameter or
             form/multipart field). Needs an X-Owner-Token added to a free BrewPage profile; works for HTML pages of
             format html and for sites, without a password. The publication is always created; on success the answer
-            carries `customDomain` with the DNS `records[]` to create; then call POST
+            carries `customDomain`: follow its `hint` and `nextStep`, and add only the `records[]` whose types
+            `hint.records` names, never all of them: the address may already serve a site or email. Then call POST
             /api/publications/{type}/{ns}/{id}/domain/check once and read GET /api/publications/{type}/{ns}/{id}/domain
             until `status` is `active`. Otherwise one notice says why it was not set: domain-needs-account,
             domain-limit-reached, domain-not-eligible, domain-invalid, domain-not-registered, domain-account-restricted,
@@ -14426,10 +14539,6 @@ tags:
     name: Files
   - description: Turn a BrewPage link into the publication behind it
     name: Links
-  - description: >-
-      Serve an HTML page or a site on your own domain, free with a BrewPage profile. Set the hostname, create the DNS
-      records the answer lists, call check once, then read the domain until the status is active.
-    name: Custom Domains
   - description: A document or a web page as Markdown; publishes nothing
     name: Convert
   - description: Search engine optimization endpoints
@@ -14438,5 +14547,9 @@ tags:
     name: JSON
   - description: Platform-wide usage statistics
     name: Stats
+  - description: >-
+      Serve an HTML page or a site on your own domain, free with a BrewPage profile. Set the hostname, follow the `hint`
+      of the answer, call check once, then read the domain until the status is active.
+    name: Custom Domains
   - description: Abuse reports for hosted content
     name: Reports

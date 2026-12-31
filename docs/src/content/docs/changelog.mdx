@@ -14,6 +14,12 @@ order: 5
 
 An answer cut midway is an error: a read never looks empty, and a create, a page data change or a deletion says `WRITE_OUTCOME_UNKNOWN` instead of asking for a repeat. 13 tools; names unchanged.
 
+## API contract 2.148.1 — one next step for a custom domain
+
+`DomainItem` has an optional `hint` (`DomainHint`: `text`, `action`, `records`, `way`, `alternative`, `code`, `mail`, `parts`). `records[]` still lists every record; add only the types in `hint.records`, and with `hint.way` only after the owner accepts its warning. With `wait` there is nothing to add. `PUT /api/publications/{type}/{ns}/{id}/domain` takes an optional `move` (default `true`, as before); with `false`, a hostname that shows another publication answers `409` `DOMAIN_ATTACHED` with `attachedTitle` and stays where it is. 89 paths and 122 operations; Page data host 21 operations, all unchanged.
+
+Changed answers of the same release that the schema does not show: `POST /api/sites` with files you already published, another `entry` and the owner token replaces that site's start page (`updated: true`); without proof the site stays as it is, with the notice `site-entry-kept`; when the site changed meanwhile, `409` `PUBLICATION_CHANGED`.
+
 ## MCP 3.17.0 — a title of up to 200 characters never stops a publish
 
 `title` on `publish` no longer refuses a call when the HTML has another `<title>` or one that cannot be read, with `verbatim: false`, or with `kind` `file`, `json` or `kv`. It is not stored, except for `kind: "secret"`, where it works as before. When it differs from the name BrewPage gives the publication, or the receipt does not report that name, a notice says what names it: the page's own `<title>`, else its first heading or text; the top heading of a Markdown page; the entry page of a site; the filename of a file. JSON and KV publications have no title. Only a title over 200 Unicode code points is refused.
