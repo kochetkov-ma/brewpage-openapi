@@ -400,3 +400,5 @@ Content-Type 'X1' is not supported; accepted: application/json, application/*+js
 Content-Type 'X1' is not supported; accepted: application/json, application/*+json: send JSON {"value": "red"}; value is a string
 This entry is over X1 bytes, the page's maxDocBytes. Raise maxDocBytes in the page's state (up to X1), or keep a growing list as many entries, not one.
 This entry is over X1 bytes, the largest entry size. Save it as several smaller entries.
+The file is empty (0 bytes). Check that it has content, then send it again.
+The request body is empty (0 bytes). With curl, check the file name after @.
